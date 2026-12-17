@@ -19,6 +19,12 @@ log = logging.getLogger('ironpath')
 EMERGENCY_CODES = {"S1_CHEST_PAIN", "S1_BREATHING", "S1_FAINTING", "S1_SEVERE_HEADACHE"}
 SYSTEMIC_CODES = EMERGENCY_CODES | {"S1_DARK_URINE", "S1_WEAKNESS", "S1_NUMBNESS"}
 
+# Added to the repair request when the matching S8 violation fired.
+REPAIR_HINTS = {
+    "DECISIONS_DOMAINS": ("Copy context_packet.decisions exactly: the same domains and decisions, no others. "
+                          "If it is empty, return \"decisions\": [] and give no training, cardio or nutrition advice."),
+}
+
 
 async def s7_compose(provider: LLMProvider, pkt: Packet, user_text: str, timeout_s: float,
                      repair: list[str] | None = None) -> tuple[dict[str, Any] | None, str | None]:
@@ -26,6 +32,9 @@ async def s7_compose(provider: LLMProvider, pkt: Packet, user_text: str, timeout
     content: dict[str, Any] = {"context_packet": pkt.for_model(), "user_message": user_text}
     if repair:
         content["previous_reply_failed_validation"] = repair
+        hints = [hint for code, hint in REPAIR_HINTS.items() if any(v.startswith(code) for v in repair)]
+        if hints:
+            content["how_to_fix"] = hints
     messages = [{"role": "system", "content": COACH_SYSTEM_PROMPT},
                 {"role": "user", "content": json.dumps(content, default=str)}]
     set_attempt_stage("s7_repair" if repair else "s7")

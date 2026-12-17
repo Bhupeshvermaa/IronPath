@@ -37,11 +37,12 @@ class FakeModels:
         return SimpleNamespace(text=json.dumps(item))
 
 
-def provider(script, fallback=None):
+def provider(script, fallback=None, primary_share=None):
     models = FakeModels(script)
     client = SimpleNamespace(aio=SimpleNamespace(models=models))
     p = GeminiProvider(fast_model="primary", reasoning_model="gemini-4-primary", fast_fallback_model=fallback,
-                       reasoning_fallback_model=fallback, reasoning_thinking_level="low", client=client)
+                       reasoning_fallback_model=fallback, reasoning_thinking_level="low", client=client,
+                       primary_share=primary_share)
     return p, models
 
 
@@ -126,3 +127,32 @@ async def test_attempts_record_a_timeout():
     p, _ = provider([5.0, OK], fallback="backup")
     await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.FAST, timeout_s=1.0)
     assert [e["outcome"] for e in log] == ["timeout", "ok"] and log[0]["s"] < 1.0
+
+
+async def test_reasoning_primary_gets_75_percent_by_default(monkeypatch):
+    monkeypatch.delenv("GEMINI_REASONING_PRIMARY_SHARE", raising=False)
+    log = start_attempt_log()
+    p, _ = provider([5.0, OK], fallback="backup")
+    await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.REASONING, timeout_s=1.0)
+    assert p.primary_share == {Tier.FAST: 0.6, Tier.REASONING: 0.75}
+    assert [e["outcome"] for e in log] == ["timeout", "ok"] and 0.7 <= log[0]["s"] < 0.8
+
+
+async def test_primary_share_is_configurable(monkeypatch):
+    monkeypatch.setenv("GEMINI_FAST_PRIMARY_SHARE", "0.5")
+    log = start_attempt_log()
+    p, _ = provider([5.0, OK], fallback="backup")
+    await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.FAST, timeout_s=1.0)
+    assert p.primary_share[Tier.FAST] == 0.5 and 0.45 <= log[0]["s"] < 0.55
+
+
+def test_out_of_range_share_is_refused():
+    with pytest.raises(RuntimeError):
+        provider([], primary_share={Tier.REASONING: 1.0})
+
+
+async def test_without_a_fallback_the_primary_gets_the_whole_budget():
+    log = start_attempt_log()
+    p, _ = provider([0.9, OK])                  # 0.9 s would exceed 75% of 1.0 s
+    out = await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.REASONING, timeout_s=1.0)
+    assert out["_model"] == "gemini-4-primary" and [e["outcome"] for e in log] == ["ok"]

@@ -4,8 +4,10 @@ Resilience inside one stage budget (`timeout_s`):
   1. Primary model. A fast transient error (429, 500, 503, 504, dropped connection) gets one
      retry after a short jittered pause, while budget remains.
   2. Fallback model for the tier, if configured (GEMINI_FAST_FALLBACK_MODEL,
-     GEMINI_REASONING_FALLBACK_MODEL). The primary gets 60% of the budget so the fallback still
-     has time; a primary timeout or unusable output moves straight to the fallback.
+     GEMINI_REASONING_FALLBACK_MODEL). The primary gets a share of the budget so the fallback
+     still has time: 60% on the fast tier and 75% on the reasoning tier by default
+     (GEMINI_FAST_PRIMARY_SHARE, GEMINI_REASONING_PRIMARY_SHARE). A primary timeout or unusable
+     output moves straight to the fallback.
 Permanent errors (400, 401, 403, 404) are raised at once. The SDK's own retries stay off, so
 every attempt is visible in the log and bounded by our budget.
 
@@ -31,7 +33,8 @@ from .provider import ProviderError, Tier, record_attempt
 log = logging.getLogger("ironpath")
 
 RETRYABLE_CODES = {429, 500, 503, 504}
-PRIMARY_SHARE_WITH_FALLBACK = 0.6
+DEFAULT_PRIMARY_SHARE = {Tier.FAST: 0.6, Tier.REASONING: 0.75}
+SHARE_ENV = {Tier.FAST: "GEMINI_FAST_PRIMARY_SHARE", Tier.REASONING: "GEMINI_REASONING_PRIMARY_SHARE"}
 MIN_ATTEMPT_S = 1.0
 RETRY_DELAY_S = 0.6
 
@@ -56,6 +59,7 @@ class GeminiProvider:
         fast_fallback_model: str | None = None,
         reasoning_fallback_model: str | None = None,
         client: Any | None = None,
+        primary_share: dict[Tier, float] | None = None,
     ) -> None:
         key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
         if not key and client is None:
@@ -74,6 +78,14 @@ class GeminiProvider:
             if reasoning_thinking_level is not None
             else os.environ.get("GEMINI_REASONING_THINKING_LEVEL", "low")
         )
+        self.primary_share: dict[Tier, float] = {}
+        for tier in Tier:
+            share = (primary_share or {}).get(tier)
+            if share is None:
+                share = float(os.environ.get(SHARE_ENV[tier], DEFAULT_PRIMARY_SHARE[tier]))
+            if not 0.1 <= share <= 0.95:
+                raise RuntimeError(f"{SHARE_ENV[tier]} must be between 0.1 and 0.95 (got {share})")
+            self.primary_share[tier] = share
         self._client = client or genai.Client(api_key=key)
 
     # ---------- request building ----------
@@ -171,7 +183,7 @@ class GeminiProvider:
         def remaining(share: float) -> float | None:
             return None if timeout_s is None else start + timeout_s * share - loop.time()
 
-        phases = [(primary, PRIMARY_SHARE_WITH_FALLBACK if fallback else 1.0, 2)]
+        phases = [(primary, self.primary_share[tier] if fallback and fallback != primary else 1.0, 2)]
         if fallback and fallback != primary:
             phases.append((fallback, 1.0, 1))
 
@@ -201,5 +213,5 @@ class GeminiProvider:
         self._client.close()
 
 
-def gemini_provider() -> GeminiProvider:
-    return GeminiProvider()
+def gemini_provider(primary_share: dict[Tier, float] | None = None) -> GeminiProvider:
+    return GeminiProvider(primary_share=primary_share)

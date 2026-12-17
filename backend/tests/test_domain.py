@@ -1,4 +1,5 @@
 """Unit tests for the deterministic domain services (spec v1.1 §1B, §1C, §4 scenarios)."""
+import json
 from datetime import date, timedelta
 
 import pytest
@@ -355,3 +356,46 @@ def test_readiness_colour_must_match_packet():
     assert "READINESS_NOT_IN_PACKET: yellow" in validate(r, _pv()).violations
     good = _resp(message_markdown="Today's readiness check is green.", claims=[])
     assert validate(good, _pv(items=items)).ok
+
+
+# ---------- empty S6 decisions (gemini-live 2C: third-party chest pain, general intent) ----------
+
+def _no_decision_resp(**kw):
+    return _resp(message_markdown="Sorry to hear about your dad, I hope he gets checked soon. How are you feeling today?",
+                 decisions=[], recommendations=[], claims=[],
+                 next_action={"label": "Tell me how you feel today", "type": "reply", "ref": None}, **kw)
+
+
+def test_empty_decisions_validate_when_the_reply_returns_none():
+    res = validate(_no_decision_resp(), _pv(decisions=[]))
+    assert res.ok, res.violations
+
+
+def test_invented_decisions_fail_when_s6_returned_none():
+    resp = _no_decision_resp()
+    resp["decisions"] = [{"domain": "training", "decision": "modify"}, {"domain": "cardio", "decision": "modify"}]
+    res = validate(resp, _pv(decisions=[]))
+    assert "DECISIONS_DOMAINS: expected [], got ['cardio', 'training']" in res.violations
+
+
+def test_prompt_says_empty_decisions_stay_empty():
+    from app.llm.prompts import COACH_SYSTEM_PROMPT
+    assert 'If DECISIONS is empty, return "decisions": []' in COACH_SYSTEM_PROMPT
+
+
+async def test_repair_request_explains_how_to_fix_decisions():
+    from app.llm.provider import ScriptedProvider
+    from app.pipeline.compose import s7_compose
+    from app.pipeline.packet import Packet
+
+    seen = []
+
+    def composer(messages, schema):
+        seen.append(json.loads(messages[-1]["content"]))
+        return _no_decision_resp()
+
+    pkt = Packet(user={}, intents=["general"], safety={"level": "none", "flags": [], "holds": []})
+    draft, reason = await s7_compose(ScriptedProvider(reasoning=composer), pkt, "my dad had chest pain", 5.0,
+                                     repair=["DECISIONS_DOMAINS: expected [], got ['training']"])
+    assert reason is None and draft["decisions"] == []
+    assert "Copy context_packet.decisions exactly" in seen[0]["how_to_fix"][0]

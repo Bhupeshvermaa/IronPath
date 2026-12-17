@@ -52,6 +52,10 @@ class Settings:
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))
+    # Share of a stage's budget the primary model gets when a fallback model is configured.
+    fast_primary_share: float = field(default_factory=lambda: float(os.environ.get("GEMINI_FAST_PRIMARY_SHARE", "0.6")))
+    reasoning_primary_share: float = field(
+        default_factory=lambda: float(os.environ.get("GEMINI_REASONING_PRIMARY_SHARE", "0.75")))
     lock_ttl_ms: int = 45_000
     lock_renew_s: float = 15.0
     lock_wait_s: float = 30.0

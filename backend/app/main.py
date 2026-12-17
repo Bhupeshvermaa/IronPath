@@ -14,6 +14,7 @@ from .crypto import FieldCipher
 from .db import Database
 from .llm.dev_provider import dev_provider
 from .llm.gemini_provider import gemini_provider
+from .llm.provider import Tier
 from .pipeline.orchestrator import Deps
 from .status import StatusBus
 
@@ -36,7 +37,8 @@ def make_provider():
     if kind == "dev":
         return dev_provider()
     if kind == "gemini":
-        return gemini_provider()
+        return gemini_provider({Tier.FAST: settings.fast_primary_share,
+                                Tier.REASONING: settings.reasoning_primary_share})
     raise RuntimeError(f"no adapter for IRONPATH_LLM={kind}; implement LLMProvider in app/llm/")
 
 
@@ -49,8 +51,9 @@ async def lifespan(app: FastAPI):
     provider = make_provider()
     # Effective non-secret settings, so a stale shell variable is visible at a glance.
     logging.getLogger("uvicorn.error").info(
-        "ironpath: provider=%s s2_timeout=%.1fs s7_timeout=%.1fs dotenv_keys_loaded=%d",
-        os.environ.get("IRONPATH_LLM", "dev"), settings.s2_timeout_s, settings.s7_timeout_s, len(DOTENV_KEYS))
+        "ironpath: provider=%s s2_timeout=%.1fs s7_timeout=%.1fs primary_share=%.2f/%.2f dotenv_keys_loaded=%d",
+        os.environ.get("IRONPATH_LLM", "dev"), settings.s2_timeout_s, settings.s7_timeout_s,
+        settings.fast_primary_share, settings.reasoning_primary_share, len(DOTENV_KEYS))
     app.state.deps = Deps(
         db=db,
         redis=redis,

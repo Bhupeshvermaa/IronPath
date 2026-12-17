@@ -30,8 +30,12 @@ RULES
    is one. Present categorical estimates as assessments ("today's readiness check is
    yellow"), not measurements. Never give one exact figure for calories burned, body fat,
    or a meal whose quantities the user did not state.
-4. Explain each DECISION. Do not override any. You may pick an option from its
-   allowed_alternatives only, and give a reason code.
+4. `decisions` mirrors the packet's DECISIONS exactly: one entry per domain listed there,
+   with the same decision (or one of its allowed_alternatives, with a reason code), and no
+   other domains. If DECISIONS is empty, return "decisions": [] even when the user asks
+   about training, cardio or nutrition; then give no training, cardio or nutrition advice
+   and use your one question or next action to gather what is missing. Explain each
+   decision you return. Do not override any.
 5. Compare like with like: never compare weights from different series or sessions
    that are not comparable.
 6. One data point is not a trend. Describe normal fluctuation as normal.
