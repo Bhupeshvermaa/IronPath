@@ -1,0 +1,95 @@
+"""The context packet (spec §1C) and its per-turn alias map.
+
+Models copy short ids (f_1, r_1, e_1) far more reliably than UUIDs. The alias map never
+leaves the server; S8 resolves every alias back to its UUID before anything is written.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..domain.validate import PacketView
+
+PREFIX = {"FACT": "f", "REC": "r", "EST": "e"}
+
+
+@dataclass
+class Packet:
+    user: dict[str, Any]
+    intents: list[str]
+    safety: dict[str, Any]
+    items: list[dict[str, Any]] = field(default_factory=list)
+    computed: dict[str, Any] = field(default_factory=dict)
+    decisions: list[dict[str, Any]] = field(default_factory=list)
+    pending_clarifications: list[str] = field(default_factory=list)
+    pending_confirmations: list[dict[str, Any]] = field(default_factory=list)
+    unknowns: list[str] = field(default_factory=list)
+    recent_turns: list[dict[str, str]] = field(default_factory=list)
+    # server-side only
+    alias_map: dict[str, str] = field(default_factory=dict)
+    guards: dict[str, Any] = field(default_factory=dict)
+    _counters: dict[str, int] = field(default_factory=lambda: {"f": 0, "r": 0, "e": 0})
+    _by_uuid: dict[str, str] = field(default_factory=dict)
+
+    def add(self, kind: str, uuid: Any, type_: str, value: Any, **extra: Any) -> str:
+        u = str(uuid)
+        if u in self._by_uuid:
+            return self._by_uuid[u]
+        p = PREFIX[kind]
+        self._counters[p] += 1
+        alias = f"{p}_{self._counters[p]}"
+        self.alias_map[alias] = u
+        self._by_uuid[u] = alias
+        self.items.append({"id": alias, "kind": kind, "type": type_, "value": value,
+                           **{k: v for k, v in extra.items() if v is not None}})
+        return alias
+
+    def add_derived(self, type_: str, value: Any, **extra: Any) -> str:
+        """Derived aggregates (trends, counts) are recomputed from facts, never stored (spec §0).
+        They get a d_ alias so the model can cite them; it resolves to 'derived:<type>'."""
+        self._counters.setdefault("d", 0)
+        self._counters["d"] += 1
+        alias = f"d_{self._counters['d']}"
+        self.alias_map[alias] = f"derived:{type_}"
+        self.items.append({"id": alias, "kind": "DERIVED", "type": type_, "value": value,
+                           **{k: v for k, v in extra.items() if v is not None}})
+        return alias
+
+    def add_rule(self, domain: str, change: dict[str, Any]) -> str:
+        """A change the rules engine decided this turn (S6). Its numbers are prescriptions the model
+        may state and must cite; the p_ alias resolves to 'rule:<domain>:<type>', never a stored row."""
+        self._counters.setdefault("p", 0)
+        self._counters["p"] += 1
+        alias = f"p_{self._counters['p']}"
+        self.alias_map[alias] = f"rule:{domain}:{change.get('type')}"
+        self.items.append({"id": alias, "kind": "RULE", "type": change.get("type"), "domain": domain,
+                           "value": {k: v for k, v in change.items() if k != "type"}})
+        return alias
+
+    def stored_ids(self) -> list[str]:
+        """UUIDs of stored rows only (derived: and rule: aliases are not rows)."""
+        return [u for u in self.alias_map.values() if ":" not in u]
+
+    def alias_of(self, uuid: Any) -> str | None:
+        return self._by_uuid.get(str(uuid))
+
+    def for_model(self) -> dict[str, Any]:
+        return {
+            "packet_version": "1.1", "user": self.user, "intents": self.intents, "safety": self.safety,
+            "items": self.items, "computed": self.computed, "decisions": self.decisions,
+            "pending_clarifications": self.pending_clarifications,
+            "pending_confirmations": [{"kind": p["kind"], "summary": p.get("summary")} for p in self.pending_confirmations],
+            "unknowns": self.unknowns, "recent_turns": self.recent_turns,
+        }
+
+    def view(self) -> PacketView:
+        return PacketView(
+            items={i["id"]: i for i in self.items},
+            alias_map=dict(self.alias_map),
+            decisions=self.decisions,
+            pending_clarification=self.pending_clarifications[0] if self.pending_clarifications else None,
+            kcal_floor=self.guards.get("kcal_floor"),
+            excluded_foods=set(self.guards.get("excluded_foods", ())),
+            vegetarian_today=bool(self.guards.get("vegetarian_today")),
+            unavailable_exercises=set(self.guards.get("unavailable_exercises", ())),
+        )

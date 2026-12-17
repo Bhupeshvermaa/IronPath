@@ -1,0 +1,55 @@
+"""HTTP-level smoke test of the routes (dev header auth, scripted model)."""
+from __future__ import annotations
+
+import dataclasses
+from datetime import date, datetime, timezone
+
+import httpx
+
+from app.db import user_tx
+from app.llm.dev_provider import dev_provider
+from app.main import app
+from app.pipeline.orchestrator import Deps
+from app.status import StatusBus
+
+from .conftest import make_user, needs_db
+
+pytestmark = needs_db
+
+
+async def test_routes_end_to_end(db, redis, settings):
+    app.state.deps = Deps(db=db, redis=redis, provider=dev_provider(), status=StatusBus(redis),
+                          settings=dataclasses.replace(settings, dev_auth=True))
+    uid = await make_user(db)
+    h = {"X-User-Id": str(uid)}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+        r = await client.post("/api/v1/coach/chat", json={"message": "hi coach", "idempotency_key": "api-key-1"}, headers=h)
+        assert r.status_code == 202
+        eid = r.json()["event_id"]
+        async with client.stream("GET", f"/api/v1/coach/stream/{eid}", headers=h) as s:
+            body = ""
+            async for chunk in s.aiter_text():
+                body += chunk
+                if "event: done" in body or "event: error" in body:
+                    break
+        assert "event: done" in body and "event: context_ready" in body
+
+        other = await make_user(db)
+        r = await client.get(f"/api/v1/coach/stream/{eid}", headers={"X-User-Id": str(other)})
+        assert r.status_code == 404                      # someone else's event
+
+        async with user_tx(db.api, uid) as c:
+            mid = await c.fetchval(
+                "INSERT INTO measurements (user_id, metric, value, unit, measured_at, local_date, series, capture_method) "
+                "VALUES ($1,'body_weight',81.9,'kg',$2,$3,'morning_fasted','form') RETURNING id",
+                uid, datetime.now(timezone.utc), date.today())
+        r = await client.post(f"/api/v1/facts/measurements/{mid}/correct", json={"changes": {"value": 81.4}}, headers=h)
+        assert r.status_code == 200
+        new_id = r.json()["id"]
+        r = await client.post(f"/api/v1/facts/measurements/{new_id}/correct", json={"changes": {"lineage_id": "x"}}, headers=h)
+        assert r.status_code == 400                      # envelope columns are not editable
+        assert (await client.delete(f"/api/v1/facts/measurements/{new_id}", headers=h)).status_code == 204
+        assert (await client.delete(f"/api/v1/facts/measurements/{new_id}", headers=h)).status_code == 404
+
+        r = await client.post(f"/api/v1/confirmations/{eid}", headers=h)
+        assert r.status_code == 410                      # not a confirmation id

@@ -1,0 +1,63 @@
+"""Runtime settings, read from the environment once at startup.
+
+backend/.env is loaded automatically on import (so `uvicorn --reload` picks it up on every
+restart without `source .env`). Variables already set in the environment always win, so the
+shell, CI and pytest can override any value. Set IRONPATH_SKIP_DOTENV=1 to skip the file.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+
+
+def load_dotenv(path: Path = ENV_FILE) -> list[str]:
+    """Set KEY=VALUE lines from `path` into os.environ unless the key is already set.
+    Returns the keys it set (names only; values are never logged)."""
+    if os.environ.get("IRONPATH_SKIP_DOTENV") == "1" or not path.is_file():
+        return []
+    loaded = []
+    for raw in path.read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):].lstrip()
+        key, _, value = line.partition("=")
+        key, value = key.strip(), value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        elif " #" in value:
+            value = value.split(" #", 1)[0].rstrip()
+        if key and key not in os.environ:
+            os.environ[key] = value
+            loaded.append(key)
+    return loaded
+
+
+DOTENV_KEYS = load_dotenv()
+
+
+@dataclass(frozen=True)
+class Settings:
+    database_url: str = field(default_factory=lambda: os.environ.get(
+        "DATABASE_URL", "postgresql://ironpath_service@localhost:5432/ironpath"))
+    redis_url: str = field(default_factory=lambda: os.environ.get("REDIS_URL", "redis://localhost:6379/0"))
+    fernet_key: str = field(default_factory=lambda: os.environ.get("FERNET_KEY", ""))
+    prompt_version: str = "1.1"
+    engine_version: str = field(default_factory=lambda: os.environ.get("ENGINE_VERSION", "0.9.0"))
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.1.0"))
+    # spec §1A latency budget
+    s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
+    s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))
+    lock_ttl_ms: int = 45_000
+    lock_renew_s: float = 15.0
+    lock_wait_s: float = 30.0
+    confirm_ttl_hours: int = 24
+    extraction_min_confidence: float = 0.8
+    dev_auth: bool = field(default_factory=lambda: os.environ.get("IRONPATH_DEV_AUTH", "0") == "1")
+
+
+settings = Settings()

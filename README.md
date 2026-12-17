@@ -1,0 +1,78 @@
+# Iron Path — v0.9 pilot scaffold
+
+Backend scaffold for the Iron Path coaching engine, built to the frozen **spec v1.1**
+(Iron Path — foundational architecture spec). It covers the database, the rules engine,
+and the S0–S10 chat pipeline. Screens, plan generation and the weekly review job come next.
+
+## Run it locally
+
+```bash
+docker compose up -d
+export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/ironpath
+python db/migrate.py                                   # as the schema owner
+psql "$DATABASE_URL" -f db/dev_service_user.sql        # the login the API uses
+
+cd backend
+pip install -e ".[dev]"
+cp ../.env.example .env && set -a && . ./.env && set +a
+uvicorn app.main:app --reload
+```
+
+`IRONPATH_LLM=dev` uses a no-network provider that extracts nothing and restates the rules
+engine's decisions, so the whole loop runs without a model. Add a real vendor adapter in
+`app/llm/` by implementing `LLMProvider.complete()`.
+
+## Tests
+
+```bash
+cd backend
+pytest tests/test_domain.py                            # pure rules, no services needed
+TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/ironpath_test \
+TEST_REDIS_URL=redis://localhost:6379/15 pytest        # recreates ironpath_test, flushes Redis db 15
+```
+
+61 tests: 40 domain (rules, safety gate, S6, validator, §4 scenarios 2, 3, 5–7, 9, 16, 18,
+19, 21–23), 10 database integrity, 10 end-to-end pipeline, 1 HTTP smoke test.
+
+## Layout
+
+| Path | Spec | What it does |
+| --- | --- | --- |
+| `db/migrations/0001–0009` | §2 | Schema, fact envelope, lineage guards, immutability and status-only triggers, `memory_index` + `sync_memory_index()`, `record_extracted_fact()`, `apply_confirmation()`, roles, grants, RLS, seed library |
+| `backend/app/domain/` | §1B, §1C | Deterministic services: energy and targets, trends, double progression, readiness, safety pre-flag and gate, per-domain S6, the S8 validator |
+| `backend/app/pipeline/` | §1A, §1C | S0 ingest, S2 extract, S3 record, S4 retrieval recipes and alias map, S5 compute, S7 compose, S9 write-back, orchestrator |
+| `backend/app/lock.py` | §1A | Redis per-user lock: owner token, 45 s TTL, Lua renew and compare-and-delete |
+| `backend/app/status.py` | §1A | Per-event Redis stream behind the SSE endpoint; status events, then the validated payload |
+| `backend/app/api/routes.py` | §3 | chat, stream, confirmations, correct, undo, respond |
+| `backend/app/llm/` | §1C | Provider interface, structured-output schemas, Layer A prompts (v1.1) |
+
+## Guarantees enforced by the database, not by convention
+
+- **Facts are append-only.** A trigger allows only `voided_at` to be set, once. An open workout session may finish in place, then freezes.
+- **Lineage.** Corrections inherit `lineage_id`; a partial unique index allows one current version per lineage; `CHECK (supersedes_id IS NOT NULL OR lineage_id = id)`.
+- **The engine cannot write facts.** `coach_engine` has no INSERT on fact tables; chat facts go through `record_extracted_fact()`, which checks the span is in the message, the table is allowlisted, values are plausible, and refuses relaxations and equipment/goal changes.
+- **Recommendations and estimates** change only their status columns; `coaching_events` never changes.
+- **Row-level security** on every user table, including child tables, with a parent-ownership check trigger. Views use `security_invoker`.
+- **Confirm** commits the payload stored server-side (rolling 24 h), writes its own `coaching_events` row, and lifts linked restrictions in the same transaction.
+- **Concurrency.** S9 supersedes with `WHERE id = $old AND status IN ('active','proposed')` and aborts unless exactly one row changes; it also aborts if the Redis lock was lost.
+
+## Choices made while building
+
+- `sync_memory_index()` takes the kind from the trigger argument, or from the row's `provenance` when none is given (needed for `workout_plans`, which can be either).
+- Derived values (weight trend) get `d_` aliases so the model can cite them; they resolve to `derived:<type>` and are never stored as rows.
+- The readiness estimate's id is assigned before S7, so the model can cite it and S9 inserts it with that id.
+- Symptom and constraint free text is encrypted (Fernet) and is not sent to the model in v0.9.
+- Thresholds marked † in the spec live in `RULES` dicts in each domain module and still need dietitian/physiotherapist sign-off.
+
+## Not built yet (v0.9 weeks 2–5, spec §5)
+
+- Onboarding endpoints, plan generation (the plan-request pipeline), and the user-authored plan path.
+- Workout logger endpoints (sessions and sets; the progression service already reads them).
+- Meal sheet: food search, saved meals, copy-yesterday, meal estimates. `foods` is empty — load USDA FoodData Central and reviewed cooked-staples rows; no IFCT 2017 rows until ICMR-NIN permission is in writing.
+- Weekly review job, dashboard endpoint, privacy-request handling, real authentication (the `X-User-Id` header is dev-only).
+- S7 read-only tools (interface ready; v0.9 sends none). Deferred to v1.0: pgvector recall, S11 outcome evaluator, offline sync, photos.
+
+## Production notes
+
+- Run migrations as a dedicated non-superuser owner; `SECURITY DEFINER` functions run as that owner.
+- The service login needs membership in `app_api` and `coach_engine` only.

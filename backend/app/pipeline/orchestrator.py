@@ -1,0 +1,187 @@
+"""The coaching pipeline, S0–S10, for one chat turn (spec v1.1 §1A).
+
+Order of work, with the transactions kept short and the Redis lock held throughout:
+  S0 ingest (tx) → S1 pre-flag → S2 extract (LLM, fast) → safety gate → S3 record (tx)
+  → S4 retrieve + S5 compute (tx) → S6 decide → S7 compose (LLM) → S8 validate (+1 repair)
+  → S9 write back (tx, conditional supersedes, lock check) → S10 surface (status stream)
+"""
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
+
+from redis.asyncio import Redis
+
+from ..config import Settings
+from ..crypto import FieldCipher
+from ..db import Database, user_tx
+from ..domain import safety
+from ..domain.validate import validate
+from ..lock import user_lock
+from ..llm.provider import LLMProvider, Tier, start_attempt_log
+from ..status import StatusBus
+from . import stages
+from .compose import SYSTEMIC_CODES, escalation_reply, extraction_unavailable_reply, fallback_reply, s7_compose
+from .packet import Packet
+from .retrieve import build_packet
+from .writeback import TurnRecord, s9_write
+
+
+log = logging.getLogger('ironpath')
+
+
+@dataclass
+class Deps:
+    db: Database
+    redis: Redis
+    provider: LLMProvider
+    status: StatusBus
+    settings: Settings
+    cipher: FieldCipher | None = None
+    emergency_number: str = "112"
+
+
+async def _user_context(conn, user_id: UUID) -> tuple[date, str]:
+    tz = await conn.fetchval("SELECT timezone FROM users WHERE id = $1", user_id)
+    return datetime.now(ZoneInfo(tz)).date(), tz
+
+
+async def _recent_turns(conn, conversation_id: UUID, exclude: UUID) -> list[dict[str, str]]:
+    rows = await conn.fetch(
+        "SELECT role, content FROM coaching_messages WHERE conversation_id = $1 AND id <> $2 "
+        "ORDER BY created_at DESC LIMIT 4", conversation_id, exclude)
+    return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
+
+
+async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
+                        event_id: UUID | None = None) -> dict[str, Any]:
+    event_id = event_id or uuid4()
+    eid = str(event_id)
+    t0 = time.monotonic()
+    s = d.settings
+    attempts = start_attempt_log()   # every model call this turn; stored as validator_result.attempts
+    try:
+        async with user_lock(d.redis, str(user_id), s.lock_ttl_ms, s.lock_renew_s, s.lock_wait_s) as lock:
+            await d.status.emit(eid, "received")
+
+            # S0
+            async with user_tx(d.db.engine, user_id) as conn:
+                today, tz = await _user_context(conn, user_id)
+                ing = await stages.s0_ingest(conn, user_id, text, idempotency_key)
+                if ing.duplicate_event_id is not None:
+                    stored = await conn.fetchval(
+                        "SELECT structured FROM coaching_messages WHERE user_id = $1 AND role IN ('assistant','template') "
+                        "AND structured->>'event_id' = $2", user_id, str(ing.duplicate_event_id))
+                    await d.status.emit(eid, "done", stored or {})
+                    return stored or {}
+                recent = await _recent_turns(conn, ing.conversation_id, ing.message_id)
+
+            # S1, S2, safety gate
+            flags = safety.s1_flags(text)
+            ex = await stages.s2_extract(d.provider, text, recent, today, tz, flags, s.s2_timeout_s)
+            gate = stages.safety_gate(flags, ex)
+            intents = list(ex.intents) if ex else ["general"]
+
+            # S3
+            async with user_tx(d.db.engine, user_id) as conn:
+                rec = await stages.s3_record(conn, user_id, ing.message_id, ex, d.cipher, s.extraction_min_confidence,
+                                         today, tz)
+            await d.status.emit(eid, "facts_logged", {"receipts": rec.receipts})
+            versions = {"prompt": s.prompt_version, "engine": s.engine_version, "rules": s.rules_version}
+
+            # S2 failed and no red flag: nothing from the message was saved and no decision can be
+            # made, so skip S4-S7 and say so plainly (spec §1A, S2 on failure).
+            if ex is None and gate.level != "red":
+                await d.status.emit(eid, "writing")
+                empty = Packet(user={}, intents=intents,
+                               safety={"level": gate.level, "flags": list(gate.reasons), "holds": []})
+                async with user_tx(d.db.engine, user_id) as conn:
+                    client = await s9_write(conn, TurnRecord(
+                        event_id=event_id, user_id=user_id, trigger_type="chat", trigger_ref=ing.message_id,
+                        conversation_id=ing.conversation_id, intents=intents, gate=gate, decisions=[],
+                        packet=empty, response=extraction_unavailable_reply(), receipts=[], confirmations=[],
+                        readiness=None, readiness_id=None, versions=versions, model_id=None,
+                        validator_result={"skipped": "s2_failed", "attempts": attempts}, fallback_used=True,
+                        latency_ms=int((time.monotonic() - t0) * 1000), s2_status="failed"),
+                        lock.still_held)
+                await d.status.emit(eid, "done", client)
+                return client
+
+            # S4 + S5
+            async with user_tx(d.db.engine, user_id) as conn:
+                pkt = await build_packet(conn, user_id, intents, today)
+                comp = await stages.s5_compute(conn, user_id, today, pkt.user.get("experience"))
+            pkt.safety.update(level=gate.level, flags=list(gate.reasons))
+            pkt.pending_clarifications = rec.clarifications[:1]
+            pkt.pending_confirmations = rec.confirmations
+            readiness_id = uuid4()
+            pkt.computed["readiness"] = {
+                "id": pkt.add("EST", readiness_id, "readiness", comp.readiness.level.value,
+                              reasons=list(comp.readiness.reasons)),
+                "level": comp.readiness.level.value}
+            if comp.trend is not None:
+                if comp.trend.status == "ok":
+                    a = pkt.add_derived("weight_trend", comp.trend.rate_pct_per_week, unit="%/week",
+                                        series=comp.trend_series, points=comp.trend.points)
+                    pkt.computed["weight_trend"] = {"id": a, "status": "ok"}
+                else:
+                    pkt.computed["weight_trend"] = {"status": "insufficient_data",
+                                                    "needed_points": comp.trend.needed_points}
+            await d.status.emit(eid, "context_ready")
+
+            # S6
+            decisions = stages.s6_decide(intents, gate, comp, rec)
+            pkt.decisions = [x.as_dict() for x in decisions]
+            for x in decisions:                      # the rules engine's numbers become citable RULE items
+                for change in x.proposed_changes:
+                    pkt.add_rule(x.domain, change)
+            await d.status.emit(eid, "decided")
+
+            # S7 + S8
+            fallback, validator_result = False, {}
+            question = pkt.pending_clarifications[0] if pkt.pending_clarifications else None
+            if gate.level == "red":
+                response = escalation_reply(gate.reasons, d.emergency_number)
+                validator_result = {"template": "escalation", "systemic": bool(SYSTEMIC_CODES & set(gate.reasons))}
+            else:
+                response, repair = None, None
+                for attempt in range(2):
+                    draft, reason = await s7_compose(d.provider, pkt, text, s.s7_timeout_s, repair)
+                    if draft is None:
+                        validator_result = {"attempt": attempt, "error": "compose_failed", "reason": reason,
+                                            "timeout_s": s.s7_timeout_s}
+                        break
+                    result = validate(draft, pkt.view())
+                    validator_result = {"attempt": attempt, "violations": result.violations}
+                    if result.ok:
+                        response = result.resolved
+                        break
+                    log.warning("s8 validate failed (attempt=%d): %s", attempt, result.violations)
+                    repair = result.violations
+                if response is None:
+                    response, fallback = fallback_reply(decisions, question), True
+
+            # S9 + S10
+            await d.status.emit(eid, "writing")
+            async with user_tx(d.db.engine, user_id) as conn:
+                client = await s9_write(conn, TurnRecord(
+                    event_id=event_id, user_id=user_id, trigger_type="chat", trigger_ref=ing.message_id,
+                    conversation_id=ing.conversation_id, intents=intents, gate=gate, decisions=decisions,
+                    packet=pkt, response=response, receipts=rec.receipts, confirmations=rec.confirmations,
+                    readiness=comp.readiness, readiness_id=readiness_id,
+                    versions=versions,
+                    model_id=(response.get("_model") or d.provider.model_ids.get(Tier.REASONING))
+                    if gate.level != "red" else None,     # escalation never calls S7
+                    validator_result={**validator_result, "attempts": attempts}, fallback_used=fallback,
+                    latency_ms=int((time.monotonic() - t0) * 1000), s2_status="ok" if ex else "failed"),
+                    lock.still_held)
+            await d.status.emit(eid, "done", client)
+            return client
+    except Exception as e:  # surfaced to the client as an error status; details stay in logs
+        await d.status.emit(eid, "error", {"error": type(e).__name__})
+        raise

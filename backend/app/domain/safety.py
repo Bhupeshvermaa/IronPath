@@ -1,0 +1,97 @@
+"""S1 red-flag pre-flag and the two-signal safety gate (spec v1.1 §1A).
+
+S1 is a fast lexicon with negation and subject cues. It never decides alone unless S2
+fails: then any S1 flag counts as red (fail closed) and the event is logged with
+safety_fail_closed = true.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+# code -> (level, patterns). English plus common Hinglish phrasing.
+LEXICON: dict[str, tuple[str, tuple[str, ...]]] = {
+    "CHEST_PAIN": ("red", (r"chest (pain|pressure|tightness)", r"chest (feels|is|was|felt) (tight|heavy)",
+                           r"tight(ness)? in (my )?chest", r"seene me(in)? dard")),
+    "BREATHING": ("red", (r"can'?t breathe", r"cannot breathe", r"short(ness)? of breath",
+                          r"struggl\w* to breathe", r"saans (nahi|nahin|phool)")),
+    "FAINTING": ("red", (r"faint(ed|ing)?", r"black(ed)? out", r"pass(ed)? out", r"almost (blacked|passed) out",
+                         r"behosh")),
+    "SEVERE_HEADACHE": ("red", (r"(worst|sudden|severe|thunderclap) headache",)),
+    "NUMBNESS": ("red", (r"numb(ness)?", r"tingl(ing|y)", r"pins and needles", r"lost feeling")),
+    "WEAKNESS": ("red", (r"sudden(ly)? weak", r"can'?t (lift|move) my (arm|leg)")),
+    "DARK_URINE": ("red", (r"(dark|cola[- ]colou?red|brown) (urine|pee)", r"(peeing|pissing|urinating) (dark|brown)")),
+    "SWELLING": ("red", (r"(really |very |badly )?swollen", r"significant swelling", r"deform(ed|ity)")),
+    "SEVERE_PAIN": ("red", (r"(severe|unbearable|excruciating|worst) pain", r"pain (is )?getting (much )?worse")),
+    "DIZZY": ("caution", (r"dizz(y|iness)", r"chakkar", r"light[- ]?headed")),
+}
+
+NEGATORS = {"no", "not", "never", "without", "didn't", "didnt", "don't", "dont", "isn't", "wasn't",
+            "nahi", "nahin", "na", "zero"}
+OTHER_SUBJECT = re.compile(
+    r"\b(my|his|her|their|our)\s+(dad|father|mom|mother|mum|brother|sister|friend|wife|husband|son|"
+    r"daughter|uncle|aunt|grandfather|grandmother|grandpa|grandma|colleague|trainer|partner|roommate|client)\b"
+    r"|^\s*(he|she|they)\b")
+CLAUSE_SPLIT = re.compile(r"[.!?;\n]|\bbut\b|\balthough\b|,")
+
+
+@dataclass(frozen=True)
+class S1Flag:
+    code: str
+    level: str          # red | caution
+    negated: bool
+    subject: str        # self | other
+    text: str
+
+
+@dataclass(frozen=True)
+class S2Assessment:
+    level: str          # none | caution | red
+    negated: bool
+    subject: str        # self | other
+
+
+@dataclass(frozen=True)
+class GateResult:
+    level: str          # none | caution | red
+    fail_closed: bool
+    reasons: tuple[str, ...]
+
+
+def s1_flags(text: str) -> list[S1Flag]:
+    flags: list[S1Flag] = []
+    for clause in CLAUSE_SPLIT.split(text.lower()):
+        if not clause.strip():
+            continue
+        subject = "other" if OTHER_SUBJECT.search(clause) else "self"
+        for code, (level, patterns) in LEXICON.items():
+            for pat in patterns:
+                m = re.search(rf"\b(?:{pat})\b", clause)
+                if not m:
+                    continue
+                before = re.findall(r"[a-z']+", clause[: m.start()])[-4:]
+                negated = any(w in NEGATORS for w in before)
+                flags.append(S1Flag(code, level, negated, subject, m.group(0)))
+                break
+    return flags
+
+
+def gate(flags: list[S1Flag], s2: S2Assessment | None) -> GateResult:
+    """Combine S1 and S2. s2 is None when S2 failed or timed out."""
+    red_flags = [f for f in flags if f.level == "red"]
+    if s2 is None:
+        if red_flags:
+            return GateResult("red", True, tuple(f"S1_{f.code}" for f in red_flags))
+        if flags:
+            return GateResult("caution", False, tuple(f"S1_{f.code}" for f in flags))
+        return GateResult("none", False, ())
+
+    live = [f for f in red_flags if not f.negated and f.subject == "self"]
+    if live:
+        return GateResult("red", False, tuple(f"S1_{f.code}" for f in live))
+    if s2.level == "red" and s2.subject == "self" and not s2.negated:
+        return GateResult("red", False, ("S2_RED",))
+    caution = [f for f in flags if f.level == "caution" and not f.negated and f.subject == "self"]
+    if s2.level == "caution" or caution:
+        return GateResult("caution", False, tuple(f"S1_{f.code}" for f in caution) or ("S2_CAUTION",))
+    return GateResult("none", False, ())
