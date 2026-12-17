@@ -58,9 +58,11 @@ class LLMProvider(Protocol):
 
     async def complete(self, messages: list[dict[str, str]], schema: dict[str, Any],
                        tools: list[dict[str, Any]] | None, tier: Tier,
-                       timeout_s: float | None = None) -> dict[str, Any]:
+                       timeout_s: float | None = None, prefer_fallback: bool = False) -> dict[str, Any]:
         """Return the parsed JSON object. `timeout_s` is the stage budget: adapters may retry or
-        fall back to another model inside it. Adapters may add "_model" (the model that answered)."""
+        fall back to another model inside it. `prefer_fallback` asks the adapter to skip the
+        primary model (it already failed this turn) and use its fallback, if it has one.
+        Adapters may add "_model" (the model that answered)."""
         ...
 
 
@@ -77,9 +79,11 @@ class ScriptedProvider:
         self._queues = {t: deque(v) for t, v in self._src.items() if isinstance(v, list)}
         self.model_ids = {Tier.FAST: "scripted-fast", Tier.REASONING: "scripted-reasoning"}
         self.calls: list[tuple[Tier, list[dict[str, str]]]] = []
+        self.prefer_fallback: list[bool] = []     # one entry per call, in order
 
-    async def complete(self, messages, schema, tools, tier, timeout_s=None):
+    async def complete(self, messages, schema, tools, tier, timeout_s=None, prefer_fallback=False):
         self.calls.append((tier, messages))
+        self.prefer_fallback.append(prefer_fallback)
         t0, outcome = time.monotonic(), "error"
         try:
             result = await self._next(messages, schema, tier)

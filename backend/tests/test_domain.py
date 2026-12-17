@@ -399,3 +399,44 @@ async def test_repair_request_explains_how_to_fix_decisions():
                                      repair=["DECISIONS_DOMAINS: expected [], got ['training']"])
     assert reason is None and draft["decisions"] == []
     assert "Copy context_packet.decisions exactly" in seen[0]["how_to_fix"][0]
+
+
+# ---------- DECISION_OVERRIDE repair hint and repair routing ----------
+
+def test_override_hint_names_the_locked_decision():
+    from app.pipeline.compose import repair_hints
+    decisions = [{"domain": "training", "decision": "maintain", "allowed_alternatives": ["modify"]},
+                 {"domain": "nutrition", "decision": "none", "allowed_alternatives": []}]
+    hints = repair_hints(["DECISION_OVERRIDE: training -> recover"], decisions)
+    assert len(hints) == 1
+    h = hints[0]
+    assert 'training: the rules engine decided "maintain"' in h and "allowed alternatives, modify" in h
+    assert 'Do not return "recover"' in h and "rest, take a recovery day or skip the session" in h
+
+
+def test_override_hint_ignores_unknown_domains_and_combines_with_other_hints():
+    from app.pipeline.compose import repair_hints
+    decisions = [{"domain": "training", "decision": "modify", "allowed_alternatives": []}]
+    hints = repair_hints(["DECISION_OVERRIDE: cardio -> progress", "DECISIONS_DOMAINS: expected ['training'], "
+                          "got ['cardio', 'training']"], decisions)
+    assert len(hints) == 1 and hints[0].startswith("Copy context_packet.decisions exactly")
+
+
+def test_primary_failed_reads_the_attempt_log():
+    from app.pipeline.orchestrator import primary_failed
+    timed_out = [{"stage": "s7", "model": "hydrogen", "try": 1, "outcome": "timeout", "s": 11.25},
+                 {"stage": "s7", "model": "backup", "try": 1, "outcome": "ok", "s": 2.1}]
+    assert primary_failed(timed_out, "s7", "hydrogen")
+    assert not primary_failed([{"stage": "s7", "model": "hydrogen", "try": 1, "outcome": "ok", "s": 7.5}],
+                              "s7", "hydrogen")
+    assert not primary_failed([{"stage": "s2", "model": "hydrogen", "try": 1, "outcome": "503", "s": 0.9}],
+                              "s7", "hydrogen")
+    assert not primary_failed(timed_out, "s7", None)
+    recovered = [{"stage": "s7", "model": "hydrogen", "try": 1, "outcome": "503", "s": 0.9},
+                 {"stage": "s7", "model": "hydrogen", "try": 2, "outcome": "ok", "s": 7.8}]
+    assert not primary_failed(recovered, "s7", "hydrogen")            # recovered on its retry
+    assert not primary_failed([], "s7", "hydrogen")                   # never tried
+    two_503s = [{"stage": "s7", "model": "hydrogen", "try": 1, "outcome": "503", "s": 0.9},
+                {"stage": "s7", "model": "hydrogen", "try": 2, "outcome": "503", "s": 0.8},
+                {"stage": "s7", "model": "backup", "try": 1, "outcome": "ok", "s": 2.0}]
+    assert primary_failed(two_503s, "s7", "hydrogen")

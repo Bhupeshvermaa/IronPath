@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from typing import Any
 
 from pydantic import ValidationError
@@ -24,15 +25,45 @@ REPAIR_HINTS = {
     "DECISIONS_DOMAINS": ("Copy context_packet.decisions exactly: the same domains and decisions, no others. "
                           "If it is empty, return \"decisions\": [] and give no training, cardio or nutrition advice."),
 }
+# What a reply must not tell the user to do once it has been refused a given decision.
+OVERRIDE_ADVICE = {
+    "recover": "rest, take a recovery day or skip the session",
+    "progress": "add load, sets, reps or intensity",
+    "maintain": "do the planned session unchanged",
+    "modify": "change the planned session",
+    "escalate": "stop and seek medical care",
+}
+_OVERRIDE = re.compile(r"^DECISION_OVERRIDE: (\S+) -> (.+)$")
+
+
+def repair_hints(violations: list[str], decisions: list[dict[str, Any]]) -> list[str]:
+    """Plain instructions for the repair request, built from the S8 violations and S6's decisions."""
+    hints = [hint for code, hint in REPAIR_HINTS.items() if any(v.startswith(code) for v in violations)]
+    by_domain = {d["domain"]: d for d in decisions}
+    for v in violations:
+        m = _OVERRIDE.match(v)
+        if not m or m.group(1) not in by_domain:
+            continue
+        domain, refused = m.group(1), m.group(2)
+        locked = by_domain[domain]["decision"]
+        alts = [a for a in by_domain[domain].get("allowed_alternatives") or [] if a != refused]
+        allowed = f' (or one of its allowed alternatives, {", ".join(alts)}, with a reason code)' if alts else ""
+        avoid = OVERRIDE_ADVICE.get(refused, f"follow a {refused} plan")
+        hints.append(f'{domain}: the rules engine decided "{locked}" and that decision is final. '
+                     f'Return "{locked}" for {domain}{allowed}. Do not return "{refused}", and do not tell '
+                     f'the user to {avoid} anywhere in message_markdown; explain the "{locked}" decision instead.')
+    return hints
 
 
 async def s7_compose(provider: LLMProvider, pkt: Packet, user_text: str, timeout_s: float,
-                     repair: list[str] | None = None) -> tuple[dict[str, Any] | None, str | None]:
-    """Returns (draft, None) or (None, the exception class name) so the event records why S7 failed."""
+                     repair: list[str] | None = None, prefer_fallback: bool = False,
+                     ) -> tuple[dict[str, Any] | None, str | None]:
+    """Returns (draft, None) or (None, the exception class name) so the event records why S7 failed.
+    prefer_fallback: the primary reasoning model already failed this turn, so skip it."""
     content: dict[str, Any] = {"context_packet": pkt.for_model(), "user_message": user_text}
     if repair:
         content["previous_reply_failed_validation"] = repair
-        hints = [hint for code, hint in REPAIR_HINTS.items() if any(v.startswith(code) for v in repair)]
+        hints = repair_hints(repair, pkt.decisions)
         if hints:
             content["how_to_fix"] = hints
     messages = [{"role": "system", "content": COACH_SYSTEM_PROMPT},
@@ -41,7 +72,7 @@ async def s7_compose(provider: LLMProvider, pkt: Packet, user_text: str, timeout
     try:
         raw = await asyncio.wait_for(
             provider.complete(messages, ComposeResponse.model_json_schema(), None, Tier.REASONING,
-                              timeout_s=timeout_s), timeout_s + 0.5)
+                              timeout_s=timeout_s, prefer_fallback=prefer_fallback), timeout_s + 0.5)
         draft = ComposeResponse.model_validate(raw).model_dump()
         if isinstance(raw, dict) and raw.get("_model"):
             draft["_model"] = raw["_model"]        # which model actually answered (primary or fallback)

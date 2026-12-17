@@ -58,6 +58,13 @@ async def _recent_turns(conn, conversation_id: UUID, exclude: UUID) -> list[dict
     return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
 
 
+def primary_failed(attempts: list[dict[str, Any]], stage: str, primary: str | None) -> bool:
+    """True if the primary model was tried in `stage` and never answered ("ok"). A 503 that the
+    primary recovered from on its retry doesn't count."""
+    tries = [a for a in attempts if a["stage"] == stage and a["model"] == primary]
+    return primary is not None and bool(tries) and not any(a["outcome"] == "ok" for a in tries)
+
+
 async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                         event_id: UUID | None = None) -> dict[str, Any]:
     event_id = event_id or uuid4()
@@ -150,8 +157,12 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                 validator_result = {"template": "escalation", "systemic": bool(SYSTEMIC_CODES & set(gate.reasons))}
             else:
                 response, repair = None, None
+                reasoning_primary = d.provider.model_ids.get(Tier.REASONING)
                 for attempt in range(2):
-                    draft, reason = await s7_compose(d.provider, pkt, text, s.s7_timeout_s, repair)
+                    # Don't spend the repair's budget on a primary that already failed this turn.
+                    skip_primary = attempt > 0 and primary_failed(attempts, "s7", reasoning_primary)
+                    draft, reason = await s7_compose(d.provider, pkt, text, s.s7_timeout_s, repair,
+                                                     prefer_fallback=skip_primary)
                     if draft is None:
                         validator_result = {"attempt": attempt, "error": "compose_failed", "reason": reason,
                                             "timeout_s": s.s7_timeout_s}

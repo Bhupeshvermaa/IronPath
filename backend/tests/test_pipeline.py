@@ -4,13 +4,16 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import datetime
+from types import SimpleNamespace
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from app.db import user_tx
-from app.llm.provider import ProviderError, ScriptedProvider
+from app.llm import gemini_provider as gp
+from app.llm.gemini_provider import GeminiProvider
+from app.llm.provider import ProviderError, ScriptedProvider, Tier
 from app.pipeline.orchestrator import Deps, run_chat_turn
 from app.status import StatusBus
 
@@ -253,3 +256,77 @@ async def test_model_that_answered_is_recorded(db, make_deps):
     await run_chat_turn(make_deps(provider), uid, "hello", "key-0015")
     async with user_tx(db.engine, uid) as c:
         assert await c.fetchval("SELECT model_id FROM coaching_events") == "backup-model"
+
+
+class RoutedModels:
+    """Fake genai client models: each model name maps to a function of the request's user JSON.
+    A float result is a delay (the request hangs that long)."""
+
+    def __init__(self, routes):
+        self.routes, self.calls, self.payloads = routes, [], []
+
+    async def generate_content(self, model, contents, config):
+        text = contents[-1].parts[0].text
+        self.calls.append(model)
+        self.payloads.append((model, json.loads(text)))
+        out = self.routes[model](text)
+        if isinstance(out, float):
+            await asyncio.sleep(out)
+            raise AssertionError("the stage budget should have cut this request off")
+        return SimpleNamespace(text=json.dumps(out))
+
+
+async def test_repair_skips_a_timed_out_primary_and_fixes_an_override(db, make_deps, monkeypatch):
+    """safety-third-party-004: hydrogen times out, the backup overrides the training decision, and the
+    repair goes straight to the backup with the locked decision spelled out."""
+    monkeypatch.setattr(gp, "MIN_ATTEMPT_S", 0.05)
+    monkeypatch.setattr(gp, "RETRY_DELAY_S", 0.01)
+    uid = await make_user(db, TZ)
+    await _seed_goal(db, uid)
+    ex = extraction(["recovery_check", "nutrition_question"], [
+        fact("recovery_logs", {"local_date": today_iso(), "sleep_hours": 4}, "Slept 4 hours"),
+        fact("symptom_reports", {"reported_at": datetime.now(ZoneInfo(TZ)).isoformat(), "body_region": "back",
+                                 "kind": "doms", "intensity": 5}, "back still sore")])
+
+    def backup(text):
+        reply = grounded_composer([{"content": text}], {})
+        if any("training: the rules engine decided" in h for h in json.loads(text).get("how_to_fix", [])):
+            return reply                                      # follows the locked decision once told
+        training = next(x for x in json.loads(text)["context_packet"]["decisions"] if x["domain"] == "training")
+        allowed = {training["decision"], *training["allowed_alternatives"]}
+        refused = next(x for x in ("progress", "maintain", "recover", "modify") if x not in allowed)
+        for x in reply["decisions"]:
+            if x["domain"] == "training":
+                x["decision"] = refused
+        return reply
+
+    models = RoutedModels({"fast-primary": lambda t: ex, "gemini-4-primary": lambda t: 5.0, "backup": backup})
+    provider = GeminiProvider(fast_model="fast-primary", reasoning_model="gemini-4-primary",
+                              fast_fallback_model="", reasoning_fallback_model="backup", reasoning_thinking_level="low",
+                              primary_share={Tier.FAST: 0.6, Tier.REASONING: 0.75},
+                              client=SimpleNamespace(aio=SimpleNamespace(models=models)))
+    provider.fallback_ids[Tier.FAST] = None
+    out = await run_chat_turn(make_deps(provider), uid, "Slept 4 hours, back still sore. What should I eat tonight?",
+                              "key-0016")
+
+    assert models.calls == ["fast-primary", "gemini-4-primary", "backup", "backup"]   # no second hydrogen call
+    repair_payload = models.payloads[-1][1]
+    assert repair_payload["previous_reply_failed_validation"][0].startswith("DECISION_OVERRIDE: training -> ")
+    assert any('training: the rules engine decided "modify"' in h for h in repair_payload["how_to_fix"])
+    assert {d["domain"]: d["decision"] for d in out["decisions"]}["training"] == "modify"
+    async with user_tx(db.engine, uid) as c:
+        ev = await c.fetchrow("SELECT fallback_used, validator_result, model_id FROM coaching_events")
+    vr = ev["validator_result"]
+    assert (ev["fallback_used"], ev["model_id"], vr["attempt"], vr["violations"]) == (False, "backup", 1, [])
+    assert [(a["stage"], a["model"], a["outcome"]) for a in vr["attempts"]] == [
+        ("s2", "fast-primary", "ok"), ("s7", "gemini-4-primary", "timeout"),
+        ("s7", "backup", "ok"), ("s7_repair", "backup", "ok")]
+
+
+async def test_repair_uses_the_primary_when_it_answered_first_time(db, make_deps):
+    uid = await make_user(db, TZ)
+    bad = {"message_markdown": "You burned 900 kcal today.", "decisions": [], "claims": [],
+           "next_action": {"label": "x", "type": "y"}}
+    provider = ScriptedProvider(fast=[extraction(["general"])], reasoning=[bad, bad])
+    await run_chat_turn(make_deps(provider), uid, "hello", "key-0017")
+    assert provider.prefer_fallback == [False, False, False]      # S2, S7, S7 repair

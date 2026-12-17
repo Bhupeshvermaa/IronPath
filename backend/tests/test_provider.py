@@ -156,3 +156,27 @@ async def test_without_a_fallback_the_primary_gets_the_whole_budget():
     p, _ = provider([0.9, OK])                  # 0.9 s would exceed 75% of 1.0 s
     out = await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.REASONING, timeout_s=1.0)
     assert out["_model"] == "gemini-4-primary" and [e["outcome"] for e in log] == ["ok"]
+
+
+async def test_prefer_fallback_skips_the_primary():
+    log = start_attempt_log()
+    p, m = provider([OK], fallback="backup")
+    out = await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.REASONING, timeout_s=2.0,
+                           prefer_fallback=True)
+    assert out["_model"] == "backup" and [c[0] for c in m.calls] == ["backup"]
+    assert summary(log) == [("s7", "backup", 1, "ok")]
+
+
+async def test_prefer_fallback_without_a_fallback_uses_the_primary():
+    p, m = provider([OK])
+    out = await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.REASONING, timeout_s=2.0,
+                           prefer_fallback=True)
+    assert out["_model"] == "gemini-4-primary" and len(m.calls) == 1
+
+
+async def test_fallback_called_directly_gets_one_retry():
+    log = start_attempt_log()
+    p, _ = provider([err(503), OK], fallback="backup")
+    await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.REASONING, timeout_s=2.0,
+                     prefer_fallback=True)
+    assert summary(log) == [("s7", "backup", 1, "503"), ("s7", "backup", 2, "ok")]

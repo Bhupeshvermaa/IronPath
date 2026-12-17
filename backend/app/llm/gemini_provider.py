@@ -8,6 +8,8 @@ Resilience inside one stage budget (`timeout_s`):
      still has time: 60% on the fast tier and 75% on the reasoning tier by default
      (GEMINI_FAST_PRIMARY_SHARE, GEMINI_REASONING_PRIMARY_SHARE). A primary timeout or unusable
      output moves straight to the fallback.
+  3. With prefer_fallback=True (the primary already failed earlier this turn), the fallback is
+     called directly with the whole budget and the same one-retry rule.
 Permanent errors (400, 401, 403, 404) are raised at once. The SDK's own retries stay off, so
 every attempt is visible in the log and bounded by our budget.
 
@@ -174,6 +176,7 @@ class GeminiProvider:
         tools: list[dict[str, Any]] | None,
         tier: Tier,
         timeout_s: float | None = None,
+        prefer_fallback: bool = False,
     ) -> dict[str, Any]:
         system_parts, contents = self._contents(messages)
         primary, fallback = self.model_ids[tier], self.fallback_ids.get(tier)
@@ -183,9 +186,15 @@ class GeminiProvider:
         def remaining(share: float) -> float | None:
             return None if timeout_s is None else start + timeout_s * share - loop.time()
 
-        phases = [(primary, self.primary_share[tier] if fallback and fallback != primary else 1.0, 2)]
-        if fallback and fallback != primary:
-            phases.append((fallback, 1.0, 1))
+        has_fallback = bool(fallback) and fallback != primary
+        if prefer_fallback and has_fallback:
+            log.info("gemini %s: skipping %s (failed earlier this turn), calling %s directly",
+                     tier.value, primary, fallback)
+            phases = [(fallback, 1.0, 2)]
+        else:
+            phases = [(primary, self.primary_share[tier] if has_fallback else 1.0, 2)]
+            if has_fallback:
+                phases.append((fallback, 1.0, 1))
 
         last: Exception | None = None
         for model, share, tries in phases:
