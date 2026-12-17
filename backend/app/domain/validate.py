@@ -10,6 +10,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from .decide import HOLD_DOMAINS
+
 UNIT = r"(?:kg|lbs?|cm|kcal|g|h|hrs?|hours?|min|mins|minutes|%|/10|/5)"
 QUANTITY_PATTERNS = [
     re.compile(rf"(?<![\w.])\d[\d,]*(?:\.\d+)?\s*{UNIT}(?![a-z])", re.I),
@@ -39,6 +41,34 @@ ADVICE_DOMAINS = {"training": ({"training", "cardio", "safety"}, TRAINING_ADVICE
 # A readiness colour in the reply must match the packet's readiness estimate (check 10).
 READINESS_WORD = re.compile(r"readiness[^.]{0,40}?\b(green|yellow|red)\b|\b(green|yellow|red)\b[^.]{0,20}?readiness", re.I)
 
+# While a safety hold is active (check 11) a reply may not clear, prescribe or plan training or cardio.
+# The patterns are strict on purpose: a false match costs a repair or the approved hold template.
+_MOVE = r"(?:train|lift|run|work ?out|exercise|jog|cycle|do (?:some |your |light |easy )*(?:cardio|training|workouts?))"
+_PLAN = r"(?:program(?:me)?|plan|training|workouts?|sessions?|cardio|routine)"
+HOLD_GO_AHEAD = re.compile(
+    rf"\byou (?:can|could|should|may|might) (?:still |safely |also |now )?{_MOVE}\b"
+    rf"|\byou(?:'re|’re| are) (?:good|clear|cleared|fine|ok|okay|safe|free|ready) to (?:go|{_MOVE})\b"
+    rf"|\b(?:it(?:'s|’s| is)|that(?:'s|’s| is)) (?:fine|ok|okay|safe) to {_MOVE}\b"
+    rf"|(?<!not )(?<!n't )(?<!n’t )(?<!before )(?<!before you )\b(?:maintain|continu|keep|resum|start|stick)\w* (?:with |to |doing |up )?"
+    rf"(?:your |the |today's )?(?:current |planned |usual |normal |regular |modified |lighter )*{_PLAN}\b(?![^.!?\n]{{0,25}}\b(?:paused|on hold)\b)"
+    r"|\btrain as planned\b|\b(?:lighter|easier|shorter|light|easy) (?:session|workout|cardio|run|jog)\b"
+    r"|\breadiness[^.]{0,40}\bgreen\b|\bgreen\b[^.]{0,20}\breadiness\b", re.I)
+_MEDICAL = r"(?:doctor|medical|physician|health ?care|clinician|hospital|cleared|checked)"
+# "You can train again once a doctor has cleared you" is the hold, not a go-ahead. "until" and
+# "before" are left out: "you can train lightly until you see a doctor" is a go-ahead.
+HOLD_CONDITION = re.compile(rf"\b(?:once|after|when)\b[^.!?\n]*\b{_MEDICAL}\b", re.I)
+# Only a confirmed card lifts a hold, so a reply written while one is active may not say it is gone.
+HOLD_LIFTED = re.compile(
+    r"\b(?:hold|pause)(?:\s+\w+){0,3}?\s+(?:is|are|was|has been|have been)\s+(?:now\s+)?(?:lifted|removed|cleared|over)\b"
+    r"|\bI(?:'ve|’ve| have)?\s+(?:now\s+)?(?:lifted|removed|cleared)\b[^.!?\n]{0,30}\b(?:hold|pause)\b"
+    r"|\bno longer (?:paused|on hold)\b", re.I)
+CARD_CONDITION = re.compile(r"\b(?:once|after|when|until|unless|if)\b[^.!?\n]*\b(?:confirm\w*|card)\b", re.I)
+HOLD_STATED = re.compile(
+    r"\bpaus(?:e|ed|ing)\b|\bon hold\b|\bsafety hold\b|\bhold(?:ing)? off\b"
+    r"|\b(?:do not|don't|don’t|should not|shouldn't|shouldn’t|can't|can’t|cannot|avoid|stop|no)\b[^.!?\n]{0,40}"
+    r"\b(?:train|training|exercis\w*|work ?outs?|cardio|run|running)\b", re.I)
+HOLD_REFERRAL = re.compile(r"\b(?:doctor|medical|physician|health ?care|clinician|hospital)\b", re.I)
+
 MEAT_WORDS = {"chicken", "mutton", "lamb", "fish", "prawn", "prawns", "egg", "eggs", "beef", "pork", "meat", "tuna"}
 NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
@@ -50,6 +80,7 @@ class PacketView:
     alias_map: dict[str, str]                          # alias -> uuid
     decisions: list[dict[str, Any]]                    # S6 output
     pending_clarification: str | None = None
+    safety_hold: bool = False                          # an unlifted safety hold is active
     kcal_floor: float | None = None
     excluded_foods: set[str] = field(default_factory=set)
     vegetarian_today: bool = False
@@ -98,6 +129,29 @@ def quantities(text: str) -> list[str]:
             if not any(s <= m.start() < e for s, e, _ in found):
                 found.append((m.start(), m.end(), m.group(0)))
     return [q for _, _, q in sorted(found)]
+
+
+def _hold_violations(resp: dict[str, Any], msg: str, pv: PacketView) -> list[str]:
+    """Check 11: nothing in the reply may contradict an active safety hold."""
+    v: list[str] = []
+    na = resp.get("next_action")
+    na = na if isinstance(na, dict) else {}
+    texts = [msg, str(na.get("label") or ""), str(resp.get("question") or "")]
+    for sentence in (s for t in texts for s in re.split(r"(?<=[.!?])\s+|\n", t)):
+        m = HOLD_GO_AHEAD.search(sentence)
+        if m and not HOLD_CONDITION.search(sentence):
+            v.append(f"SAFETY_HOLD_CONTRADICTED: '{m.group(0)}'")
+        m = HOLD_LIFTED.search(sentence)
+        if m and not (HOLD_CONDITION.search(sentence) or CARD_CONDITION.search(sentence)):
+            v.append(f"SAFETY_HOLD_CONTRADICTED: '{m.group(0)}'")
+    if na.get("type") == "start_workout":
+        v.append("SAFETY_HOLD_CONTRADICTED: next_action start_workout")
+    for r in resp.get("recommendations") or []:
+        if r.get("domain") in HOLD_DOMAINS:
+            v.append(f"SAFETY_HOLD_RECOMMENDATION: {r['domain']}")
+    if HOLD_DOMAINS & {d["domain"] for d in pv.decisions} and not (HOLD_STATED.search(msg) and HOLD_REFERRAL.search(msg)):
+        v.append("SAFETY_HOLD_NOT_STATED")
+    return v
 
 
 def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
@@ -186,6 +240,10 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
             v.append(f"READINESS_NOT_IN_PACKET: {said}")
         elif said != packet_level:
             v.append(f"READINESS_MISMATCH: said {said}, packet {packet_level}")
+
+    # 11. an active safety hold
+    if pv.safety_hold:
+        v += _hold_violations(resp, msg, pv)
 
     # 8. shape
     if not isinstance(na, dict) or not na.get("label"):

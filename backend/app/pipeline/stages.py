@@ -197,6 +197,36 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
     return out
 
 
+HOLD_SYMPTOMS = {"BREATHING": "trouble breathing", "WEAKNESS": "sudden weakness"}
+
+
+def _hold_symptoms(reason_code: str) -> str:
+    codes = [c.removeprefix("S1_") for c in reason_code.split(",") if c.startswith("S1_")]
+    return ", ".join(HOLD_SYMPTOMS.get(c, c.replace("_", " ").lower()) for c in codes) or "a symptom you described"
+
+
+async def lift_hold_cards(conn: asyncpg.Connection, user_id: UUID, text: str, ex: Extraction | None,
+                          gate: safety.GateResult, min_conf: float, tz: str) -> list[dict[str, Any]]:
+    """One Confirm card per active safety hold when the user says a doctor has checked them. One each,
+    because a check-up for one symptom says nothing about another. Creating a card changes nothing:
+    only apply_confirmation() lifts a hold."""
+    mc = ex.medical_check if ex else None
+    if mc is None or mc.confidence < min_conf or not safety.may_offer_lift(
+            text, mc.span, mc.status, mc.subject, gate.level):
+        return []
+    rows = await conn.fetch(
+        "SELECT m.id, m.reason_code, e.occurred_at FROM movement_restrictions m "
+        "JOIN coaching_events e ON e.id = m.event_id "
+        "WHERE m.user_id = $1 AND m.status = 'active' AND m.restriction = 'safety_hold' ORDER BY e.occurred_at", user_id)
+    cards = []
+    for r in rows:
+        day = r["occurred_at"].astimezone(ZoneInfo(tz)).strftime("%d %b %Y").lstrip("0")
+        cards.append({"kind": "lift_hold", "payload": {"restriction_id": str(r["id"])},
+                      "summary": f"Lift the safety hold set on {day} ({_hold_symptoms(r['reason_code'])})? "
+                                 "Confirm only if a doctor has checked this."})
+    return cards
+
+
 # ---------- S5 ----------
 
 @dataclass
@@ -276,8 +306,9 @@ async def _session_progressions(conn, user_id: UUID, session_id: UUID, experienc
 # ---------- S6 ----------
 
 def s6_decide(intents: list[str], gate: safety.GateResult, comp: Computed, rec: Recorded,
-              weekly: dict[str, Any] | None = None) -> list[DomainDecision]:
-    x = DecideInputs(intents=intents, safety_level=gate.level, readiness=comp.readiness.level,
+              weekly: dict[str, Any] | None = None, *, safety_hold: bool) -> list[DomainDecision]:
+    """safety_hold has no default on purpose: a caller that forgets it must fail, not ignore the hold."""
+    x = DecideInputs(intents=intents, safety_level=gate.level, safety_hold=safety_hold, readiness=comp.readiness.level,
                      pain_flags=rec.pain_regions, constraint_changed=rec.restriction_domains,
                      progressions=comp.progressions)
     if "progress_question" in intents and (comp.trend is None or comp.trend.status != "ok"):

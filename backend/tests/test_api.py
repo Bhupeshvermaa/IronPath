@@ -53,3 +53,24 @@ async def test_routes_end_to_end(db, redis, settings):
 
         r = await client.post(f"/api/v1/confirmations/{eid}", headers=h)
         assert r.status_code == 410                      # not a confirmation id
+
+
+async def test_second_card_for_a_lifted_hold_is_a_conflict(db, redis, settings):
+    app.state.deps = Deps(db=db, redis=redis, provider=dev_provider(), status=StatusBus(redis),
+                          settings=dataclasses.replace(settings, dev_auth=True))
+    uid = await make_user(db)
+    async with user_tx(db.engine, uid) as c:
+        ev = await c.fetchval(
+            "INSERT INTO coaching_events (user_id, trigger_type, safety_level, primary_decision, domain_decisions, "
+            "context_hash, prompt_version, engine_version, rules_version) "
+            "VALUES ($1,'chat','red','escalate','[]','x','t','t','t') RETURNING id", uid)
+        hold = await c.fetchval(
+            "INSERT INTO movement_restrictions (user_id, restriction, reason_code, event_id, status) "
+            "VALUES ($1,'safety_hold','S1_CHEST_PAIN',$2,'active') RETURNING id", uid, ev)
+        cards = [await c.fetchval(
+            "INSERT INTO pending_confirmations (user_id, event_id, kind, payload) VALUES ($1,$2,'lift_hold',$3) "
+            "RETURNING id", uid, ev, {"restriction_id": str(hold)}) for _ in range(2)]
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+        codes = [(await client.post(f"/api/v1/confirmations/{i}", headers={"X-User-Id": str(uid)})).status_code
+                 for i in cards]
+    assert codes == [200, 409]

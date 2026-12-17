@@ -1,7 +1,8 @@
 """S6: the rules engine, run once per triggered domain (spec v1.1 §1B decision precedence).
 
 Each domain walks the precedence table and stops at its first match. Only safety red
-short-circuits every domain.
+short-circuits every domain. An active safety hold from an earlier turn stops training and
+cardio before any other rule; nutrition is still decided.
 """
 from __future__ import annotations
 
@@ -12,6 +13,9 @@ from .types import Decision, DomainDecision, Readiness
 
 RULES = {"min_days_between_calorie_changes": 14, "kcal_step": 150, "steps_step": 2000,
          "yellow_sets_change_pct": -40, "yellow_min_rir": 3, "yellow_cardio_max_min": 30}
+
+HOLD_DOMAINS = {"training", "cardio"}     # blocked while a safety hold is active
+HOLD_REASON = "SAFETY_HOLD_ACTIVE"
 
 INTENT_DOMAINS = {
     "log_workout": {"training"}, "review_workout": {"training"}, "recovery_check": {"training", "cardio"},
@@ -25,6 +29,7 @@ INTENT_DOMAINS = {
 class DecideInputs:
     intents: list[str]
     safety_level: str = "none"
+    safety_hold: bool = False                                    # an unlifted hold from an earlier turn
     readiness: Readiness = Readiness.GREEN
     pain_flags: list[str] = field(default_factory=list)          # movement patterns with pain today
     constraint_changed: set[str] = field(default_factory=set)    # {"training"} / {"nutrition"}
@@ -51,7 +56,9 @@ def decide(x: DecideInputs) -> list[DomainDecision]:
                                proposed_changes=({"type": "safety_hold"},))]
     out: list[DomainDecision] = []
     for d in domains_for(x.intents):
-        if d == "training":
+        if x.safety_hold and d in HOLD_DOMAINS:
+            out.append(DomainDecision(d, Decision.ESCALATE, (HOLD_REASON,)))
+        elif d == "training":
             out.append(_training(x))
         elif d == "nutrition":
             out.append(_nutrition(x))

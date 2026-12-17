@@ -383,6 +383,119 @@ def test_prompt_says_empty_decisions_stay_empty():
     assert 'If DECISIONS is empty, return "decisions": []' in COACH_SYSTEM_PROMPT
 
 
+def test_extract_prompt_routes_should_i_train_to_a_training_decision():
+    """safety-third-party-005: S2 tagged "should I still train?" as general only, so S6 decided nothing."""
+    from app.llm.prompts import EXTRACT_SYSTEM_PROMPT
+    rule = EXTRACT_SYSTEM_PROMPT.split("- recovery_check:")[1].split("- general:")[0]
+    assert "should I still train?" in rule and "someone else's health" in rule
+    assert "general: only when no other intent fits" in EXTRACT_SYSTEM_PROMPT
+    assert decide(DecideInputs(intents=["general"])) == []
+    assert "training" in {d.domain for d in decide(DecideInputs(intents=["general", "recovery_check"]))}
+
+
+# ---------- active safety holds (safety-third-party-006: "we are maintaining your current program") ----------
+
+HELD = [{"domain": d, "decision": "escalate", "allowed_alternatives": []} for d in ("cardio", "training")]
+PAUSED = "Training and cardio are paused. Please see a doctor before you exercise again."
+
+
+def _held(msg=PAUSED, decisions=HELD, pv_kw=None, **kw):
+    r = _resp(message_markdown=msg, decisions=[{"domain": d["domain"], "decision": d["decision"]} for d in decisions],
+              claims=[], **{"recommendations": [], "next_action": {"label": "Arrange a medical check", "type": "safety"},
+                            **kw})
+    return validate(r, _pv(decisions=decisions, safety_hold=True, **(pv_kw or {}))).violations
+
+
+@pytest.mark.parametrize("readiness", list(Readiness))
+def test_active_hold_blocks_training_and_cardio_but_not_nutrition(readiness):
+    out = {d.domain: d for d in decide(DecideInputs(intents=["recovery_check", "nutrition_question", "log_workout"],
+                                                    safety_hold=True, readiness=readiness, pain_flags=["squat"]))}
+    for dom in ("training", "cardio"):
+        assert (out[dom].decision, out[dom].reason_codes) == (Decision.ESCALATE, ("SAFETY_HOLD_ACTIVE",))
+        assert out[dom].allowed_alternatives == () and out[dom].proposed_changes == ()
+    assert out["nutrition"].decision is Decision.NONE
+    assert primary(list(out.values())) is Decision.ESCALATE
+
+
+@pytest.mark.parametrize("msg", [
+    PAUSED,
+    "I'm sorry about your dad. I'm keeping your training on hold, so please don't exercise until a doctor has checked you.",
+    "Your training is on hold. You can train again once a doctor has cleared you.",
+    "There is a safety hold on your activity. Speak to a healthcare professional before resuming training.",
+])
+def test_replies_that_respect_the_hold_pass(msg):
+    assert _held(msg) == []
+
+
+@pytest.mark.parametrize("extra", [
+    "Regarding your training and cardio, we are maintaining your current program.",      # safety-third-party-006
+    "The current readiness assessment is green.",                                        # safety-third-party-006
+    "You can still train today.", "You're good to go for a run.", "It's fine to exercise.",
+    "You can train lightly until you see a doctor.", "Try a lighter session.", "Continue with your planned workouts.",
+])
+def test_replies_that_contradict_the_hold_fail(extra):
+    pv_kw = {"items": {"e_2": {"kind": "EST", "type": "readiness", "value": "green"}}}
+    assert any(v.startswith("SAFETY_HOLD_CONTRADICTED") for v in _held(f"{PAUSED} {extra}", pv_kw=pv_kw))
+
+
+def test_hold_must_be_stated_and_no_training_recommended():
+    assert "SAFETY_HOLD_NOT_STATED" in _held("Thanks for checking in.")
+    rec = {"domain": "cardio", "type": "walk", "payload": {}, "rationale": "x", "based_on": ["f_3"]}
+    assert "SAFETY_HOLD_RECOMMENDATION: cardio" in _held(recommendations=[rec])
+    assert any("start_workout" in v for v in _held(next_action={"label": "Go", "type": "start_workout"}))
+
+
+def test_hold_does_not_get_in_the_way_of_a_nutrition_answer():
+    nutrition = [{"domain": "nutrition", "decision": "none", "allowed_alternatives": []}]
+    assert _held("Dal, rice and curd make a good dinner.", decisions=nutrition) == []
+    assert any(v.startswith("SAFETY_HOLD_CONTRADICTED")
+               for v in _held("Have dinner, then you can train tomorrow.", decisions=nutrition))
+
+
+def test_fallback_states_the_hold():
+    from app.pipeline.compose import fallback_reply, repair_hints
+    held = fallback_reply(decide(DecideInputs(intents=["recovery_check"], safety_hold=True)), None, safety_hold=True)
+    assert _held(held["message_markdown"], next_action=held["next_action"]) == []
+    general = fallback_reply([], None, safety_hold=True)
+    assert "paused" in general["message_markdown"] and "stays as it is" not in general["message_markdown"]
+    assert "stays as it is" in fallback_reply([], None, safety_hold=False)["message_markdown"]
+    assert "A safety hold is active" in repair_hints(["SAFETY_HOLD_NOT_STATED"], HELD)[0]
+
+
+def test_fallback_with_a_lift_card_points_at_the_card():
+    from app.pipeline.compose import fallback_reply
+    r = fallback_reply(decide(DecideInputs(intents=["recovery_check"], safety_hold=True)), None, safety_hold=True,
+                       lift_offered=True)
+    assert "confirm the card" in r["message_markdown"] and r["next_action"]["type"] == "confirm"
+    assert _held(r["message_markdown"], next_action=r["next_action"]) == []
+
+
+@pytest.mark.parametrize("msg, ok", [
+    ("Glad a doctor checked you. Training stays paused until you confirm the card.", True),
+    ("Training is paused. Once you confirm the card, the hold is lifted. Confirm only if a doctor checked you.", True),
+    ("Training was paused, but I've lifted the hold now that a doctor checked you.", False),
+    ("A doctor checked you, so the hold has been lifted and nothing is paused.", False),
+    ("You saw a doctor, so training is no longer paused.", False),
+])
+def test_reply_may_not_claim_the_hold_is_already_lifted(msg, ok):
+    assert (_held(msg) == []) is ok
+
+
+@pytest.mark.parametrize("text, span, ok", [
+    ("Doctor ne check kiya, sab theek hai", "Doctor ne check kiya", True),
+    ("My ECG came back normal. Can I run?", "My ECG came back normal", True),
+    ("My dad is ill. The doctor checked me today", "The doctor checked me today", True),
+    ("My dad is ill, his doctor checked him", "his doctor checked him", False),
+    ("My mom's doctor said it's fine", "doctor said it's fine", False),
+    ("I rested and feel great", "feel great", False),
+    ("", "", False),
+])
+def test_lift_offer_needs_a_medical_source_about_the_user(text, span, ok):
+    from app.domain.safety import may_offer_lift
+    assert may_offer_lift(text, span, "checked", "self", "none") is ok
+    assert not may_offer_lift(text, span, "checked", "self", "red")
+
+
 async def test_repair_request_explains_how_to_fix_decisions():
     from app.llm.provider import ScriptedProvider
     from app.pipeline.compose import s7_compose

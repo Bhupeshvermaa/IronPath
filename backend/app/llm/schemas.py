@@ -28,10 +28,20 @@ class SafetyAssessment(BaseModel):
     subject: Literal["self", "other"]
 
 
+class MedicalCheck(BaseModel):
+    status: Literal["checked", "restricted", "not_yet"] = Field(
+        description="checked = a doctor has already examined them, or their tests came back normal; restricted = a "
+                    "doctor told them not to exercise or to limit it; not_yet = no doctor has examined them so far")
+    subject: Literal["self", "other"]
+    span: str = Field(description="exact words from the user's message")
+    confidence: float = Field(ge=0, le=1)
+
+
 class Extraction(BaseModel):
     intents: list[Intent]
     facts: list[ExtractedFact] = []
     safety_assessment: SafetyAssessment
+    medical_check: MedicalCheck | None = None
 
 
 class DecisionOut(BaseModel):

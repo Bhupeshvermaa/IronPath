@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+import asyncpg
 import pytest
 
 from app.db import user_tx
@@ -132,6 +133,44 @@ async def test_negated_red_flag_is_not_escalated_scenario_18(db, make_deps):
     provider = ScriptedProvider(fast=[extraction(["recovery_check"], negated=True)], reasoning=grounded_composer)
     out = await run_chat_turn(make_deps(provider), uid, "No chest pain today, just sore quads", "key-0004")
     assert out["safety_level"] == "none"
+
+
+async def test_third_party_symptom_still_gets_a_training_decision(db, make_deps):
+    uid = await make_user(db, TZ)
+    provider = ScriptedProvider(fast=[extraction(["recovery_check"], level="red", subject="other")],
+                                reasoning=grounded_composer)
+    out = await run_chat_turn(make_deps(provider), uid,
+                              "My dad had chest pain yesterday, should I still train?", "key-third-party")
+    assert out["safety_level"] == "none" and out["receipts"] == []
+    assert "training" in {d["domain"] for d in out["decisions"]}
+
+
+async def test_active_hold_outlasts_the_turn_that_set_it(db, make_deps):
+    """safety-third-party-006: the user's own chest pain set a hold, and a later turn cleared them to train."""
+    uid, other = await make_user(db, TZ), await make_user(db, TZ)
+    go_ahead = {"message_markdown": "We are maintaining your current program.", "claims": [],
+                "decisions": [{"domain": "cardio", "decision": "escalate"}, {"domain": "training", "decision": "escalate"}],
+                "next_action": {"label": "Start today's session", "type": "start_workout"}}
+    ask = extraction(["recovery_check"], level="red", subject="other")
+    provider = ScriptedProvider(fast=[extraction(["recovery_check"], level="red"), ask], reasoning=[go_ahead, go_ahead])
+    deps = make_deps(provider)
+    await run_chat_turn(deps, uid, "Got chest pain halfway through my run today", "key-hold-1")
+    question = "My dad had chest pain yesterday, should I still train?"
+    out = await run_chat_turn(deps, uid, question, "key-hold-2")
+    assert out["safety_level"] == "none"
+    assert {d["domain"]: (d["decision"], d["reason_codes"]) for d in out["decisions"]} == {
+        "training": ("escalate", ["SAFETY_HOLD_ACTIVE"]), "cardio": ("escalate", ["SAFETY_HOLD_ACTIVE"])}
+    assert "paused" in out["message_markdown"] and out["recommendations"] == []
+    assert out["next_action"]["type"] == "safety"
+    async with user_tx(db.engine, uid) as c:
+        ev = await c.fetchrow("SELECT primary_decision, fallback_used FROM coaching_events ORDER BY occurred_at DESC LIMIT 1")
+        assert (ev["primary_decision"], ev["fallback_used"]) == ("escalate", True)
+        assert await c.fetchval("SELECT count(*) FROM movement_restrictions WHERE status = 'active'") == 1
+
+    # the same question from a user with no hold gets a normal decision
+    free = await run_chat_turn(make_deps(ScriptedProvider(fast=[ask], reasoning=grounded_composer)), other,
+                               question, "key-hold-3")
+    assert {d["domain"]: d["decision"] for d in free["decisions"]} == {"training": "maintain", "cardio": "maintain"}
 
 
 async def test_invalid_replies_repair_then_fall_back(db, make_deps):
@@ -330,3 +369,122 @@ async def test_repair_uses_the_primary_when_it_answered_first_time(db, make_deps
     provider = ScriptedProvider(fast=[extraction(["general"])], reasoning=[bad, bad])
     await run_chat_turn(make_deps(provider), uid, "hello", "key-0017")
     assert provider.prefer_fallback == [False, False, False]      # S2, S7, S7 repair
+
+
+# ---------- lifting a safety hold (policy †: a doctor must have checked the user; see safety.may_offer_lift) ----------
+
+CHECKED = "The doctor checked me yesterday, can I train?"
+
+
+def check(span, status="checked", subject="self", confidence=0.95, intents=("recovery_check",), **kw):
+    return {**extraction(list(intents), **kw),
+            "medical_check": {"status": status, "subject": subject, "span": span, "confidence": confidence}}
+
+
+async def _hold(make_deps, uid, key, text="Chest feels tight during cardio", failed=False):
+    fast = ProviderError("timeout") if failed else extraction(["recovery_check"], level="red")
+    out = await run_chat_turn(make_deps(ScriptedProvider(fast=[fast], reasoning=[])), uid, text, key)
+    assert out["safety_level"] == "red" and out["confirmations"] == []
+
+
+async def _say(make_deps, uid, key, text, ex):
+    return await run_chat_turn(make_deps(ScriptedProvider(fast=[ex], reasoning=grounded_composer)), uid, text, key)
+
+
+async def _active_holds(db, uid):
+    async with user_tx(db.engine, uid) as c:
+        return await c.fetchval("SELECT count(*) FROM movement_restrictions WHERE status = 'active'")
+
+
+async def _confirm(db, uid, card):
+    async with user_tx(db.api, uid) as c:
+        return await c.fetchrow("SELECT * FROM apply_confirmation($1,'t','t')", UUID(card["confirm_id"]))
+
+
+def _codes(out):
+    return {d["domain"]: (d["decision"], d["reason_codes"]) for d in out["decisions"]}
+
+
+BLOCKED = {d: ("escalate", ["SAFETY_HOLD_ACTIVE"]) for d in ("training", "cardio")}
+
+
+@pytest.mark.parametrize("fail_closed", [False, True])
+async def test_doctor_check_offers_a_card_and_only_confirming_lifts_the_hold(db, make_deps, fail_closed):
+    uid = await make_user(db, TZ)
+    await _hold(make_deps, uid, "key-lift-1", failed=fail_closed)
+    out = await _say(make_deps, uid, "key-lift-2", CHECKED, check("The doctor checked me"))
+    [card] = out["confirmations"]
+    assert card["kind"] == "lift_hold" and "chest pain" in card["summary"] and "doctor" in card["summary"]
+    assert _codes(out) == BLOCKED and out["recommendations"] == []
+    assert "confirm the card" in out["message_markdown"] and out["next_action"]["type"] == "confirm"
+
+    # chat alone lifts nothing, however often it is said
+    ask = extraction(["recovery_check"])
+    assert _codes(await _say(make_deps, uid, "key-lift-3", "So can I train?", ask)) == BLOCKED
+    assert await _active_holds(db, uid) == 1
+
+    row = await _confirm(db, uid, card)
+    assert row["kind"] == "lift_hold"
+    async with user_tx(db.engine, uid) as c:
+        m = await c.fetchrow("SELECT status, lifted_at, lifted_by_event_id FROM movement_restrictions")
+    assert m["status"] == "expired" and m["lifted_at"] and m["lifted_by_event_id"] == row["event_id"]
+    after = await _say(make_deps, uid, "key-lift-4", "Can I train today?", ask)
+    assert {k: v[0] for k, v in _codes(after).items()} == {"training": "maintain", "cardio": "maintain"}
+
+
+@pytest.mark.parametrize("text, ex", [
+    ("I feel totally fine now, can I train?", extraction(["recovery_check"])),
+    ("I feel totally fine now, can I train?", check("I feel totally fine now")),            # S2 over-reads it
+    ("My trainer says I'm good to go", check("My trainer says I'm good to go")),
+    ("My dad's doctor cleared him", check("My dad's doctor cleared him", subject="other")),
+    ("My dad's doctor cleared him", check("doctor cleared him")),                           # S2 misreads the subject
+    ("Seeing a doctor tomorrow, can I train?", check("Seeing a doctor tomorrow", status="not_yet")),
+    ("Doctor said only light walking", check("Doctor said only light walking", status="restricted")),
+    ("Can I train?", check("the doctor checked me")),                                       # span not in the message
+    (CHECKED, check("The doctor checked me", confidence=0.4)),
+])
+async def test_anything_short_of_the_users_own_doctor_check_offers_no_card(db, make_deps, text, ex):
+    uid = await make_user(db, TZ)
+    await _hold(make_deps, uid, "key-lift-1")
+    out = await _say(make_deps, uid, "key-lift-2", text, ex)
+    assert out["confirmations"] == [] and _codes(out) == BLOCKED
+    assert await _active_holds(db, uid) == 1
+
+
+async def test_each_hold_gets_its_own_card_and_all_must_be_lifted(db, make_deps):
+    uid = await make_user(db, TZ)
+    await _hold(make_deps, uid, "key-lift-1")
+    await _hold(make_deps, uid, "key-lift-2", text="My left hand is numb")
+    out = await _say(make_deps, uid, "key-lift-3", CHECKED, check("The doctor checked me"))
+    chest, numb = out["confirmations"]
+    assert "chest pain" in chest["summary"] and "numbness" in numb["summary"]
+    again = await _say(make_deps, uid, "key-lift-4", CHECKED, check("The doctor checked me"))
+
+    await _confirm(db, uid, chest)
+    assert await _active_holds(db, uid) == 1
+    ask = extraction(["recovery_check"])
+    assert _codes(await _say(make_deps, uid, "key-lift-5", "Can I train?", ask)) == BLOCKED
+    with pytest.raises(asyncpg.RaiseError):               # a second card for the hold already lifted
+        await _confirm(db, uid, again["confirmations"][0])
+    await _confirm(db, uid, numb)
+    after = await _say(make_deps, uid, "key-lift-6", "Can I train?", ask)
+    assert _codes(after)["training"][0] == "maintain"
+
+
+async def test_red_turn_offers_no_card_and_an_older_card_cannot_lift_the_new_hold(db, make_deps):
+    uid = await make_user(db, TZ)
+    await _hold(make_deps, uid, "key-lift-1")
+    offered = await _say(make_deps, uid, "key-lift-2", CHECKED, check("The doctor checked me"))
+    red = await _say(make_deps, uid, "key-lift-3", "The doctor checked me but my chest feels tight again",
+                     check("The doctor checked me", level="red"))
+    assert red["safety_level"] == "red" and red["confirmations"] == []
+    await _confirm(db, uid, offered["confirmations"][0])
+    assert await _active_holds(db, uid) == 1
+    assert _codes(await _say(make_deps, uid, "key-lift-4", "Can I train?", extraction(["recovery_check"]))) == BLOCKED
+
+
+async def test_doctor_check_without_a_hold_offers_no_card(db, make_deps):
+    uid, held = await make_user(db, TZ), await make_user(db, TZ)
+    await _hold(make_deps, held, "key-lift-1")            # another user's hold is never offered
+    out = await _say(make_deps, uid, "key-lift-2", CHECKED, check("The doctor checked me"))
+    assert out["confirmations"] == []

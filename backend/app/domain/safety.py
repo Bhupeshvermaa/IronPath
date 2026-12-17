@@ -32,6 +32,10 @@ OTHER_SUBJECT = re.compile(
     r"\b(my|his|her|their|our)\s+(dad|father|mom|mother|mum|brother|sister|friend|wife|husband|son|"
     r"daughter|uncle|aunt|grandfather|grandmother|grandpa|grandma|colleague|trainer|partner|roommate|client)\b"
     r"|^\s*(he|she|they)\b")
+OTHER_PATIENT = re.compile(r"\b(him|her|his|them|their)\b")
+MEDICAL_SOURCE = re.compile(
+    r"\b(doctors?|docs?|dr|physicians?|cardiologists?|neurologists?|clinicians?|gp|hospital|clinic|er|medical(ly)?"
+    r"|ecg|ekg|mri|x-?rays?|(ct|brain|heart) scans?|(blood|stress|heart|medical) tests?|tests? (results?|came|were))\b")
 CLAUSE_SPLIT = re.compile(r"[.!?;\n]|\bbut\b|\balthough\b|,")
 
 
@@ -74,6 +78,31 @@ def s1_flags(text: str) -> list[S1Flag]:
                 flags.append(S1Flag(code, level, negated, subject, m.group(0)))
                 break
     return flags
+
+
+def may_offer_lift(text: str, span: str, status: str, subject: str, gate_level: str) -> bool:
+    """May this message produce a Confirm card that lifts an active safety hold?
+
+    † Policy chosen by the product owner on 2026-12-18; it still needs expert sign-off:
+      - the user must say a doctor has examined THEM (explicit clearance to exercise is not required);
+      - feeling fine, someone else's check-up, or a doctor's advice to limit exercise is not enough;
+      - fail-closed holds follow the same rule as holds from the user's own symptom;
+      - never on a red turn.
+    S2's reading is not trusted alone: its span must be in the message and name a medical source,
+    and the clauses it touches must not be about someone else."""
+    if gate_level == "red" or status != "checked" or subject != "self":
+        return False
+    low, s = text.lower(), span.strip().lower()
+    start = low.find(s)
+    if not s or start < 0 or not MEDICAL_SOURCE.search(s) or OTHER_PATIENT.search(s):
+        return False
+    pos = 0
+    for clause in CLAUSE_SPLIT.split(low):
+        at = low.find(clause, pos)
+        pos = at + len(clause)
+        if at < start + len(s) and pos > start and OTHER_SUBJECT.search(clause):
+            return False
+    return True
 
 
 def gate(flags: list[S1Flag], s2: S2Assessment | None) -> GateResult:

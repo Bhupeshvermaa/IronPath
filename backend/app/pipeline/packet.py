@@ -88,6 +88,7 @@ class Packet:
             alias_map=dict(self.alias_map),
             decisions=self.decisions,
             pending_clarification=self.pending_clarifications[0] if self.pending_clarifications else None,
+            safety_hold=bool(self.safety.get("holds")),
             kcal_floor=self.guards.get("kcal_floor"),
             excluded_foods=set(self.guards.get("excluded_foods", ())),
             vegetarian_today=bool(self.guards.get("vegetarian_today")),

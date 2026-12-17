@@ -22,12 +22,15 @@ guarantees; its test count and env-loading steps are out of date.
 - **Never hardcode defaults from the reference persona** (the June–Sept 2026 coaching journey).
 - **Fail closed on safety.** If S2 fails, the S1 red flags alone can escalate; with no red
   flag, nothing is saved and the user is told so (`extraction_unavailable_reply`).
+- **Chat never lifts a safety hold.** If the user says a doctor has checked them, `lift_hold_cards()`
+  offers one Confirm card per active hold (never on a red turn; same rule for fail-closed holds);
+  only confirming lifts it. † Policy in `safety.may_offer_lift`, awaiting expert sign-off.
 - Thresholds marked † in the spec live in `RULES` dicts and still need expert sign-off.
 
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 117 passing when both are set.
+  Expect 145 passing when both are set.
 - Lint: `.venv/bin/python -m pyflakes app tests` (install pyflakes into .venv if missing).
 - Server: `.venv/bin/uvicorn app.main:app --reload`. `app/config.py` loads `backend/.env`
   itself; variables exported in the shell override it. If a .env change doesn't show up in

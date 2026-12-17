@@ -24,7 +24,18 @@ SYSTEMIC_CODES = EMERGENCY_CODES | {"S1_DARK_URINE", "S1_WEAKNESS", "S1_NUMBNESS
 REPAIR_HINTS = {
     "DECISIONS_DOMAINS": ("Copy context_packet.decisions exactly: the same domains and decisions, no others. "
                           "If it is empty, return \"decisions\": [] and give no training, cardio or nutrition advice."),
+    "SAFETY_HOLD": ("A safety hold is active, so training and cardio are paused. If the user asked about either, say "
+                    "plainly that it is paused and that they need to see a doctor before exercising again. Do not "
+                    "say they can train, do not offer a lighter session or cardio, do not mention green readiness, "
+                    "and return no training or cardio recommendations. If pending_confirmations has a lift_hold "
+                    "card, say instead that both stay paused until they confirm the card, and to confirm it only if "
+                    "a doctor has checked the symptom. Never say the hold has been lifted."),
 }
+HOLD_TEXT = ("Training and cardio are paused because of a symptom flagged earlier. Please get it checked by a doctor "
+             "before you exercise again. Once that is done, tell me \"a doctor has checked me\" and I'll show you a "
+             "card to lift the pause. If you have symptoms now or they get worse, get urgent medical help.")
+LIFT_TEXT = ("Training and cardio stay paused until you confirm the card below. Confirm it only if a doctor has checked "
+             "the symptom it names. If you have symptoms now or they get worse, get urgent medical help.")
 # What a reply must not tell the user to do once it has been refused a given decision.
 OVERRIDE_ADVICE = {
     "recover": "rest, take a recovery day or skip the session",
@@ -119,8 +130,11 @@ LINES = {
 }
 
 
-def fallback_reply(decisions: list[DomainDecision], question: str | None) -> dict[str, Any]:
-    lines = []
+def fallback_reply(decisions: list[DomainDecision], question: str | None, *,
+                   safety_hold: bool, lift_offered: bool = False) -> dict[str, Any]:
+    """safety_hold: say so in every fallback; "your plan stays as it is" would contradict the hold.
+    lift_offered: this turn carries a lift_hold card, so point at it instead of at a doctor."""
+    lines = [LIFT_TEXT if lift_offered else HOLD_TEXT] if safety_hold else []
     for d in decisions:
         code = d.reason_codes[0] if d.reason_codes else None
         line = LINES.get((d.domain, d.decision.value, code)) or LINES.get((d.domain, d.decision.value, None))
@@ -131,4 +145,6 @@ def fallback_reply(decisions: list[DomainDecision], question: str | None) -> dic
             "decisions": [{"domain": d.domain, "decision": d.decision.value, "reason_codes": list(d.reason_codes)}
                           for d in decisions],
             "recommendations": [], "claims": [], "question": question, "template": True,
-            "next_action": {"label": "Open today's plan", "type": "open_dashboard"}}
+            "next_action": {"label": "Review the card", "type": "confirm"} if safety_hold and lift_offered
+            else {"label": "Arrange a medical check", "type": "safety"} if safety_hold
+            else {"label": "Open today's plan", "type": "open_dashboard"}}

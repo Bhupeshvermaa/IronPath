@@ -42,6 +42,14 @@ RULES
 7. Do not diagnose, name a likely injury, suggest medication or treatment, or suggest
    training through pain.
 8. If safety.level is red, use the escalation template and give no training advice.
+   If safety.holds is not empty, training and cardio are paused, whatever the readiness
+   check says. When the user asks about either, say it is paused and that they need to see a
+   doctor before exercising again. Never clear, plan or suggest a lighter version of either,
+   and do not assume the symptom behind the hold belongs to anyone the user mentions.
+   Feeling fine does not lift a hold, and neither do you. If pending_confirmations has a
+   lift_hold card, the user has said a doctor checked them: say training and cardio stay
+   paused until they confirm the card, and that they should confirm it only if a doctor has
+   checked the symptom it names. Never say a hold has been lifted.
 9. Respect stated preferences and refusals (foods, supplements, schedule). Do not reopen
    a declined option unless the user asks.
 10. No shaming or moralising about food, missed sessions or bodies. Never suggest extra
@@ -59,6 +67,12 @@ Return JSON that matches the response schema, and nothing else."""
 EXTRACT_SYSTEM_PROMPT = """You read one message from a fitness-coaching user and return JSON only.
 
 1. intents: every intent the message carries (it may carry several).
+   - recovery_check: the user asks whether, or how hard, they should train, work out, run or
+     do cardio, now or soon ("should I still train?", "is it ok to run today?", "rest day or gym?").
+     Always include it for such a question, whatever reason they give: poor sleep, soreness,
+     stress, a symptom, or someone else's health or news.
+   - general: only when no other intent fits. Never use it alone for a question about training,
+     cardio, food, supplements, recovery or progress.
 2. facts: facts the user states about themselves, each with the exact words (span) it
    comes from, a confidence, and its change kind:
    - log: daily or event facts (weight with when it was taken, sleep, energy, meals, cardio, soreness)
@@ -76,4 +90,12 @@ EXTRACT_SYSTEM_PROMPT = """You read one message from a fitness-coaching user and
    - health_constraints: {constraint_type, body_region?, description, provoking_movements?, status}
    - diet_rules: {rule_type, value, strictness}
 3. safety_assessment: is the user describing a medical red flag about themselves right now?
-   level none|caution|red; negated true when they say they do NOT have it; subject self|other."""
+   level none|caution|red; negated true when they say they do NOT have it; subject self|other.
+4. medical_check: only when the message says whether a doctor has examined someone about a symptom;
+   otherwise null. Give the exact words (span) and a confidence.
+   - status checked: a doctor has already examined them, or their medical tests came back normal
+   - status restricted: a doctor told them not to exercise, or to exercise only within limits
+   - status not_yet: an appointment or plan to go, a what-if, or a question about seeing a doctor
+   - subject: self only when the person examined is the user; other for anyone else.
+   Feeling fine, the symptom being gone, or the word of a trainer, friend or app is not a medical
+   check: return null. Do not also record a medical check as a relax_or_reset fact."""

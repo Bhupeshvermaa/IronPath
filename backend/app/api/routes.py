@@ -84,6 +84,8 @@ async def confirm(confirm_id: UUID, user: UUID = Depends(current_user), d: Deps 
                                       confirm_id, s.engine_version, s.rules_version)
     except asyncpg.NoDataFoundError:
         raise HTTPException(410, "this confirmation is used or expired")
+    except asyncpg.RaiseError:      # e.g. a second card for a hold that another card already lifted
+        raise HTTPException(409, "this confirmation no longer applies")
     out = {"kind": row["kind"], "event_id": str(row["event_id"])}
     if row["kind"] in ("change_goal", "change_equipment"):
         out["plan_request"] = "queued"   # TODO(v0.9 week 2): enqueue the plan-request pipeline

@@ -98,6 +98,8 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
             async with user_tx(d.db.engine, user_id) as conn:
                 rec = await stages.s3_record(conn, user_id, ing.message_id, ex, d.cipher, s.extraction_min_confidence,
                                          today, tz)
+                rec.confirmations += await stages.lift_hold_cards(conn, user_id, text, ex, gate,
+                                                                 s.extraction_min_confidence, tz)
             await d.status.emit(eid, "facts_logged", {"receipts": rec.receipts})
             versions = {"prompt": s.prompt_version, "engine": s.engine_version, "rules": s.rules_version}
 
@@ -142,7 +144,8 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
             await d.status.emit(eid, "context_ready")
 
             # S6
-            decisions = stages.s6_decide(intents, gate, comp, rec)
+            held = bool(pkt.safety["holds"])
+            decisions = stages.s6_decide(intents, gate, comp, rec, safety_hold=held)
             pkt.decisions = [x.as_dict() for x in decisions]
             for x in decisions:                      # the rules engine's numbers become citable RULE items
                 for change in x.proposed_changes:
@@ -175,7 +178,9 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                     log.warning("s8 validate failed (attempt=%d): %s", attempt, result.violations)
                     repair = result.violations
                 if response is None:
-                    response, fallback = fallback_reply(decisions, question), True
+                    response, fallback = fallback_reply(
+                        decisions, question, safety_hold=held,
+                        lift_offered=any(c["kind"] == "lift_hold" for c in rec.confirmations)), True
 
             # S9 + S10
             await d.status.emit(eid, "writing")
