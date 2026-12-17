@@ -1,0 +1,57 @@
+# Iron Path
+
+Adaptive AI fitness coach (v0.9 pilot backend). Built to the frozen **spec v1.1**: a copy is
+in `docs/spec-v1.1.md` (stage contracts §1A, decision rules §1B, packet/prompt/validator §1C,
+schema §2, screens §3, test scenarios §4, phasing §5). Read the relevant section before changing
+a stage. The original Claude Doc is the source of truth; where the copy and the code differ on
+prompt wording or provider details, the code is newer. README.md covers layout and database
+guarantees; its test count and env-loading steps are out of date.
+
+## Architecture in one breath
+- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.1).
+- Layer B: PostgreSQL structured memory (`db/migrations/`), RLS on every user table.
+- Layer C: chat pipeline S0–S10 in `backend/app/pipeline/orchestrator.py`:
+  S0 ingest → S1 safety pre-flag → S2 extract (LLM fast tier) → safety gate → S3 record
+  → S4 retrieve + S5 compute → S6 decide (deterministic rules) → S7 compose (LLM reasoning
+  tier) → S8 validate (+1 repair) → S9 write-back → S10 SSE status stream.
+
+## Rules that matter
+- **Provenance is strict.** Every stored value is a user fact, a recommendation, or an estimate.
+  The engine never writes facts directly; chat facts go through `record_extracted_fact()`.
+- **S6 decides, S7 explains.** The LLM never overrides a decision; S8 enforces it.
+- **Never hardcode defaults from the reference persona** (the June–Sept 2026 coaching journey).
+- **Fail closed on safety.** If S2 fails, the S1 red flags alone can escalate; with no red
+  flag, nothing is saved and the user is told so (`extraction_unavailable_reply`).
+- Thresholds marked † in the spec live in `RULES` dicts and still need expert sign-off.
+
+## Commands (run from `backend/`)
+- Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
+  `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
+  Expect 117 passing when both are set.
+- Lint: `.venv/bin/python -m pyflakes app tests` (install pyflakes into .venv if missing).
+- Server: `.venv/bin/uvicorn app.main:app --reload`. `app/config.py` loads `backend/.env`
+  itself; variables exported in the shell override it. If a .env change doesn't show up in
+  the startup line (`ironpath: provider=… s2_timeout=… primary_share=… dotenv_keys_loaded=N`),
+  a stale export is the cause: `unset $(grep -oE '^[A-Z_][A-Z0-9_]*' .env)` and restart.
+- Model stats from live turns: `psql "$DATABASE_URL" -f scripts/attempt_stats.sql` (as table owner).
+- Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
+
+## Gemini setup (`IRONPATH_LLM=gemini`)
+- Fast: `gemini-3.5-flash-lite`; reasoning: `gemini-4-hydrogen` (thinking low);
+  backup for both: `gemini-3.1-flash-lite`.
+- `GeminiProvider` retries once on 429/5xx, then falls back. The primary gets a share of the
+  stage budget (`GEMINI_FAST_PRIMARY_SHARE` 0.6, `GEMINI_REASONING_PRIMARY_SHARE` 0.75).
+  The S7 repair skips the primary if it never answered on attempt 0.
+- Every model attempt is logged and stored in `coaching_events.validator_result.attempts`.
+- Tests never hit the network: `ScriptedProvider`, or `GeminiProvider` with a fake client.
+
+## Working agreements
+- Never print, log or echo `GEMINI_API_KEY` or any value from `.env`; refer to keys by name.
+- Don't commit or push without asking. Run the full test suite and lint first.
+- Live-test logs live in `backend/logs/` (git-ignored).
+
+## Not built yet (v0.9 weeks 2–5)
+Re-extraction job for `s2_status='failed'` turns, onboarding and plan generation, workout
+logger and meal endpoints, weekly review job, dashboard endpoint, real auth (`X-User-Id` is
+dev-only), FERNET_KEY generation. Foods: USDA FoodData Central only; no IFCT 2017 rows until
+ICMR-NIN permission is in writing.
