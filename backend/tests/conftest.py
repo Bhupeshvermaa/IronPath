@@ -34,6 +34,15 @@ REDIS_URL = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
 needs_db = pytest.mark.skipif(not DSN, reason="TEST_DATABASE_URL not set")
 
 
+@pytest.fixture(autouse=True)
+def no_shell_model_config(monkeypatch):
+    """Tests never take model names, budget shares or keys from the shell: an exported
+    GEMINI_*_FALLBACK_MODEL would give a provider built with no fallback one anyway."""
+    for key in list(os.environ):
+        if key.startswith("GEMINI_") or key in ("GOOGLE_API_KEY", "IRONPATH_LLM"):
+            monkeypatch.delenv(key)
+
+
 def _admin_dsn(dsn: str) -> tuple[str, str]:
     base, name = dsn.rsplit("/", 1)
     return base + "/postgres", name
