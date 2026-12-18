@@ -91,7 +91,7 @@ class Packet:
             safety_hold=bool(self.safety.get("holds")),
             kcal_floor=self.guards.get("kcal_floor"),
             excluded_foods=set(self.guards.get("excluded_foods", ())),
-            vegetarian_today=bool(self.guards.get("vegetarian_today")),
+            diet_patterns=set(self.guards.get("diet_patterns", ())),
             unavailable_exercises=set(self.guards.get("unavailable_exercises", ())),
             supportive=self.supportive,
         )

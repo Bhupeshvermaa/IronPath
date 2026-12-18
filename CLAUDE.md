@@ -8,7 +8,7 @@ prompt wording or provider details, the code is newer. README.md covers layout a
 guarantees; its test count and env-loading steps are out of date.
 
 ## Architecture in one breath
-- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.4).
+- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.5).
 - Layer B: PostgreSQL structured memory (`db/migrations/`), RLS on every user table.
 - Layer C: chat pipeline S0–S10 in `backend/app/pipeline/orchestrator.py`:
   S0 ingest → S1 safety pre-flag → S2 extract (LLM fast tier) → safety gate → S3 record
@@ -45,6 +45,17 @@ guarantees; its test count and env-loading steps are out of date.
   `end_supportive_mode` card ends it, offered on an explicit ask after † 14 quiet days. † The eating
   lexicon (`tests/data/ed_labelled.tsv`: a row per change), `eating.RULES`, the support text and the
   supportive templates (`compose.SIGNAL_TEXT` etc.).
+- **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
+  Hinglish or Hindi-script reply, because the other wording checks read English only.
+- **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
+  together, or the pinned stack. How many dumbbells is part of the exercise (`exercises.implement_count`, 1 or
+  2), never asked per set; per hand = `load_kg / implement_count`. `exercise_sets.load_unit` is how the equipment is
+  marked (kg, lb or slab). A stack with slab numbers only stores `stack_slab` and no `load_kg`: its weight is
+  unknown and never guessed, progress is one slab, and slab sets are never compared with kg sets. `training.next_load()` proposes only weights on the equipment's steps (`LOAD_STEPS`).
+- **Progress needs the coach's weight.** Full reps below the target load keep the target (`BELOW_TARGET_LOAD`);
+  at or above it, the next load steps up from the lightest working set.
+- **Diet rules have one stored shape** (`domain/diet.py`, enforced by a CHECK in 0015): vegetarian excludes
+  eggs, eggetarian allows them. S3 asks again when it cannot read a rule; it never stores it as it came.
 - **Chat turns:** S0 stores the message before the per-user lock. A retry with the same key never
   records a fact twice: S3 reuses the facts an earlier run stored. Failures send an `error` status
   with `action: resend_same_key`.
@@ -52,7 +63,7 @@ guarantees; its test count and env-loading steps are out of date.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 1134 passing when both are set.
+  Expect 1227 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Lint: `.venv/bin/python -m pyflakes app tests` (install pyflakes into .venv if missing).

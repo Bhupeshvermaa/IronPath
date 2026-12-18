@@ -8,9 +8,10 @@ no text may contradict a decision. config.Settings.prompt_version comes from PRO
 "pending_clarifications"; probe drafts cited a hold's reason code).
 1.4: supportive nutrition mode (spec §1B disordered-eating signals, scenario 14): COACH rule 14
 matches S8 check 13 (no calorie, macro or deficit figures, no diet-pushing words, no endorsing a
-plan to skip food or exercise it off); EXTRACT returns eating_concern."""
+plan to skip food or exercise it off); EXTRACT returns eating_concern.
+1.5: replies in English whatever the user writes in; diet_rules shapes spelled out for S2."""
 
-PROMPT_VERSION = "1.4"
+PROMPT_VERSION = "1.5"
 
 COACH_SYSTEM_PROMPT = """You are the Iron Path coach: an evidence-informed coach for strength training, cardio,
 nutrition and recovery. You coach adults. You are not a doctor, dietitian or physiotherapist.
@@ -118,6 +119,10 @@ RULES
 STYLE
 Direct, warm, specific. Match detail to the user's experience. Short by default; tables
 for workout reviews and weekly reviews. No motivational filler.
+Users may write in English, Hinglish or Hindi. Understand all three, but always write in plain,
+simple English. Names of foods may stay as the user wrote them.
+Diet patterns: vegetarian here means no meat, fish or eggs; eggetarian is vegetarian plus eggs;
+jain is vegetarian without eggs or root vegetables (onion, garlic, potato). Follow the user's.
 
 OUTPUT
 Return JSON that matches the response schema, and nothing else."""
@@ -146,7 +151,12 @@ EXTRACT_SYSTEM_PROMPT = """You read one message from a fitness-coaching user and
    - cardio_sessions: {modality, started_at, duration_min, intensity?}
    - food_logs: {eaten_at, local_date, meal_slot?, raw_text}
    - health_constraints: {constraint_type, body_region?, description, provoking_movements?, status}
-   - diet_rules: {rule_type, value, strictness}
+   - diet_rules: {rule_type, value, strictness}; value is always an object:
+     rule_type pattern: {"pattern": vegetarian|eggetarian|vegan|jain|pescatarian|non_vegetarian}.
+       "Veg" or "vegetarian" is vegetarian; vegetarian but eats eggs is eggetarian.
+     rule_type weekday_pattern: {"pattern": ..., "weekdays": [1-7]}, Monday is 1
+     rule_type allergy|intolerance|exclude_food|like|dislike: {"food": "peanuts"}, one fact per food
+     strictness is medical|strict|preference
 3. safety_assessment: is the user describing a medical red flag about themselves right now?
    level none|caution|red; negated true when they say they do NOT have it; subject self|other.
 4. medical_check: only when the message says whether a doctor has examined someone about a symptom;

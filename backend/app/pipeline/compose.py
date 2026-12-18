@@ -66,6 +66,10 @@ REPAIR_HINTS = {
                              "you return. Return only those changes as recommendations (see 'Allowed recommendations' "
                              "in how_to_fix); drop any other, and give none for a domain where you return an allowed "
                              "alternative."),
+    "REPLY_NOT_ENGLISH": (f"Write everything the user reads ({VISIBLE}) in plain English, even when they wrote in "
+                          "Hinglish or Hindi. Names of foods may stay as they wrote them."),
+    "DIET_PATTERN": ("A recommended food breaks the user's diet pattern for today (named in "
+                     "previous_reply_failed_validation). Replace it. Vegetarian excludes eggs; eggetarian allows them."),
     "REC_WITHOUT_BASIS": "Give every recommendation the ids it rests on in based_on (never empty).",
     "REC_CONTRADICTS_DECISION": ("A recommendation's payload changes a value the rules engine decided. Copy each "
                                  "proposed change's values into the payload exactly as given."),

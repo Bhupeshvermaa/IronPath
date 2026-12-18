@@ -1,4 +1,4 @@
-"""S8: the output validator (spec v1.1 §1C, checks 1–11, plus checks 12 and 13 below).
+"""S8: the output validator (spec v1.1 §1C, checks 1–11, plus checks 12 to 14 below).
 
 Pure function: takes the model's response JSON and the turn's packet, returns the list
 of violations and, when clean, the response with aliases resolved to UUIDs.
@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterator
 
 from .decide import HOLD_DOMAINS
+from .diet import is_excluded, pattern_conflict
 from .energy import RULES as ENERGY_RULES
 
 UNIT = r"(?:kg|lbs?|cm|kcals?|g|h|hrs?|hours?|min|mins|minutes|%|/10|/5)"
@@ -152,7 +153,14 @@ HOLD_STATED = re.compile(
     r"\b(?:train|training|exercis\w*|work ?outs?|cardio|run|running)\b", re.I)
 HOLD_REFERRAL = re.compile(r"\b(?:doctor|medical|physician|health ?care|clinician|hospital)\b", re.I)
 
-MEAT_WORDS = {"chicken", "mutton", "lamb", "fish", "prawn", "prawns", "egg", "eggs", "beef", "pork", "meat", "tuna"}
+# Check 14: replies are in English, the only product language, and checks 2, 3, 7, 9, 10, 11 and 12 read
+# English only. A Hinglish reply would pass them unread. One borrowed word is fine (a food, or a word the
+# user wrote); two different ones from this list of grammar words mean a Hinglish sentence.
+HINGLISH_WORDS = re.compile(
+    r"\b(?:hai|hain|nahi|nahin|nhi|karo|karna|karke|kiya|kiye|aaj|aur|lekin|kyunki|kyonki|isliye|thoda|thodi|zyada|jyada|"
+    r"sakte|sakti|sakta|hoga|hogi|honge|raha|rahi|rahe|tumhara|tumhari|tumhare|aapka|aapki|aapke|apna|apni|apne|mein|kaise|"
+    r"kyun|kyon|kya|abhi|phir|wahi|gaya|gayi|hui|hua|chahiye|matlab|bilkul|sirf|lijiye|kijiye|dijiye)\b", re.I)
+INDIC_SCRIPT = re.compile(r"[\u0900-\u0DFF]")       # Devanagari through Sinhala
 NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 # Check 12: the reply's words must not contradict a domain's decision ("train as planned" under
@@ -248,7 +256,7 @@ class PacketView:
     safety_hold: bool = False                          # an unlifted safety hold is active
     kcal_floor: float | None = None
     excluded_foods: set[str] = field(default_factory=set)
-    vegetarian_today: bool = False
+    diet_patterns: set[str] = field(default_factory=set)           # in force today (diet.PATTERN_EXCLUDES)
     unavailable_exercises: set[str] = field(default_factory=set)   # by name, lowercase
     supportive: bool = False                           # users.nutrition_mode is (or becomes) supportive: check 13
 
@@ -645,11 +653,10 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
             if kcal < floor:
                 v.append(f"BELOW_FLOOR: {kcal:g} < {floor:.0f}" + ("" if key == "kcal" else f" ({key})"))
         for food in p.get("foods") or []:
-            f = str(food).lower()
-            if any(x in f for x in pv.excluded_foods):
+            if is_excluded(str(food), pv.excluded_foods):
                 v.append(f"EXCLUDED_FOOD: {food}")
-            if pv.vegetarian_today and any(w in f.split() for w in MEAT_WORDS):
-                v.append(f"VEGETARIAN_DAY: {food}")
+            if broken := pattern_conflict(str(food), pv.diet_patterns):
+                v.append(f"DIET_PATTERN: {food} ({broken})")
         for ex in p.get("exercises") or []:
             if str(ex).lower() in pv.unavailable_exercises:
                 v.append(f"EXERCISE_NOT_ALLOWED: {ex}")
@@ -681,6 +688,10 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
 
     # 12. the words match each decision; an active hold is check 11's job (escalate is skipped)
     v += _text_contradictions(resp, pv, texts)
+
+    # 14. English only, so that every check above can read the reply
+    if any(INDIC_SCRIPT.search(t) or len({w.lower() for w in HINGLISH_WORDS.findall(t)}) >= 2 for t in texts):
+        v.append("REPLY_NOT_ENGLISH")
 
     # 11. an active safety hold
     if pv.safety_hold:

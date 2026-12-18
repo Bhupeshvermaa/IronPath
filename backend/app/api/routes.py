@@ -174,9 +174,12 @@ async def correct(table: str, fact_id: UUID, body: CorrectIn, user: UUID = Depen
         await conn.execute(f"UPDATE {table} SET voided_at = now() WHERE id = $1", fact_id)
         values = [None if c == "idempotency_key" else body.changes.get(c, old[c]) for c in cols]
         placeholders = ", ".join(f"${i}" for i in range(1, len(cols) + 1))
-        new_id = await conn.fetchval(
-            f"INSERT INTO {table} ({', '.join(cols)}, capture_method, supersedes_id) "
-            f"VALUES ({placeholders}, 'form', ${len(cols) + 1}) RETURNING id", *values, fact_id)
+        try:
+            new_id = await conn.fetchval(
+                f"INSERT INTO {table} ({', '.join(cols)}, capture_method, supersedes_id) "
+                f"VALUES ({placeholders}, 'form', ${len(cols) + 1}) RETURNING id", *values, fact_id)
+        except asyncpg.CheckViolationError as exc:        # e.g. a load of 0 kg
+            raise HTTPException(400, "these values do not go together") from exc
     return {"id": str(new_id), "supersedes_id": str(fact_id)}
 
 

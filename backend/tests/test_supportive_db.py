@@ -234,7 +234,7 @@ async def test_upgrade_from_0013_applies_cleanly(migrated_dsn, tmp_path, monkeyp
                                     "VALUES ($1,$2,'change_goal','{}') RETURNING id", uid, ev)
 
             monkeypatch.setattr(migrate_mod, "MIGRATIONS", real)
-            assert await migrate_mod.migrate(f"{base}/{upg}") == ["0014_supportive_mode.sql"]
+            assert (await migrate_mod.migrate(f"{base}/{upg}"))[0] == "0014_supportive_mode.sql"   # later ones follow
             assert await migrate_mod.migrate(f"{base}/{upg}") == []                       # once only
 
             assert await c.fetchval("SELECT kind FROM pending_confirmations WHERE id = $1", card) == "change_goal"

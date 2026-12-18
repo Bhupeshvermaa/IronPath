@@ -304,9 +304,9 @@ def test_vegetarian_day_and_floor_scenarios_9_and_21():
                                 "rationale": "x", "based_on": ["f_3"]}])
     pv = _pv(decisions=[{"domain": "nutrition", "decision": "modify", "allowed_alternatives": [],
                          "proposed_changes": [{"type": "target_change", "kcal_delta": -250}]}],
-             kcal_floor=1350, vegetarian_today=True)
+             kcal_floor=1350, diet_patterns={"vegetarian"})
     v = validate(r, pv).violations
-    assert "BELOW_FLOOR: 900 < 1350" in v and "VEGETARIAN_DAY: chicken curry" in v
+    assert "BELOW_FLOOR: 900 < 1350" in v and "DIET_PATTERN: chicken curry (vegetarian)" in v
 
 
 def test_pending_clarification_must_be_the_question():

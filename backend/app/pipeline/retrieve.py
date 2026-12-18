@@ -17,10 +17,9 @@ from uuid import UUID
 
 import asyncpg
 
+from ..domain.diet import PATTERN_EXCLUDES, rule_foods
 from ..domain.energy import RULES as ENERGY_RULES
 from .packet import Packet
-
-MEAT_PATTERNS = {"vegetarian", "vegan", "eggetarian"}
 
 
 def _age(birth: date, today: date) -> int:
@@ -50,7 +49,7 @@ async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[st
               "local_date": today.isoformat(), "nutrition_mode": "supportive" if supportive else u["nutrition_mode"]},
         intents=intents, safety={"level": "none", "flags": [], "holds": []},
     )
-    for key in ("height_cm", "equipment", "training_location", "training_days"):
+    for key in ("height_cm", "equipment", "training_location", "training_days", "who_cooks"):
         if key in profile:
             r = profile[key]
             pkt.add("FACT", r["id"], key, r["value"], as_of=r["recorded_at"].date().isoformat())
@@ -81,20 +80,20 @@ async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[st
             pkt.safety["holds"].append(a)
 
     weekday = today.isoweekday()
-    excluded, vegetarian_today = set(), False
+    excluded, diet_patterns = set(), set()
     for r in await conn.fetch(
             "SELECT id, rule_type, value, strictness FROM diet_rules "
             "WHERE user_id = $1 AND voided_at IS NULL AND active", user_id):
-        v = r["value"]
+        v = r["value"] if isinstance(r["value"], dict) else {}
         applies = r["rule_type"] != "weekday_pattern" or weekday in v.get("weekdays", [])
         if not applies:
             continue
         pkt.add("FACT", r["id"], "diet_rule", v, rule_type=r["rule_type"], strictness=r["strictness"])
-        if r["rule_type"] in ("exclude_food", "allergy", "intolerance") and v.get("food"):
-            excluded.add(str(v["food"]).lower())
-        if v.get("pattern") in MEAT_PATTERNS:
-            vegetarian_today = True
-    pkt.guards.update(excluded_foods=excluded, vegetarian_today=vegetarian_today)
+        if r["rule_type"] in ("exclude_food", "allergy", "intolerance"):
+            excluded.update(rule_foods(v))
+        if v.get("pattern") in PATTERN_EXCLUDES:
+            diet_patterns.add(v["pattern"])
+    pkt.guards.update(excluded_foods=excluded, diet_patterns=diet_patterns)
 
     tgt = await conn.fetchrow(
         "SELECT id, kcal, protein_g, fat_g, carbs_g, valid_from FROM nutrition_targets "

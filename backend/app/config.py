@@ -58,9 +58,10 @@ class Settings:
     # text the model saw; there is no environment override. 1.2.0 rules: S1 lexicon and S8 checks 5b, 12.
     # 1.3.0: disordered-eating cues and gate (app/domain/eating.py), S6 supportive rules, S8 check 13
     # and the wider compensation wording.
+    # 1.4.0: loads on the equipment's own steps, diet patterns by food group, S8 check 14 (English replies).
     prompt_version: str = PROMPT_VERSION
     engine_version: str = field(default_factory=lambda: os.environ.get("ENGINE_VERSION", "0.9.0"))
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.3.0"))
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.4.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))

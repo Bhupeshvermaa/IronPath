@@ -14,7 +14,7 @@ import asyncpg
 from pydantic import ValidationError
 
 from ..crypto import FieldCipher
-from ..domain import eating, progress, recovery, safety, training
+from ..domain import diet, eating, progress, recovery, safety, training
 from ..domain.decide import DecideInputs, decide
 from ..domain.types import Decision, DomainDecision, Readiness
 from ..llm.prompts import EXTRACT_SYSTEM_PROMPT
@@ -198,10 +198,10 @@ async def _confirmation_for(conn: asyncpg.Connection, user_id: UUID, f: Extracte
         if lineage:
             return {"kind": "resolve_constraint", "payload": {"constraint_lineage_id": str(lineage)},
                     "summary": f"Mark {p.get('body_region') or 'this'} issue as resolved?"}
-    elif f.table == "diet_rules" and p.get("value"):
+    elif f.table == "diet_rules" and (rule := diet.normalise_rule(p)):
         lineage = await conn.fetchval(
             "SELECT lineage_id FROM diet_rules WHERE user_id = $1 AND voided_at IS NULL AND active "
-            "AND value @> $2::jsonb ORDER BY recorded_at DESC LIMIT 1", user_id, p["value"])
+            "AND value @> $2::jsonb ORDER BY recorded_at DESC LIMIT 1", user_id, rule["value"])
         if lineage:
             return {"kind": "remove_diet_rule", "payload": {"rule_lineage_id": str(lineage)},
                     "summary": "Remove this diet rule?"}
@@ -342,6 +342,13 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
         elif f.table == "symptom_reports":
             if not payload.get("reported_at"):
                 payload["reported_at"] = now_iso
+        if f.table == "diet_rules" and not prior:
+            rule = diet.normalise_rule(payload)
+            if rule is None:                          # a shape S4 could not read is never stored
+                log.warning("s3_record: diet rule not understood")
+                out.clarifications.append(f'Could you say that again: "{f.span.strip()}"?')
+                continue
+            payload = rule
         if f.table == "health_constraints":
             payload.setdefault("status", "active")
             payload.setdefault("description_enc", FieldCipher.as_pg_bytea_literal(b""))
@@ -453,8 +460,9 @@ async def _session_progressions(conn, user_id: UUID, session_id: UUID, experienc
                                 in_deficit: bool) -> tuple[list[training.Progression], int]:
     cur = await conn.fetchrow("SELECT started_at, plan_session_id FROM workout_sessions WHERE id = $1", session_id)
     rows = await conn.fetch(
-        "SELECT se.exercise_id, e.load_type, e.load_increment_kg, pe.sets, pe.rep_low, pe.rep_high, pe.target_rir, "
-        "pe.load_kg, pe.target_seconds FROM session_exercises se JOIN exercises e ON e.id = se.exercise_id "
+        "SELECT se.exercise_id, e.load_type, e.load_increment_kg, e.load_mode, "
+        "coalesce(e.implement_count, 1) AS implements, pe.sets, pe.rep_low, pe.rep_high, pe.target_rir, "
+        "pe.load_kg, pe.stack_slab, pe.target_seconds FROM session_exercises se JOIN exercises e ON e.id = se.exercise_id "
         "JOIN plan_exercises pe ON pe.id = se.plan_exercise_id WHERE se.session_id = $1 AND se.voided_at IS NULL",
         session_id)
     cur_ex = {r["exercise_id"] for r in rows}
@@ -462,15 +470,19 @@ async def _session_progressions(conn, user_id: UUID, session_id: UUID, experienc
     progs, streak = [], 0
     for r in rows:
         hist_rows = await conn.fetch(
-            "SELECT ws.id, ws.started_at, ws.plan_session_id, es.reps, es.load_kg, es.rir, es.duration_seconds, "
+            "SELECT ws.id, ws.started_at, ws.plan_session_id, es.reps, es.load_kg, es.load_unit, es.stack_slab, es.rir, es.duration_seconds, "
             "es.pain_score, es.is_warmup, es.completed FROM workout_sessions ws "
             "JOIN session_exercises se ON se.session_id = ws.id JOIN exercise_sets es ON es.session_exercise_id = se.id "
             "WHERE ws.user_id = $1 AND ws.voided_at IS NULL AND se.voided_at IS NULL AND es.voided_at IS NULL "
             "AND ws.status IN ('completed','in_progress') AND se.exercise_id = $2 AND ws.started_at >= $3 "
             "AND ws.started_at <= $4 ORDER BY ws.started_at DESC, es.set_index", user_id, r["exercise_id"], since,
             cur["started_at"])
+        # How the machine they used last is marked. A slab number and a weight cannot be compared, so on a
+        # change between the two, earlier sets with the other marking are left out of the history.
+        unit = hist_rows[0]["load_unit"] if hist_rows else "kg"
+        slabs = unit == "slab"
         sessions: dict[UUID, list] = {}
-        for h in hist_rows:
+        for h in (h for h in hist_rows if (h["load_unit"] == "slab") == slabs):
             sessions.setdefault(h["id"], []).append(h)
         history = []
         for sid, sets in sessions.items():
@@ -483,12 +495,13 @@ async def _session_progressions(conn, user_id: UUID, session_id: UUID, experienc
             history.append(training.SessionLog(sets[0]["started_at"].date(), tuple(
                 training.SetLog(reps=s["reps"], load_kg=float(s["load_kg"]) if s["load_kg"] is not None else None,
                                 rir=s["rir"], duration_s=s["duration_seconds"], pain_score=s["pain_score"],
-                                is_warmup=s["is_warmup"], completed=s["completed"]) for s in sets)))
+                                is_warmup=s["is_warmup"], completed=s["completed"], slab=s["stack_slab"]) for s in sets)))
         target = training.Target(
             load_type=r["load_type"], sets=r["sets"], rep_low=r["rep_low"], rep_high=r["rep_high"],
-            target_rir=r["target_rir"], load_kg=float(r["load_kg"]) if r["load_kg"] is not None else None,
+            target_rir=r["target_rir"], load_kg=float(r["load_kg"]) if r["load_kg"] is not None and not slabs else None,
             increment_kg=float(r["load_increment_kg"]) if r["load_increment_kg"] is not None else None,
-            target_seconds=r["target_seconds"])
+            target_seconds=r["target_seconds"], load_mode=r["load_mode"], implements=r["implements"],
+            load_unit=unit, slab=r["stack_slab"] if slabs else None)
         streak = max(streak, training.volume_drop_streak(history))
         progs.append(training.next_targets(target, history, experience, Readiness.GREEN, in_deficit))
     return progs, streak

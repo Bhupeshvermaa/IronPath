@@ -1,6 +1,7 @@
 """Double progression and the no-external-load tracks (spec v1.1 §1B)."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from datetime import date
 
@@ -18,16 +19,32 @@ RULES = {
     "volume_bands": {"beginner": (6, 10), "intermediate": (10, 16), "advanced": (12, 20)},
 }
 
+KG_PER_LB = 0.45359237
+# The smallest step each kind of equipment has, in the unit it is marked in. Barbell: a pair of the
+# smallest plates. Dumbbell: one size up, per dumbbell. Stack: one slab.
+LOAD_STEPS = {
+    ("barbell", "kg"): 2.5, ("barbell", "lb"): 5.0,
+    ("dumbbell", "kg"): 2.5, ("dumbbell", "lb"): 5.0,
+    ("stack", "kg"): 5.0, ("stack", "lb"): 10.0,
+    ("pack", "kg"): 1.0, ("pack", "lb"): 2.5,
+}
+
 
 @dataclass(frozen=True)
 class SetLog:
     reps: int | None
-    load_kg: float | None = None
+    load_kg: float | None = None       # total: both dumbbells together
     rir: int | None = None
     duration_s: int | None = None
     pain_score: int | None = None
     is_warmup: bool = False
     completed: bool = True
+    slab: int | None = None            # a stack marked with numbers only: its weight is unknown
+
+    @property
+    def load(self) -> float | None:
+        """The slab number on a numbers-only stack, else kg. Compare only sets marked the same way."""
+        return self.slab if self.slab is not None else self.load_kg
 
 
 @dataclass(frozen=True)
@@ -47,10 +64,18 @@ class Target:
     rep_low: int | None = None
     rep_high: int | None = None
     target_rir: int = 2
-    load_kg: float | None = None
-    increment_kg: float | None = None
+    load_kg: float | None = None       # total: both dumbbells together
+    increment_kg: float | None = None  # per dumbbell when load_mode is dumbbell
     target_seconds: int | None = None
-    set_loads: tuple[float, ...] | None = None   # per-set load after a partial progression
+    set_loads: tuple[float, ...] | None = None   # per-set load after a partial progression (slabs if load_unit is slab)
+    load_mode: str | None = None       # barbell | dumbbell | stack | pack
+    implements: int = 1                # dumbbells held: fixed by the exercise
+    load_unit: str = "kg"              # how the equipment is marked: kg | lb | slab
+    slab: int | None = None            # the target when load_unit is slab (load_kg is then None)
+
+    @property
+    def load(self) -> float | None:
+        return self.slab if self.load_unit == "slab" else self.load_kg
 
 
 @dataclass(frozen=True)
@@ -60,8 +85,26 @@ class Progression:
     next_target: Target
 
 
+def next_load(t: Target, base_kg: float) -> float:
+    """On a numbers-only stack: the next slab. Otherwise the next load above base_kg that the user can pick: the one nearest to base + increment on the
+    equipment's own steps. Without a load_mode, plain base + increment."""
+    if t.load_unit == "slab":
+        return int(base_kg) + 1
+    inc = t.increment_kg or 2.5
+    step = LOAD_STEPS.get((t.load_mode or "", t.load_unit))
+    if step is None:
+        return base_kg + inc
+    n = t.implements if t.load_mode == "dumbbell" else 1
+    per_unit = KG_PER_LB if t.load_unit == "lb" else 1.0
+    now, want = base_kg / n / per_unit, (base_kg / n + inc) / per_unit      # in the marked unit, per dumbbell
+    pick = math.floor(want / step + 0.5) * step
+    while pick <= now + 0.05:                   # 0.05: lb loads are stored in kg, rounded to 2 decimals
+        pick += step
+    return round(pick * per_unit * n, 2)
+
+
 def volume_load(s: SessionLog) -> float:
-    return sum((x.load_kg or 0) * (x.reps or 0) for x in s.working)
+    return sum((x.load or 0) * (x.reps or 0) for x in s.working)
 
 
 def is_comparable(a_exercises: set[str], b_exercises: set[str], a_day: date, b_day: date,
@@ -72,6 +115,12 @@ def is_comparable(a_exercises: set[str], b_exercises: set[str], a_day: date, b_d
         return True
     union = a_exercises | b_exercises
     return bool(union) and len(a_exercises & b_exercises) / len(union) >= RULES["comparable_overlap"]
+
+
+def _at_target_load(target: Target, sets: list[SetLog]) -> bool:
+    """Every set used at least the coach's weight (or slab). True when the plan names none. 0.05: lb loads
+    are stored in kg, rounded."""
+    return target.load is None or all((x.load or 0) >= target.load - 0.05 for x in sets)
 
 
 def _hit_top(target: Target, s: SessionLog, need_rir: bool) -> bool:
@@ -104,16 +153,23 @@ def next_targets(target: Target, history: list[SessionLog], experience: str,
         needed = RULES["rir_missing_sessions"]
     recent = history[:needed]
     if len(recent) == needed and all(_hit_top(target, s, need_rir=rir_logged) for s in recent):
-        return _progress(target, "RIR_NOT_LOGGED" if not rir_logged else "TOP_OF_RANGE")
+        if target.load_type == "external":
+            # "Under coach": full reps at a lighter weight do not earn a heavier target. "Over coach": the
+            # next step starts from what they lifted in every set, not from the old target.
+            if not all(_at_target_load(target, s.working[: target.sets]) for s in recent):
+                return Progression(Decision.MAINTAIN, ("BELOW_TARGET_LOAD",), target)
+            lifted = min((x.load or 0) for x in last.working[: target.sets])
+        else:
+            lifted = None
+        return _progress(target, "RIR_NOT_LOGGED" if not rir_logged else "TOP_OF_RANGE", lifted)
 
     # partial: only the first working set reached the top
     w = last.working
     if (target.load_type == "external" and len(w) >= 2 and (w[0].reps or 0) >= (target.rep_high or 0)
             and any((x.reps or 0) < (target.rep_high or 0) for x in w[1:])
-            and (not rir_logged or (w[0].rir or 0) >= target.target_rir)):
-        inc = target.increment_kg or 2.5
-        base = target.load_kg or w[0].load_kg or 0
-        loads = (base + inc,) + tuple(base for _ in range(target.sets - 1))
+            and (not rir_logged or (w[0].rir or 0) >= target.target_rir) and _at_target_load(target, w[:1])):
+        base = target.load or w[0].load or 0
+        loads = (next_load(target, max(base, w[0].load or 0)),) + tuple(base for _ in range(target.sets - 1))
         return Progression(Decision.PROGRESS, ("FIRST_SET_AT_TOP",), replace(target, set_loads=loads))
 
     drops = volume_drop_streak(history)
@@ -142,10 +198,12 @@ def volume_drop_streak(history: list[SessionLog]) -> int:
     return streak
 
 
-def _progress(t: Target, reason: str) -> Progression:
+def _progress(t: Target, reason: str, lifted: float | None = None) -> Progression:
+    """lifted: the lightest working load of the last session; it counts when the plan names no load or a
+    lower one."""
     if t.load_type == "external":
-        nt = replace(t, load_kg=(t.load_kg or 0) + (t.increment_kg or 2.5), rep_high=t.rep_high,
-                     set_loads=None)
+        load = next_load(t, max(t.load or 0, lifted or 0))
+        nt = replace(t, set_loads=None, **({"slab": load} if t.load_unit == "slab" else {"load_kg": load}))
         return Progression(Decision.PROGRESS, (reason, "ADD_INCREMENT"), nt)
     if t.load_type == "timed":
         if (t.target_seconds or 0) >= RULES["timed_ceiling_s"]:
