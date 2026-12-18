@@ -45,7 +45,7 @@ def set_attempt_stage(stage: str) -> None:
 
 
 def record_attempt(tier: "Tier", model: str, try_no: int, outcome: str, seconds: float) -> None:
-    """outcome: "ok", an HTTP status code ("503"), "timeout", "transport", "unusable", "error" or "cancelled"."""
+    """outcome: "ok", an HTTP status code ("503"), "timeout", "transport", "unusable", "error", "cancelled" or "cooldown" (skipped: its quota is resting)."""
     entries = _attempts.get()
     if entries is None or len(entries) >= MAX_ATTEMPTS_RECORDED:
         return

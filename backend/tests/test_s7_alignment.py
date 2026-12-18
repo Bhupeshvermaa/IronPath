@@ -22,8 +22,10 @@ PULLDOWN = training.Target("external", sets=3, rep_low=8, rep_high=10, target_ri
 def _packet(x: DecideInputs, *, holds=(), lift_card=False, readiness="yellow") -> Packet:
     """A packet as the orchestrator builds it: a logged fact, readiness (left out during a hold), S6's
     decisions and their changes as RULE items."""
-    pkt = Packet(user={}, intents=list(x.intents), safety={"level": "none", "flags": [], "holds": list(holds)})
+    pkt = Packet(user={}, intents=list(x.intents), safety={"level": "none", "flags": [], "holds": []})
     pkt.add("FACT", uuid4(), "recovery_log", {"sleep_hours": 5})
+    for _reason in holds:           # as retrieve.py builds them: a REC restriction item, its id in safety.holds
+        pkt.safety["holds"].append(pkt.add("REC", uuid4(), "restriction", {"pattern": "all", "restriction": "safety_hold"}))
     if not holds:
         pkt.computed["readiness"] = {"id": pkt.add("EST", uuid4(), "readiness", readiness), "level": readiness}
     decisions = decide(x)
@@ -69,7 +71,7 @@ def test_a_prompt_following_draft_passes_s8(name):
 @pytest.mark.parametrize("lift_card", [False, True])
 def test_a_prompt_following_draft_passes_s8_during_a_hold(lift_card):
     pkt = _packet(DecideInputs(intents=["recovery_check", "nutrition_question"], safety_hold=True),
-                  holds=[{"reason": "S1_CHEST_PAIN"}], lift_card=lift_card)
+                  holds=["S1_CHEST_PAIN"], lift_card=lift_card)
     res = validate(_draft(pkt), pkt.view())
     assert res.ok, res.violations
     assert res.resolved["recommendations"] == []
@@ -121,12 +123,36 @@ def test_prompt_rules_match_s8():
     assert rules == list(range(1, len(rules) + 1))
 
 
+@pytest.mark.parametrize("where, ref", [("claim", "S1_CHEST_PAIN"), ("next_action", "lift_hold"),
+                                        ("claim", "user_message"), ("based_on", "pending_clarifications")])
+def test_citing_anything_but_an_item_id_fails_s8_and_the_prompt_says_so(where, ref):
+    """Live 16-18 Dec drafts cited lift_hold (4 turns), user_message and pending_clarifications; probe
+    drafts on 19 Dec cited a hold's reason code. The prompt (1.3) and the repair hint name all four."""
+    pkt = _packet(DecideInputs(intents=["recovery_check", "nutrition_question"], safety_hold=True),
+                  holds=["S1_CHEST_PAIN"], lift_card=True)
+    draft = _draft(pkt)
+    if where == "claim":
+        draft["claims"].append({"text": "chest pain", "ref": ref})
+    elif where == "next_action":
+        draft["next_action"]["ref"] = ref
+    else:
+        draft["recommendations"] = [{"domain": "nutrition", "type": "x", "payload": {}, "rationale": "r",
+                                     "based_on": [ref]}]
+    assert f"UNKNOWN_ALIAS: {ref}" in validate(draft, pkt.view()).violations
+    from app.llm.prompts import COACH_SYSTEM_PROMPT as P
+    flat = " ".join(P.split())
+    ids_rule = flat.split("An id is the `id` of an entry in items")[1].split("The user reads every text")[0]
+    assert ref in ids_rule and "Cite only those" in ids_rule
+    [hint] = [h for h in repair_hints([f"UNKNOWN_ALIAS: {ref}"], DECISIONS) if "context_packet.items" in h]
+    assert "lift_hold" in hint and "user_message" in hint
+
+
 def test_settings_take_the_prompt_version_from_the_prompt(monkeypatch):
     from app.config import Settings
     from app.llm.prompts import PROMPT_VERSION
     monkeypatch.delenv("RULES_VERSION", raising=False)
     s = Settings()
-    assert PROMPT_VERSION == "1.2" and s.prompt_version == PROMPT_VERSION and s.rules_version == "1.2.0"
+    assert PROMPT_VERSION == "1.3" and s.prompt_version == PROMPT_VERSION and s.rules_version == "1.2.0"
     monkeypatch.setenv("RULES_VERSION", "9.9.9")                         # the rules version may still be set
     assert Settings().rules_version == "9.9.9"
 
@@ -151,6 +177,7 @@ DECISIONS = [d.as_dict() for d in decide(CASES["yellow"])]
      "never decided"),
     ("REPLY_CONTRADICTS_DECISION: training is modify, but the reply says 'train as planned'",
      "say the opposite of a decision"),
+    ("UNKNOWN_ALIAS: lift_hold", "not in context_packet.items"),
 ])
 def test_each_violation_code_gets_a_plain_hint(violation, words):
     hints = repair_hints([violation], DECISIONS)

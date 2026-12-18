@@ -38,7 +38,7 @@ TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test \
 TEST_REDIS_URL=redis://localhost:6379/15 pytest        # recreates ironpath_test, flushes Redis db 15
 ```
 
-618 tests with both services set. They cover the rules, the S1 lexicon against a labelled
+635 tests with both services set. They cover the rules, the S1 lexicon against a labelled
 phrase set (`tests/data/s1_labelled.tsv`), the safety gate, S6, the S8 validator, database
 integrity and RLS, the end-to-end pipeline, retried and concurrent turns, and auth. Tests never
 call a real model.

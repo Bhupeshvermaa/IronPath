@@ -8,7 +8,7 @@ prompt wording or provider details, the code is newer. README.md covers layout a
 guarantees; its test count and env-loading steps are out of date.
 
 ## Architecture in one breath
-- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.2).
+- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.3).
 - Layer B: PostgreSQL structured memory (`db/migrations/`), RLS on every user table.
 - Layer C: chat pipeline S0–S10 in `backend/app/pipeline/orchestrator.py`:
   S0 ingest → S1 safety pre-flag → S2 extract (LLM fast tier) → safety gate → S3 record
@@ -41,7 +41,7 @@ guarantees; its test count and env-loading steps are out of date.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 618 passing when both are set.
+  Expect 635 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Lint: `.venv/bin/python -m pyflakes app tests` (install pyflakes into .venv if missing).
@@ -76,6 +76,10 @@ guarantees; its test count and env-loading steps are out of date.
 - `GeminiProvider` retries once on 429/5xx, then falls back. The primary gets a share of the
   stage budget (`GEMINI_FAST_PRIMARY_SHARE` 0.6, `GEMINI_REASONING_PRIMARY_SHARE` 0.75).
   The S7 repair skips the primary if it never answered on attempt 0.
+  A 429 whose retryDelay is over 2 s or past the budget (a used-up daily or per-minute quota) is not
+  retried: the model rests until the delay passes and is skipped meanwhile (attempt outcome `cooldown`).
+- The dev key was on the free tier on 19 Dec 2026 (Gemini 4 models: 20 requests a day or none), so
+  read the 429's `quotaId` before blaming a model (`backend/logs/s7-probe-2026-12-19.md`).
 - Every model attempt is logged and stored in `coaching_events.validator_result.attempts`.
 - Tests never hit the network: `ScriptedProvider`, or `GeminiProvider` with a fake client.
 

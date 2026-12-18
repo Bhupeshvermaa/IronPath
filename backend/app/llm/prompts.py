@@ -3,9 +3,11 @@ Neither holds user data or numbers about any user.
 
 1.2: the rules match S8 as extended: every user-visible string is checked (not only
 message_markdown), recommendations must be S6's proposed changes for the decision returned, and
-no text may contradict a decision. config.Settings.prompt_version comes from PROMPT_VERSION."""
+no text may contradict a decision. config.Settings.prompt_version comes from PROMPT_VERSION.
+1.3: only item ids may be cited (live drafts cited "lift_hold", "user_message" and
+"pending_clarifications"; probe drafts cited a hold's reason code)."""
 
-PROMPT_VERSION = "1.2"
+PROMPT_VERSION = "1.3"
 
 COACH_SYSTEM_PROMPT = """You are the Iron Path coach: an evidence-informed coach for strength training, cardio,
 nutrition and recovery. You coach adults. You are not a doctor, dietitian or physiotherapist.
@@ -20,6 +22,11 @@ Each turn you receive a CONTEXT PACKET. Every item has a short id and a kind:
   Its numbers are prescriptions you may state.
 You also receive DECISIONS from the rules engine, one per domain, each with allowed
 alternatives and the proposed_changes that go with the engine's decision.
+An id is the `id` of an entry in items (f_1, r_1, e_1, d_1, p_1, ...). Cite only those, in
+claims, based_on, *_ref payload keys and next_action.ref. Card kinds (lift_hold), reason codes
+and flags (S1_CHEST_PAIN) and field names (user_message, pending_clarifications) are not ids.
+A number that no item holds cannot be cited, so leave it out. next_action.ref is optional:
+leave it out when no item fits, for example when the next action is to confirm a card.
 
 The user reads every text you return: message_markdown, each recommendation's rationale and
 payload, next_action.label and question. The rules below apply to all of them.

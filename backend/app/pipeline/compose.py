@@ -37,6 +37,11 @@ REPAIR_HINTS = {
                    "written>, \"ref\": <the id of the packet item it comes from>}} to claims, citing RULE items "
                    "(p_1, p_2, ...) for the rules engine's prescriptions. If no packet item holds that number, "
                    "remove it from every field. Keep numbers out of next_action.label and rationales."),
+    "UNKNOWN_ALIAS": ("An id you gave (quoted in previous_reply_failed_validation) is not in context_packet.items. "
+                      "In claims, based_on, *_ref payload keys and next_action.ref use only the ids of items "
+                      "(f_1, r_1, e_1, d_1, p_1, ...). Card kinds such as lift_hold, reason codes, flags and field "
+                      "names such as user_message are not ids. If no item holds a claimed number, remove the claim "
+                      "and that number from every field; leave next_action.ref out when no item fits."),
     "ESTIMATE_AS_FACT": ("An estimate (EST item) is stated as a measured fact. Wherever that figure appears, write "
                          "\"about\" or \"estimated\" next to it, with its range when the item has one."),
     "READINESS_": ("Name a readiness colour only if it is the packet's readiness value, in every field; if the "

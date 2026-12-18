@@ -10,6 +10,10 @@ Resilience inside one stage budget (`timeout_s`):
      output moves straight to the fallback.
   3. With prefer_fallback=True (the primary already failed earlier this turn), the fallback is
      called directly with the whole budget and the same one-retry rule.
+  4. A 429 that says when to come back (RetryInfo retryDelay) is retried only if that wait is short
+     and fits the budget. Otherwise (a daily or per-minute quota used up) the model rests until the
+     delay passes: the call moves on to the fallback, and later calls skip that model (attempt
+     outcome "cooldown") without spending a request. A per-day quota with no delay rests 10 min.
 Permanent errors (400, 401, 403, 404) are raised at once. The SDK's own retries stay off, so
 every attempt is visible in the log and bounded by our budget.
 
@@ -23,6 +27,8 @@ import json
 import logging
 import os
 import random
+import re
+import time
 from typing import Any
 
 import httpx
@@ -39,10 +45,40 @@ DEFAULT_PRIMARY_SHARE = {Tier.FAST: 0.6, Tier.REASONING: 0.75}
 SHARE_ENV = {Tier.FAST: "GEMINI_FAST_PRIMARY_SHARE", Tier.REASONING: "GEMINI_REASONING_PRIMARY_SHARE"}
 MIN_ATTEMPT_S = 1.0
 RETRY_DELAY_S = 0.6
+MAX_RETRY_WAIT_S = 2.0          # wait out a 429's retryDelay only up to this
+PER_DAY_REST_S = 600.0          # rest for a per-day quota 429 that gives no retryDelay
+MAX_REST_S = 86400.0
 
 
 class _RetrySame(Exception):
-    """Transient: worth one more try on the same model."""
+    """Transient: worth one more try on the same model. retry_after: the server's retryDelay, if any."""
+
+    def __init__(self, msg: str, retry_after: float | None = None) -> None:
+        super().__init__(msg)
+        self.retry_after = retry_after
+
+
+def _quota_wait(exc: genai_errors.APIError) -> float | None:
+    """How long a 429 asks us to wait: its RetryInfo retryDelay, else PER_DAY_REST_S for a per-day
+    quota (or the longer of the two when both are given), else None (no hint: the ordinary one retry
+    applies). Reads only the error's details."""
+    body = exc.details.get("error", exc.details) if isinstance(exc.details, dict) else {}
+    details = body.get("details") if isinstance(body, dict) else None
+    per_day, delay = False, None
+    for d in details if isinstance(details, list) else []:
+        if not isinstance(d, dict):
+            continue
+        kind = str(d.get("@type", ""))
+        if kind.endswith("RetryInfo"):
+            m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)s\s*", str(d.get("retryDelay", "")))
+            if m:
+                delay = float(m.group(1))
+        elif kind.endswith("QuotaFailure"):
+            per_day |= any("PerDay" in str(v.get("quotaId", "")) for v in d.get("violations") or []
+                           if isinstance(v, dict))
+    if per_day:                     # a used-up daily quota: never retry, rest at least PER_DAY_REST_S
+        delay = max(delay or 0.0, PER_DAY_REST_S)
+    return None if delay is None else min(delay, MAX_REST_S)
 
 
 class _MoveOn(Exception):
@@ -89,6 +125,7 @@ class GeminiProvider:
                 raise RuntimeError(f"{SHARE_ENV[tier]} must be between 0.1 and 0.95 (got {share})")
             self.primary_share[tier] = share
         self._client = client or genai.Client(api_key=key)
+        self._rest_until: dict[str, float] = {}     # model -> time.monotonic() when its quota is back
 
     # ---------- request building ----------
 
@@ -144,7 +181,8 @@ class GeminiProvider:
         except genai_errors.APIError as exc:
             log.warning("gemini %s try %d error %s after %.1fs", model, try_no, exc.code, done(str(exc.code)))
             if exc.code in RETRYABLE_CODES:
-                raise _RetrySame(f"{model} {exc.code} {exc.status}") from exc
+                wait = _quota_wait(exc) if exc.code == 429 else None
+                raise _RetrySame(f"{model} {exc.code} {exc.status}", wait) from exc
             raise ProviderError(f"gemini API error ({model}): {exc}") from exc
         except httpx.TransportError as exc:
             log.warning("gemini %s try %d transport error after %.1fs: %s",
@@ -167,6 +205,20 @@ class GeminiProvider:
         parsed["_model"] = model
         return parsed
 
+    # ---------- quota rests ----------
+
+    def _resting(self, model: str) -> float:
+        """Seconds until a model whose quota ran out may be called again (0 when it may)."""
+        left = self._rest_until.get(model, 0.0) - time.monotonic()
+        if left <= 0:
+            self._rest_until.pop(model, None)
+            return 0.0
+        return left
+
+    def _rest(self, model: str, seconds: float) -> None:
+        self._rest_until[model] = max(self._rest_until.get(model, 0.0), time.monotonic() + seconds)
+        log.warning("gemini %s quota used up: not calling it for %.0fs", model, seconds)
+
     # ---------- retry and fallback inside the stage budget ----------
 
     async def complete(
@@ -187,7 +239,13 @@ class GeminiProvider:
             return None if timeout_s is None else start + timeout_s * share - loop.time()
 
         has_fallback = bool(fallback) and fallback != primary
-        if prefer_fallback and has_fallback:
+        resting = self._resting(primary) if has_fallback else 0.0
+        if resting:                 # treated like a primary that failed earlier: the fallback gets it all
+            record_attempt(tier, primary, 1, "cooldown", 0.0)
+            log.info("gemini %s: %s resting for %.0fs more (quota), calling %s directly",
+                     tier.value, primary, resting, fallback)
+            phases = [(fallback, 1.0, 2)]
+        elif prefer_fallback and has_fallback:
             log.info("gemini %s: skipping %s (failed earlier this turn), calling %s directly",
                      tier.value, primary, fallback)
             phases = [(fallback, 1.0, 2)]
@@ -197,7 +255,16 @@ class GeminiProvider:
                 phases.append((fallback, 1.0, 1))
 
         last: Exception | None = None
+        rested_now = False          # the primary ran out of quota during this call
         for model, share, tries in phases:
+            if rested_now:
+                tries = 2           # as if called directly: the fallback gets its one retry
+            resting = self._resting(model)
+            if resting:
+                record_attempt(tier, model, 1, "cooldown", 0.0)
+                log.info("gemini %s resting for %.0fs more (quota), skipped", model, resting)
+                last = _MoveOn(f"{model} quota used up")
+                continue
             for attempt in range(tries):
                 left = remaining(share)
                 if left is not None and left < MIN_ATTEMPT_S:
@@ -206,8 +273,16 @@ class GeminiProvider:
                     return await self._attempt(model, tier, schema, system_parts, contents, left, attempt + 1)
                 except _RetrySame as exc:
                     last = exc
+                    pause = RETRY_DELAY_S + random.uniform(0, 0.3)
+                    if exc.retry_after is not None:
+                        left = remaining(share)
+                        if exc.retry_after > MAX_RETRY_WAIT_S or (
+                                left is not None and left - exc.retry_after < MIN_ATTEMPT_S):
+                            self._rest(model, exc.retry_after)
+                            rested_now = model == primary
+                            break
+                        pause = max(pause, exc.retry_after)
                     if attempt + 1 < tries:
-                        pause = RETRY_DELAY_S + random.uniform(0, 0.3)
                         left = remaining(share)
                         if left is not None and left - pause < MIN_ATTEMPT_S:
                             break

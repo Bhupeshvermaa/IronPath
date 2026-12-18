@@ -168,20 +168,20 @@ async def test_multi_domain_turn_scenario_22(db, make_deps):
 
 
 async def test_event_and_estimate_store_the_prompt_and_rules_versions(db, redis, monkeypatch):
-    """Prompt 1.2 (S7 rules match S8's checks 5b and 12) and rules 1.2.0 (S1 lexicon, S8 checks)."""
+    """Prompt 1.3 (S7 rules match S8; only item ids may be cited) and rules 1.2.0 (S1 lexicon, S8 checks)."""
     from app.config import Settings
     from app.llm.prompts import PROMPT_VERSION
     for key in ("RULES_VERSION", "ENGINE_VERSION"):
         monkeypatch.delenv(key, raising=False)
     s = Settings(database_url="unused", redis_url="unused", s2_timeout_s=1.0, s7_timeout_s=2.0, lock_wait_s=5.0)
-    assert (PROMPT_VERSION, s.prompt_version, s.rules_version) == ("1.2", "1.2", "1.2.0")
+    assert (PROMPT_VERSION, s.prompt_version, s.rules_version) == ("1.3", "1.3", "1.2.0")
     uid = await make_user(db, TZ)
     f = fact("recovery_logs", {"local_date": today_iso(), "sleep_hours": 5}, "Slept 5 hours")
     provider = ScriptedProvider(fast=[extraction(["recovery_check"], [f])], reasoning=grounded_composer)
     deps = Deps(db=db, redis=redis, provider=provider, status=StatusBus(redis), settings=s)
     out = await run_chat_turn(deps, uid, "Slept 5 hours", "key-versions")
     ev = await assert_validated(db, uid, out)
-    assert (ev["prompt_version"], ev["engine_version"], ev["rules_version"]) == ("1.2", "0.9.0", "1.2.0")
+    assert (ev["prompt_version"], ev["engine_version"], ev["rules_version"]) == ("1.3", "0.9.0", "1.2.0")
     async with user_tx(db.engine, uid) as c:
         assert await c.fetchval("SELECT method_version FROM estimates WHERE event_id = $1",
                                 UUID(out["event_id"])) == "1.2.0"

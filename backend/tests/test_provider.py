@@ -180,3 +180,116 @@ async def test_fallback_called_directly_gets_one_retry():
     await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.REASONING, timeout_s=2.0,
                      prefer_fallback=True)
     assert summary(log) == [("s7", "backup", 1, "503"), ("s7", "backup", 2, "ok")]
+
+
+# ---------- quota 429s (S7 probe, 19 Dec 2026: a free-tier key allows 20 requests a day) ----------
+
+def quota_err(retry_delay: str | None = "46757s", quota_id: str = "GenerateRequestsPerDayPerProjectPerModel-FreeTier"):
+    details = [{"@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                "violations": [{"quotaId": quota_id, "quotaValue": "20"}]}]
+    if retry_delay is not None:
+        details.append({"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": retry_delay})
+    return errors.ClientError(429, {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED",
+                                              "details": details}})
+
+
+def test_quota_wait_reads_retry_info_then_the_per_day_quota():
+    assert gp._quota_wait(quota_err("46757s")) == 46757.0
+    assert gp._quota_wait(quota_err("0.5s", "GenerateRequestsPerMinutePerProjectPerModel-FreeTier")) == 0.5
+    assert gp._quota_wait(quota_err("0.5s")) == gp.PER_DAY_REST_S          # per day: never a short wait
+    assert gp._quota_wait(quota_err("30s")) == gp.PER_DAY_REST_S
+    assert gp._quota_wait(quota_err("999999s")) == gp.MAX_REST_S
+    assert gp._quota_wait(quota_err(None)) == gp.PER_DAY_REST_S
+    assert gp._quota_wait(quota_err(None, "GenerateRequestsPerMinutePerProjectPerModel-FreeTier")) is None
+    assert gp._quota_wait(err(429)) is None
+
+
+async def test_a_daily_quota_429_is_not_retried_and_rests_the_model():
+    """Live 16-18 Dec: every hydrogen 429 was retried at once, spending two of the 20 daily requests."""
+    log = start_attempt_log()
+    p, m = provider([quota_err(), OK, OK], fallback="backup")
+    out = await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.REASONING, timeout_s=2.0)
+    assert out["_model"] == "backup"
+    assert summary(log) == [("s7", "gemini-4-primary", 1, "429"), ("s7", "backup", 1, "ok")]
+    log = start_attempt_log()                       # the next turn: no request to the resting model
+    out = await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.REASONING, timeout_s=2.0)
+    assert out["_model"] == "backup" and [c[0] for c in m.calls] == ["gemini-4-primary", "backup", "backup"]
+    assert summary(log) == [("s7", "gemini-4-primary", 1, "cooldown"), ("s7", "backup", 1, "ok")]
+
+
+async def test_a_resting_primary_leaves_the_fallback_the_whole_budget():
+    p, m = provider([1.0], fallback="backup", primary_share={Tier.FAST: 0.6, Tier.REASONING: 0.5})
+    p._rest_until["gemini-4-primary"] = gp.time.monotonic() + 60
+    out = await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.REASONING, timeout_s=1.5)
+    assert out["_model"] == "backup" and [c[0] for c in m.calls] == ["backup"]
+
+
+async def test_the_rest_ends_when_the_delay_passes():
+    p, m = provider([quota_err("30s", "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"), OK, OK], fallback="backup")
+    await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.FAST, timeout_s=2.0)
+    assert 29 < p._rest_until["primary"] - gp.time.monotonic() <= 30
+    p._rest_until["primary"] -= 31                  # the delay has passed (the loop's clock is left alone)
+    out = await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.FAST, timeout_s=2.0)
+    assert out["_model"] == "primary" and [c[0] for c in m.calls] == ["primary", "backup", "primary"]
+
+
+async def test_a_short_retry_delay_is_waited_out_on_the_same_model():
+    p, m = provider([quota_err("0.1s", "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"), OK],
+                    fallback="backup")
+    out = await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.FAST, timeout_s=2.0)
+    assert out["_model"] == "primary" and [c[0] for c in m.calls] == ["primary", "primary"]
+    assert p._rest_until == {}
+
+
+async def test_a_retry_delay_longer_than_the_budget_moves_on():
+    """gemini-helium on 19 Dec: 5 requests a minute, retryDelay 43s, inside a 15 s S7 budget."""
+    p, m = provider([quota_err("43s", "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"), OK],
+                    fallback="backup")
+    out = await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.REASONING, timeout_s=2.0)
+    assert out["_model"] == "backup" and [c[0] for c in m.calls] == ["gemini-4-primary", "backup"]
+
+
+async def test_a_plain_429_still_gets_its_one_retry():
+    p, m = provider([err(429), OK], fallback="backup")
+    out = await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.FAST, timeout_s=2.0)
+    assert out["_model"] == "primary" and [c[0] for c in m.calls] == ["primary", "primary"]
+
+
+async def test_a_resting_model_without_a_fallback_fails_at_once():
+    p, m = provider([quota_err(), OK])
+    with pytest.raises(ProviderError):
+        await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.REASONING, timeout_s=2.0)
+    with pytest.raises(ProviderError):
+        await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.REASONING, timeout_s=2.0)
+    assert len(m.calls) == 1
+
+
+async def test_a_short_delay_that_does_not_fit_the_primary_share_moves_on():
+    """1.5 s fits under MAX_RETRY_WAIT_S but not inside the primary's 75% of a 2 s budget."""
+    p, m = provider([quota_err("1.5s", "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"), OK], fallback="backup")
+    out = await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.REASONING, timeout_s=2.0)
+    assert out["_model"] == "backup" and [c[0] for c in m.calls] == ["gemini-4-primary", "backup"]
+    assert 1.0 < p._rest_until["gemini-4-primary"] - gp.time.monotonic() <= 1.5
+
+
+async def test_a_per_day_quota_with_a_short_delay_is_still_not_retried():
+    p, m = provider([quota_err("1s"), OK], fallback="backup")
+    out = await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.FAST, timeout_s=2.0)
+    assert out["_model"] == "backup" and [c[0] for c in m.calls] == ["primary", "backup"]
+    assert p._rest_until["primary"] - gp.time.monotonic() > gp.PER_DAY_REST_S - 5
+
+
+async def test_a_resting_primary_gives_the_fallback_its_retry():
+    """Review 19 Dec: one 503 from the backup must not fail S2 (fail-closed reply) while the primary rests."""
+    log = start_attempt_log()
+    p, m = provider([err(503), OK], fallback="backup")
+    p._rest_until["primary"] = gp.time.monotonic() + 60
+    out = await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.FAST, timeout_s=2.0)
+    assert out["_model"] == "backup"
+    assert summary(log) == [("s2", "primary", 1, "cooldown"), ("s2", "backup", 1, "503"), ("s2", "backup", 2, "ok")]
+
+
+async def test_a_primary_that_starts_resting_mid_call_gives_the_fallback_its_retry():
+    p, m = provider([quota_err(), err(503), OK], fallback="backup")
+    out = await p.complete([{"role": "user", "content": "hi"}], {}, None, Tier.FAST, timeout_s=2.0)
+    assert out["_model"] == "backup" and [c[0] for c in m.calls] == ["primary", "backup", "backup"]
