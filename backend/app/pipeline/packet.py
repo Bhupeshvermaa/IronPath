@@ -93,4 +93,10 @@ class Packet:
             excluded_foods=set(self.guards.get("excluded_foods", ())),
             vegetarian_today=bool(self.guards.get("vegetarian_today")),
             unavailable_exercises=set(self.guards.get("unavailable_exercises", ())),
+            supportive=self.supportive,
         )
+
+    @property
+    def supportive(self) -> bool:
+        """users.nutrition_mode is supportive, or becomes so this turn (retrieve.build_packet)."""
+        return self.user.get("nutrition_mode") == "supportive"

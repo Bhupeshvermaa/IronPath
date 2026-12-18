@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from typing import Any
@@ -14,7 +14,7 @@ import asyncpg
 from pydantic import ValidationError
 
 from ..crypto import FieldCipher
-from ..domain import progress, recovery, safety, training
+from ..domain import eating, progress, recovery, safety, training
 from ..domain.decide import DecideInputs, decide
 from ..domain.types import Decision, DomainDecision, Readiness
 from ..llm.prompts import EXTRACT_SYSTEM_PROMPT
@@ -93,6 +93,76 @@ def safety_gate(flags: list[safety.S1Flag], ex: Extraction | None) -> safety.Gat
         a = ex.safety_assessment
         s2 = safety.S2Assessment(a.level, a.negated, a.subject)
     return safety.gate(flags, s2)
+
+
+def eating_gate(text: str, ex: Extraction | None) -> eating.EdGate:
+    """S1 eating cues on the raw text plus S2's eating_concern (spec §1B disordered-eating signals).
+    With S2 failed only a strong cue signals (eating.ed_gate). The concern's span is dropped here:
+    only codes ever reach the stored event."""
+    concern = None
+    if ex is not None and ex.eating_concern is not None:
+        c = ex.eating_concern
+        concern = eating.EdConcern(c.kind, c.subject, c.hypothetical, c.confidence)
+    return eating.ed_gate(eating.ed_cues(text), concern, s2_failed=ex is None)
+
+
+SIGNAL = "DISORDERED_EATING_SIGNAL"
+
+
+def with_eating_codes(decisions: list[DomainDecision], ed: eating.EdGate) -> list[DomainDecision]:
+    """The stored event names the signal and its ED_ codes (never the user's words) in the nutrition
+    decision, so the quiet-days check (last_eating_signal) can find it. S6 adds that decision on every
+    signal turn except a red one and an S2-failed one, which decide nothing for nutrition: there the
+    decision is added for the record only (the escalation and nothing-saved templates still answer)."""
+    if not ed.signal:
+        return decisions
+    out, found = [], False
+    for d in decisions:
+        if d.domain == "nutrition" and SIGNAL in d.reason_codes:
+            d = replace(d, reason_codes=d.reason_codes + tuple(c for c in ed.codes if c not in d.reason_codes))
+            found = True
+        out.append(d)
+    if not found:
+        out.append(DomainDecision("nutrition", Decision.MODIFY, (SIGNAL, *ed.codes)))
+    return out
+
+
+async def last_eating_signal(conn: asyncpg.Connection, user_id: UUID) -> datetime | None:
+    """When the latest event carrying a disordered-eating signal happened (index on user_id, occurred_at)."""
+    return await conn.fetchval(
+        "SELECT occurred_at FROM coaching_events WHERE user_id = $1 AND domain_decisions @> $2 "
+        "ORDER BY occurred_at DESC LIMIT 1", user_id, [{"reason_codes": [SIGNAL]}])
+
+
+END_SUPPORTIVE_SUMMARY = "Show calorie targets again? Confirm only if you feel ready to see the numbers."
+
+
+async def end_supportive_cards(conn: asyncpg.Connection, user_id: UUID, text: str, ed: eating.EdGate,
+                               gate: safety.GateResult) -> tuple[list[dict[str, Any]], str | None]:
+    """The Confirm card that ends supportive mode, and what the reply should say about leaving it.
+
+    Chat never ends supportive mode: only the user confirming an 'end_supportive_mode' card does
+    (apply_confirmation, 0014). The card is offered only when the user explicitly asks for their
+    calorie targets back, is in supportive mode, this turn carries no eating signal and no red, and
+    † RULES["quiet_days_before_exit"] days have passed since the last signal. At most one open card.
+    Returns (cards, exit status): status is None when the user did not ask, else 'card_offered',
+    'card_open' (an earlier card is still usable) or 'not_yet'."""
+    if not eating.asks_to_end_supportive(text):
+        return [], None
+    mode = await conn.fetchval("SELECT nutrition_mode FROM users WHERE id = $1", user_id)
+    if mode != "supportive":
+        return [], None
+    if ed.signal or gate.level == "red":
+        return [], "not_yet"
+    if await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM pending_confirmations WHERE user_id = $1 AND kind = 'end_supportive_mode' "
+            "AND used_at IS NULL AND expires_at > now())", user_id):
+        return [], "card_open"
+    last = await last_eating_signal(conn, user_id)
+    now = await conn.fetchval("SELECT now()")
+    if last is not None and now - last < timedelta(days=eating.RULES["quiet_days_before_exit"]):
+        return [], "not_yet"
+    return [{"kind": "end_supportive_mode", "payload": {}, "summary": END_SUPPORTIVE_SUMMARY}], "card_offered"
 
 
 # ---------- S3 ----------
@@ -427,11 +497,17 @@ async def _session_progressions(conn, user_id: UUID, session_id: UUID, experienc
 # ---------- S6 ----------
 
 def s6_decide(intents: list[str], gate: safety.GateResult, comp: Computed, rec: Recorded,
-              weekly: dict[str, Any] | None = None, *, safety_hold: bool) -> list[DomainDecision]:
-    """safety_hold has no default on purpose: a caller that forgets it must fail, not ignore the hold."""
+              weekly: dict[str, Any] | None = None, *, safety_hold: bool, nutrition_mode: str,
+              ed: eating.EdGate = eating.NO_SIGNAL) -> list[DomainDecision]:
+    """safety_hold and nutrition_mode have no default on purpose: a caller that forgets one must fail,
+    not ignore the hold or give a supportive user standard nutrition rules (the weekly review's
+    calorie target_change included).
+    Compensatory exercise adds a cardio decision only on a signal turn: a weak cue alone (S2 silent)
+    is no signal, and "extra cardio" talk on its own is ordinary training talk."""
     x = DecideInputs(intents=intents, safety_level=gate.level, safety_hold=safety_hold, readiness=comp.readiness.level,
                      pain_flags=rec.pain_regions, constraint_changed=rec.restriction_domains,
-                     progressions=comp.progressions)
+                     progressions=comp.progressions, nutrition_mode=nutrition_mode, eating_signal=ed.signal,
+                     compensatory_exercise=ed.signal and ed.compensatory_exercise)
     if "progress_question" in intents and (comp.trend is None or comp.trend.status != "ok"):
         x.insufficient.add("nutrition")
     if weekly:

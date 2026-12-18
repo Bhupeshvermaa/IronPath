@@ -3,6 +3,11 @@
 Every packet carries the core (profile, goal, holds, constraints, diet rules for today,
 active targets, last 3 decisions); intents add their own recipe. Missing data is listed in
 `unknowns`, never invented.
+
+Supportive nutrition mode (spec §1B disordered-eating signals) hides calorie targets: the active
+nutrition target, the BMR/TDEE estimates and the numbers of past nutrition changes stay out of the
+packet, so the model has no figure to repeat (S8 check 13 rejects one anyway). The calorie floor
+guard is still computed: it is server-side only.
 """
 from __future__ import annotations
 
@@ -22,15 +27,27 @@ def _age(birth: date, today: date) -> int:
     return today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
 
 
-async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[str], today: date) -> Packet:
+def supportive_past_decisions(decisions: Any) -> Any:
+    """A past event's decisions without the nutrition domain's proposed changes (kcal deltas)."""
+    if not isinstance(decisions, list):
+        return decisions
+    return [{**d, "proposed_changes": []} if isinstance(d, dict) and d.get("domain") == "nutrition" else d
+            for d in decisions]
+
+
+async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[str], today: date,
+                       entering_supportive: bool = False) -> Packet:
+    """entering_supportive: this turn carries a disordered-eating signal, so S9 will switch the user
+    to supportive mode; the packet is built as if it already were."""
     u = await conn.fetchrow("SELECT birth_date, nutrition_mode FROM users WHERE id = $1", user_id)
+    supportive = entering_supportive or u["nutrition_mode"] == "supportive"
     profile = {r["attribute"]: r for r in await conn.fetch(
         "SELECT id, attribute, value, recorded_at FROM profile_current WHERE user_id = $1", user_id)}
     pkt = Packet(
         user={"age": _age(u["birth_date"], today),
               "sex_for_energy": profile["sex_for_energy"]["value"] if "sex_for_energy" in profile else None,
               "experience": profile["experience_level"]["value"] if "experience_level" in profile else None,
-              "local_date": today.isoformat(), "nutrition_mode": u["nutrition_mode"]},
+              "local_date": today.isoformat(), "nutrition_mode": "supportive" if supportive else u["nutrition_mode"]},
         intents=intents, safety={"level": "none", "flags": [], "holds": []},
     )
     for key in ("height_cm", "equipment", "training_location", "training_days"):
@@ -82,7 +99,7 @@ async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[st
     tgt = await conn.fetchrow(
         "SELECT id, kcal, protein_g, fat_g, carbs_g, valid_from FROM nutrition_targets "
         "WHERE user_id = $1 AND status = 'active'", user_id)
-    if tgt:
+    if tgt and not supportive:
         pkt.add("REC", tgt["id"], "nutrition_target",
                 {"kcal": tgt["kcal"], "protein_g": tgt["protein_g"], "fat_g": tgt["fat_g"], "carbs_g": tgt["carbs_g"]},
                 status="active", since=tgt["valid_from"].isoformat() if tgt["valid_from"] else None)
@@ -96,15 +113,17 @@ async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[st
             "SELECT id, estimate_type, value, low, high, unit, method, computed_at FROM estimates "
             "WHERE user_id = $1 AND superseded_by IS NULL AND estimate_type IN ('bmr','tdee_formula','tdee_adaptive') "
             "ORDER BY computed_at DESC", user_id):
-        pkt.add("EST", r["id"], r["estimate_type"], float(r["value"]), low=float(r["low"]), high=float(r["high"]),
-                method=r["method"], as_of=r["computed_at"].date().isoformat())
+        if not supportive:
+            pkt.add("EST", r["id"], r["estimate_type"], float(r["value"]), low=float(r["low"]), high=float(r["high"]),
+                    method=r["method"], as_of=r["computed_at"].date().isoformat())
         if r["estimate_type"] == "bmr":
             pkt.guards["kcal_floor"] = max(pkt.guards["kcal_floor"], float(r["value"]))
 
     for r in await conn.fetch(
             "SELECT id, occurred_at, primary_decision, domain_decisions FROM coaching_events "
             "WHERE user_id = $1 ORDER BY occurred_at DESC LIMIT 3", user_id):
-        pkt.add("REC", r["id"], "past_decision", r["domain_decisions"], as_of=r["occurred_at"].date().isoformat())
+        past = supportive_past_decisions(r["domain_decisions"]) if supportive else r["domain_decisions"]
+        pkt.add("REC", r["id"], "past_decision", past, as_of=r["occurred_at"].date().isoformat())
 
     plan_session = await conn.fetchrow(
         "SELECT ps.id, ps.name, ps.est_minutes FROM plan_sessions ps JOIN workout_plans wp ON wp.id = ps.plan_id "

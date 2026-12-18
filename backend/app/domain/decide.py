@@ -3,6 +3,12 @@
 Each domain walks the precedence table and stops at its first match. Only safety red
 short-circuits every domain. An active safety hold from an earlier turn stops training and
 cardio before any other rule; nutrition is still decided.
+
+Disordered-eating signals (spec §1B safety guardrails, scenario 14) sit above the nutrition rows
+of the precedence table: they are a guardrail, not a coaching trend. A signal turn or
+nutrition_mode='supportive' never yields a calorie target change, and cardio is never added to
+offset food. S6 only decides here; the orchestrator moves users.nutrition_mode and S8 keeps the
+wording free of deficit talk.
 """
 from __future__ import annotations
 
@@ -41,6 +47,9 @@ class DecideInputs:
     recomp_guard_blocks: bool = False
     days_since_calorie_change: int | None = None
     calorie_direction: int = -1                                  # -1 cut, +1 add
+    nutrition_mode: str = "standard"                             # users.nutrition_mode: standard | supportive
+    eating_signal: bool = False                                  # eating.ed_gate(...).signal this turn
+    compensatory_exercise: bool = False                          # exercise offered to offset food this turn
 
 
 def domains_for(intents: list[str]) -> list[str]:
@@ -50,12 +59,25 @@ def domains_for(intents: list[str]) -> list[str]:
     return sorted(out)
 
 
+def _domains(x: DecideInputs) -> list[str]:
+    """An eating signal needs a nutrition decision even when S2 tagged no nutrition intent
+    ("ate too much, I'll skip food tomorrow" often reads as log_meal or general only), and
+    compensatory exercise needs a cardio decision so S7 has a decision that rules out the extra
+    cardio rather than none at all."""
+    out = set(domains_for(x.intents))
+    if x.eating_signal:
+        out.add("nutrition")
+    if x.compensatory_exercise:
+        out.add("cardio")
+    return sorted(out)
+
+
 def decide(x: DecideInputs) -> list[DomainDecision]:
     if x.safety_level == "red":
         return [DomainDecision("safety", Decision.ESCALATE, ("SAFETY_RED",),
                                proposed_changes=({"type": "safety_hold"},))]
     out: list[DomainDecision] = []
-    for d in domains_for(x.intents):
+    for d in _domains(x):
         if x.safety_hold and d in HOLD_DOMAINS:
             out.append(DomainDecision(d, Decision.ESCALATE, (HOLD_REASON,)))
         elif d == "training":
@@ -95,9 +117,24 @@ def _training(x: DecideInputs) -> DomainDecision:
 
 
 def _nutrition(x: DecideInputs) -> DomainDecision:
+    if x.eating_signal:
+        # No proposed change and no alternative: the change (supportive mode) is applied by the
+        # orchestrator, and nothing numeric may reach S7. A diet constraint stated in the same
+        # message is still stored by S3; its meal guidance waits for a calmer turn.
+        return DomainDecision("nutrition", Decision.MODIFY, ("DISORDERED_EATING_SIGNAL",))
+    supportive = x.nutrition_mode == "supportive"
     if "nutrition" in x.constraint_changed:
-        return DomainDecision("nutrition", Decision.MODIFY, ("DIET_CONSTRAINT_CHANGED",),
+        # Kept in supportive mode: a new diet constraint (vegetarian now, no dairy) changes what
+        # the meals are, not how much is eaten, and meal_guidance_update carries no calorie or
+        # macro number. SUPPORTIVE_MODE rides along so S7 frames it without targets.
+        codes = ("DIET_CONSTRAINT_CHANGED", "SUPPORTIVE_MODE") if supportive else ("DIET_CONSTRAINT_CHANGED",)
+        return DomainDecision("nutrition", Decision.MODIFY, codes,
                               proposed_changes=({"type": "meal_guidance_update"},))
+    if supportive:
+        # Before the weekly-review trend rule (no target_change in either direction: an off-goal
+        # trend is not acted on while targets are hidden) and before INSUFFICIENT_DATA (no asking
+        # for a weigh-in or a food log).
+        return DomainDecision("nutrition", Decision.MAINTAIN, ("SUPPORTIVE_MODE",))
     if x.weekly_review and x.trend_off_goal and x.adherence_ok:
         too_soon = (x.days_since_calorie_change is not None
                     and x.days_since_calorie_change < RULES["min_days_between_calorie_changes"])
@@ -116,8 +153,17 @@ def _nutrition(x: DecideInputs) -> DomainDecision:
 
 def _cardio(x: DecideInputs) -> DomainDecision:
     if x.readiness is Readiness.YELLOW:
-        return DomainDecision("cardio", Decision.MODIFY, ("READINESS_YELLOW",), (Decision.RECOVER,),
+        # Kept on a compensatory-exercise turn: the yellow cap only lowers the planned cardio, so
+        # it never adds minutes to offset food, and dropping it would leave the full planned
+        # session on a poor-recovery day. NO_COMPENSATORY_CARDIO rides along (READINESS_YELLOW
+        # stays first for the fallback line and check 12) so S7 does not present the cap as an allowance.
+        codes = ("READINESS_YELLOW", "NO_COMPENSATORY_CARDIO") if x.compensatory_exercise else ("READINESS_YELLOW",)
+        return DomainDecision("cardio", Decision.MODIFY, codes, (Decision.RECOVER,),
                               ({"type": "cardio_cap", "intensity": "easy", "max_minutes": RULES["yellow_cardio_max_min"]},))
+    if x.compensatory_exercise:
+        # Spec §1B: cardio is never added to offset food. Maintain, not modify: the planned
+        # cardio stays as it is and nothing is added or taken away as a response to eating.
+        return DomainDecision("cardio", Decision.MAINTAIN, ("NO_COMPENSATORY_CARDIO",))
     return DomainDecision("cardio", Decision.MAINTAIN, ("NO_CHANGE",))
 
 

@@ -49,9 +49,19 @@ REPAIR_HINTS = {
     "ADVICE_WITHOUT_DECISION": ("The reply gives advice for a domain the rules engine made no decision for. Remove "
                                 f"that advice from {VISIBLE}; give training or cardio advice only when decisions has "
                                 "a training, cardio or safety domain, and eating advice only when it has nutrition."),
-    "FORBIDDEN_": ("Remove the diagnosis, medication, training-through-pain or make-up-for-it wording from every "
+    "FORBIDDEN_": ("Remove the diagnosis, medication, training-through-pain or make-up-for-it wording (skipping "
+                   "food or adding exercise to make up for eating, burning it off, earning food) from every "
                    "field the user reads, even in a warning such as \"don't push through the pain\"; write "
-                   "\"stop if it hurts\" instead."),
+                   "\"stop if it hurts\" instead. Never agree with a plan to skip food or do extra cardio "
+                   "after eating."),
+    "SUPPORTIVE_": (f"Supportive nutrition mode is on, so calorie targets and diet talk are hidden. In {VISIBLE}, "
+                    "write no calorie, kcal, macro or gram figures, no deficit and no weight-loss rate, and none of "
+                    "these words: deficit, cut calories, eat less, lose weight or fat, burn it off, make up for, skip "
+                    "a meal or food, fast tomorrow, cheat meal, earn your food, clean eating, good or bad foods. "
+                    "Do not repeat the user's plan to skip food or exercise it off. Acknowledge what they said "
+                    "without judgement, encourage regular meals and snacks, and suggest talking to a doctor or a "
+                    "registered dietitian or eating-disorder professional. Give no nutrition target "
+                    "recommendations."),
     "REC_WITHOUT_DECISION": ("A recommendation is not one of the rules engine's proposed_changes for the decision "
                              "you return. Return only those changes as recommendations (see 'Allowed recommendations' "
                              "in how_to_fix); drop any other, and give none for a domain where you return an allowed "
@@ -188,16 +198,43 @@ LINES = {
 }
 
 
+# Supportive nutrition mode (spec §1B, scenario 14). † Template wording awaits expert sign-off. No
+# figures and none of S8 check 13's words: tests/test_supportive_pipeline.py runs every variant
+# through validate() with supportive on.
+SIGNAL_TEXT = ("Thank you for telling me. What you ate doesn't need fixing, and nothing needs to be skipped or added "
+               "because of it. Please keep to regular meals and snacks. I've switched off calorie targets for now so "
+               "we can focus on eating regularly and feeling well. Talking this through with a doctor, a registered "
+               "dietitian or an eating-disorder professional can really help; the support card below has where to start.")
+SUPPORTIVE_TEXT = ("Calorie targets are switched off for now, so the focus stays on regular meals and snacks rather "
+                   "than numbers.")
+EXIT_TEXT = {
+    "card_offered": "If you feel ready to see calorie targets again, confirm the card below.",
+    "card_open": "You already have a card to bring calorie targets back: confirm it when you feel ready.",
+    "not_yet": ("Calorie targets stay off for now. I'll offer to bring them back after a stretch of steady, "
+                "regular eating."),
+}
+
+
 def fallback_reply(decisions: list[DomainDecision], question: str | None, *,
-                   safety_hold: bool, lift_offered: bool = False) -> dict[str, Any]:
+                   safety_hold: bool, lift_offered: bool = False, supportive: bool = False,
+                   signal: bool = False, exit_status: str | None = None) -> dict[str, Any]:
     """safety_hold: say so in every fallback; "your plan stays as it is" would contradict the hold.
-    lift_offered: this turn carries a lift_hold card, so point at it instead of at a doctor."""
+    lift_offered: this turn carries a lift_hold card, so point at it instead of at a doctor.
+    supportive: nutrition_mode is (or becomes) supportive; signal: this turn carries a disordered-eating
+    signal (the support card is shown); exit_status: stages.end_supportive_cards' answer to a request
+    to see calorie targets again."""
     lines = [LIFT_TEXT if lift_offered else HOLD_TEXT] if safety_hold else []
+    if signal:
+        lines.append(SIGNAL_TEXT)
+    elif supportive:
+        lines.append(SUPPORTIVE_TEXT)
     for d in decisions:
         code = d.reason_codes[0] if d.reason_codes else None
         line = LINES.get((d.domain, d.decision.value, code)) or LINES.get((d.domain, d.decision.value, None))
-        if line:
+        if line and not (supportive and d.domain == "nutrition"):
             lines.append(line)
+    if supportive and exit_status in EXIT_TEXT:
+        lines.append(EXIT_TEXT[exit_status])
     text = " ".join(lines) or "Got it. Your plan stays as it is for now."
     return {"message_markdown": text,
             "decisions": [{"domain": d.domain, "decision": d.decision.value, "reason_codes": list(d.reason_codes)}
@@ -205,4 +242,6 @@ def fallback_reply(decisions: list[DomainDecision], question: str | None, *,
             "recommendations": [], "claims": [], "question": question, "template": True,
             "next_action": {"label": "Review the card", "type": "confirm"} if safety_hold and lift_offered
             else {"label": "Arrange a medical check", "type": "safety"} if safety_hold
+            else {"label": "See the support options", "type": "support"} if signal
+            else {"label": "Review the card", "type": "confirm"} if supportive and exit_status == "card_offered"
             else {"label": "Open today's plan", "type": "open_dashboard"}}

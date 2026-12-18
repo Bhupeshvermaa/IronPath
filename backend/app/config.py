@@ -41,6 +41,12 @@ def load_dotenv(path: Path = ENV_FILE) -> list[str]:
 
 DOTENV_KEYS = load_dotenv()
 
+# † Placeholder until the support contacts have expert review: it names no helpline on purpose.
+DEFAULT_SUPPORT_RESOURCES_TEXT = (
+    "Support contacts for eating concerns are awaiting expert review and will be listed here before the "
+    "pilot. Until then, please talk to a doctor or a mental-health professional you trust about how eating "
+    "has been feeling. If you ever feel unsafe, contact your local emergency number.")
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -50,9 +56,11 @@ class Settings:
     fernet_key: str = field(default_factory=lambda: os.environ.get("FERNET_KEY", ""))
     # The prompt's version is the prompt's own (app/llm/prompts.py), so a stored event always names the
     # text the model saw; there is no environment override. 1.2.0 rules: S1 lexicon and S8 checks 5b, 12.
+    # 1.3.0: disordered-eating cues and gate (app/domain/eating.py), S6 supportive rules, S8 check 13
+    # and the wider compensation wording.
     prompt_version: str = PROMPT_VERSION
     engine_version: str = field(default_factory=lambda: os.environ.get("ENGINE_VERSION", "0.9.0"))
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.2.0"))
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.3.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))
@@ -65,6 +73,11 @@ class Settings:
     lock_wait_s: float = 30.0
     confirm_ttl_hours: int = 24
     extraction_min_confidence: float = 0.8
+    # Shown as the "support" card on every disordered-eating signal turn (spec §1B "shows support
+    # resources"). † The contacts need expert review before the pilot: no helpline is named until
+    # then, so the default only points to a doctor or a mental-health professional.
+    support_resources_text: str = field(default_factory=lambda: os.environ.get(
+        "SUPPORT_RESOURCES_TEXT", "").strip() or DEFAULT_SUPPORT_RESOURCES_TEXT)
     # Dev conveniences (X-User-Id header, login codes written to the server log) need this flag, and
     # IRONPATH_ENV=production refuses to start with it (see app.auth.startup_problems).
     dev_auth: bool = field(default_factory=lambda: os.environ.get("IRONPATH_DEV_AUTH", "0") == "1")

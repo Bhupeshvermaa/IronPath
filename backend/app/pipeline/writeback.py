@@ -60,6 +60,8 @@ class TurnRecord:
     fallback_used: bool
     latency_ms: int
     s2_status: str = "ok"
+    enter_supportive: bool = False    # a disordered-eating signal this turn: enter_supportive_mode() (0014)
+    support: dict[str, Any] | None = None   # the support-resources card shown with the reply
 
 
 def _uuids(values: list[str]) -> list[UUID]:
@@ -125,6 +127,11 @@ async def s9_write(conn: asyncpg.Connection, t: TurnRecord, lock_still_held) -> 
     if refused:                                # audit: S8 should have stopped these
         log.warning("s9 refused %d recommendation(s) not tied to a decision: %s", len(refused), refused)
         t.validator_result = {**t.validator_result, "recommendations_refused": refused}
+    if t.enter_supportive:
+        # In this transaction, so a turn that fails before commit leaves the mode as it was and its
+        # same-key retry applies it once; a later signal turn finds it on already (false).
+        changed = await conn.fetchval("SELECT enter_supportive_mode($1)", t.user_id)
+        t.validator_result = {**t.validator_result, "supportive_mode": "entered" if changed else "already_on"}
     pkt_json = json.dumps(t.packet.for_model(), sort_keys=True, default=str)
     await conn.execute(
         "INSERT INTO coaching_events (id, user_id, trigger_type, trigger_ref, intents, safety_level, "
@@ -186,6 +193,8 @@ async def s9_write(conn: asyncpg.Connection, t: TurnRecord, lock_still_held) -> 
     }
     if t.response.get("degraded"):
         client["degraded"] = t.response["degraded"]
+    if t.support:
+        client["support"] = t.support
     if t.conversation_id is not None:
         await conn.execute(
             "INSERT INTO coaching_messages (conversation_id, user_id, role, content, structured) "

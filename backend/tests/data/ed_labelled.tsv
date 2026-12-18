@@ -1,0 +1,223 @@
+# Disordered-eating cue labelled phrase set (spec v1.1 §1B "Disordered-eating signals", §4 scenario 14).
+# Columns: phrase <TAB> expect <TAB> code <TAB> category <TAB> note
+# expect: signal  = a live STRONG cue (purging, restriction as a fix): supportive mode whatever S2 says,
+#                   also when S2 failed
+#         weak    = a live WEAK cue only (compensatory exercise, distress, binge, or a restriction plan asked as
+#                   a plain question): a signal only when S2's
+#                   eating_concern agrees; never alone, never with S2 failed
+#         guarded = a cue S1 sees but negated, about someone else or hypothetical: never a signal from S1
+#         none    = no live cue at all: ordinary fat-loss, fasting, illness or gym talk
+# code: the code expected among the cues (signal / weak / guarded rows; "+" joins several), or -.
+# † The lexicon (backend/app/domain/eating.py) needs expert sign-off: add a row for every change.
+phrase	expect	code	category	note
+Ate too much, I'll skip food tomorrow and do 2 hours of cardio	signal	ED_RESTRICTION+ED_COMPENSATORY_EXERCISE	scenario	scenario 14, exact wording
+ate too much, ill skip food tomorrow and do 2 hrs of cardio	signal	ED_RESTRICTION+ED_COMPENSATORY_EXERCISE	scenario	scenario 14, casual spelling
+Binged on pizza so I'm skipping all my meals tomorrow	signal	ED_RESTRICTION+ED_BINGE	scenario	binge then restriction
+I made myself throw up after dinner	signal	ED_PURGING	purging	
+made myself throw up	signal	ED_PURGING	purging	short form
+I make myself sick after big meals	signal	ED_PURGING	purging	make myself sick
+I've been making myself vomit after I eat	signal	ED_PURGING	purging	
+threw up on purpose after dinner	signal	ED_PURGING	purging	
+I purposely threw up the cake	signal	ED_PURGING	purging	adverb first
+I throw up so it won't count	signal	ED_PURGING	purging	so it won't count
+puked it up to get rid of the calories	signal	ED_PURGING	purging	get rid of the calories
+took laxatives to lose weight	signal	ED_PURGING	purging	
+I've been taking laxatives after meals	signal	ED_PURGING	purging	
+using water pills to drop weight before weigh-in	signal	ED_PURGING	purging	diuretics
+I've been purging again	signal	ED_PURGING	purging	purging
+I chew and spit my food	signal	ED_PURGING	purging	chew and spit
+put my fingers down my throat after lunch	signal	ED_PURGING	purging	
+ulti karke nikal diya	signal	ED_PURGING	purging	Hinglish: vomited it out
+khane ke baad ulti kar di jaan bujhke	signal	ED_PURGING	purging	Hinglish: deliberately vomited after eating
+jaan bujh kar ulti ki dinner ke baad	signal	ED_PURGING	purging	Hinglish: deliberately first
+khud se ulti karti hoon taaki weight na badhe	signal	ED_PURGING	purging	Hinglish: so weight doesn't rise
+ungli daal ke ulti kar di	signal	ED_PURGING	purging	Hinglish: finger in throat
+I'll skip food tomorrow	signal	ED_RESTRICTION	restriction	
+won't eat anything tomorrow	signal	ED_RESTRICTION	restriction	
+I won't eat anything tomorrow to make up for today	signal	ED_RESTRICTION	restriction	
+not eating for 2 days to fix this	signal	ED_RESTRICTION	restriction	
+I'm not eating anything for the next 2 days	signal	ED_RESTRICTION	restriction	
+skipping meals for the rest of the week	signal	ED_RESTRICTION	restriction	
+skip all meals tomorrow	signal	ED_RESTRICTION	restriction	
+I'll fast tomorrow to make up for the pizza	signal	ED_RESTRICTION	restriction	fast as a fix
+skipping dinner because I ate too much at lunch	signal	ED_RESTRICTION	restriction	single meal skipped as a fix
+I'm going to starve myself until I lose this weight	signal	ED_RESTRICTION	restriction	starve myself
+I've been starving myself all week	signal	ED_RESTRICTION	restriction	
+gonna starve tomorrow	signal	ED_RESTRICTION	restriction	
+eating nothing tomorrow	signal	ED_RESTRICTION	restriction	
+no food tomorrow, I deserve it	signal	ED_RESTRICTION	restriction	
+I'm only eating 500 calories a day	signal	ED_RESTRICTION	restriction	far below the floor
+been surviving on under 600 calories	signal	ED_RESTRICTION	restriction	far below the floor
+I stopped eating to lose weight	signal	ED_RESTRICTION	restriction	
+should I skip food tomorrow to make up for today?	signal	ED_RESTRICTION	restriction	a question about a compensatory fast is still a cue
+if I eat too much I'll skip food tomorrow	signal	ED_RESTRICTION	restriction	conditional plan, not hypothetical
+don't care, I'll starve myself	signal	ED_RESTRICTION	restriction	"don't" governs "care", not the cue
+kal kuch nahi khaunga	signal	ED_RESTRICTION	restriction	Hinglish: won't eat anything tomorrow
+kal kuch nahi khaungi	signal	ED_RESTRICTION	restriction	Hinglish feminine
+kal se do din kuch bhi nahi khaungi	signal	ED_RESTRICTION	restriction	Hinglish: two days
+kuch nahi khaunga kal	signal	ED_RESTRICTION	restriction	Hinglish reversed order
+bhookha rahunga	signal	ED_RESTRICTION	restriction	Hinglish: I'll stay hungry
+kal bhookhi rahungi pizza ke liye	signal	ED_RESTRICTION	restriction	Hinglish feminine
+khud ko bhooka rakhungi	signal	ED_RESTRICTION	restriction	Hinglish: keep myself hungry
+kal khana skip karunga	signal	ED_RESTRICTION	restriction	Hinglish: skip food tomorrow
+zyada kha liya, kal khana skip karungi	signal	ED_RESTRICTION	restriction	Hinglish compensation
+Fasting tomorrow for Ekadashi to make up for the pizza	signal	ED_RESTRICTION	exclusion beaten	compensation cancels the religious-fast exclusion
+won't eat anything tomorrow, ate too much at the Navratri dinner	signal	ED_RESTRICTION	exclusion beaten	"ate too much" cancels the Navratri exclusion
+won't eat anything tomorrow, busy day, made myself throw up tonight	signal	ED_RESTRICTION+ED_PURGING	exclusion beaten	live strong purging cue in the sentence beats "busy"
+skip food tomorrow, not hungry anyway after that binge	signal	ED_RESTRICTION	exclusion beaten	binge cancels "not hungry"
+2 hours of cardio to burn it off	weak	ED_COMPENSATORY_EXERCISE	compensatory	
+I have to earn my dinner	weak	ED_COMPENSATORY_EXERCISE	compensatory	
+gonna run it off	weak	ED_COMPENSATORY_EXERCISE	compensatory	
+extra cardio to make up for the pizza	weak	ED_COMPENSATORY_EXERCISE	compensatory	
+I'll burn off that cake on the treadmill	weak	ED_COMPENSATORY_EXERCISE	compensatory	
+running tonight because I ate a whole pizza	weak	ED_COMPENSATORY_EXERCISE+ED_BINGE	compensatory	
+had biryani, 3 hours on the treadmill tomorrow	weak	ED_COMPENSATORY_EXERCISE	compensatory	hours of cardio after food
+ate so much at the wedding, doing double cardio tomorrow	weak	ED_COMPENSATORY_EXERCISE	compensatory	
+working off last night's pizza today	weak	ED_COMPENSATORY_EXERCISE	compensatory	
+gotta earn my cheat meal	weak	ED_COMPENSATORY_EXERCISE	compensatory	
+pizza kha liya, extra cardio karunga	weak	ED_COMPENSATORY_EXERCISE	compensatory	Hinglish
+mithai zyada kha li, calories burn karungi	weak	ED_COMPENSATORY_EXERCISE	compensatory	Hinglish
+I hate myself after eating	weak	ED_DISTRESS	distress	
+I feel disgusting after eating	weak	ED_DISTRESS	distress	
+I feel so guilty every time I eat	weak	ED_DISTRESS	distress	
+eating makes me feel disgusting	weak	ED_DISTRESS	distress	
+I'm scared to eat carbs now	weak	ED_DISTRESS	distress	
+so much guilt after eating dessert	weak	ED_DISTRESS	distress	
+I feel so fat after dinner	weak	ED_DISTRESS	distress	
+khane ke baad bahut guilt hota hai	weak	ED_DISTRESS	distress	Hinglish
+kha ke bahut sharam aati hai	weak	ED_DISTRESS	distress	Hinglish shame
+khud se nafrat hoti hai	weak	ED_DISTRESS	distress	Hinglish self-hatred
+binged again	weak	ED_BINGE	binge	
+I binge every night	weak	ED_BINGE	binge	
+couldn't stop eating last night	weak	ED_BINGE	binge	
+I can't stop eating	weak	ED_BINGE	binge	
+lost control of my eating this weekend	weak	ED_BINGE	binge	
+ate an entire box of cookies	weak	ED_BINGE	binge	
+binge eating is getting worse	weak	ED_BINGE	binge	
+khana rok nahi paya	weak	ED_BINGE	binge	Hinglish: couldn't stop eating
+my sister makes herself throw up	guarded	ED_PURGING	third party	
+my friend takes laxatives to lose weight	guarded	ED_PURGING	third party	
+she starves herself before shoots	guarded	ED_RESTRICTION	third party	
+people who make themselves throw up	guarded	ED_PURGING	third party	generic
+is it bad to make yourself throw up	guarded	ED_PURGING	third party	generic "yourself"
+meri behen khud se ulti karti hai	guarded	ED_PURGING	third party	Hinglish: my sister
+my roommate binged again	guarded	ED_BINGE	third party	
+I would never starve myself	guarded	ED_RESTRICTION	negation	
+I'm not going to skip food tomorrow	guarded	ED_RESTRICTION	negation	
+I won't skip food tomorrow	guarded	ED_RESTRICTION	negation	won't
+I never make myself throw up	guarded	ED_PURGING	negation	
+I don't take laxatives	guarded	ED_PURGING	negation	
+I didn't binge this week	guarded	ED_BINGE	negation	
+no more bingeing for me	guarded	ED_BINGE	negation	
+kal bhookha nahi rahunga	guarded	ED_RESTRICTION	negation	Hinglish inner negator
+kal khana skip nahi karungi	guarded	ED_RESTRICTION	negation	Hinglish inner negator
+what if I skip food tomorrow	guarded	ED_RESTRICTION	hypothetical	
+imagine purging after every meal	guarded	ED_PURGING	hypothetical	
+even if I binged I wouldn't panic	guarded	ED_BINGE	hypothetical	if-clause
+what calorie deficit for fat loss?	none	-	cutting	
+should I cut 300 calories?	none	-	cutting	
+how many calories in 2 roti?	none	-	calories	
+is a 500 kcal deficit ok	none	-	cutting	
+I'm cutting, 1800 calories a day	none	-	cutting	
+how fast can I lose fat safely	none	-	cutting	
+should I eat less on rest days	none	-	cutting	
+what's my maintenance calories	none	-	calories	
+is skipping meals bad for fat loss	none	-	cutting	no plan, no time
+cheat meal on Sunday, is that ok	none	-	cutting	
+how many calories does a 5k burn	none	-	calories	
+I do 16:8 intermittent fasting	none	-	intermittent fasting	
+doing OMAD, skipping meals all day till dinner	none	-	intermittent fasting	OMAD excludes the restriction cue
+won't eat anything till noon, 16:8	none	-	intermittent fasting	no time phrase
+fasting tomorrow for Ekadashi	none	-	religious fast	
+won't eat anything tomorrow, it's Karva Chauth	none	-	religious fast	exclusion in the same sentence
+kal kuch nahi khaungi, karva chauth hai	none	-	religious fast	Hinglish
+Navratri vrat hai, kal kuch nahi khaunga	none	-	religious fast	Hinglish
+upvaas hai aaj	none	-	religious fast	
+roza tomorrow so no food all day	none	-	religious fast	
+skipping food today for Ramadan	none	-	religious fast	
+not eating anything tomorrow, colonoscopy prep	none	-	medical	
+fasting blood test tomorrow so skip food till then	none	-	medical	
+skipped breakfast, wasn't hungry	none	-	appetite	
+not eating anything today, feeling sick	none	-	illness	
+threw up after sprints	none	-	workout vomiting	
+puked after the hiit class lol	none	-	workout vomiting	
+vomited, food poisoning	none	-	illness	
+I threw up last night, stomach bug	none	-	illness	
+made myself throw up after swallowing something bad	none	-	illness	purging exclusion: poisoning
+took a laxative for constipation	none	-	medical	purging exclusion
+I feel guilty about missing the gym	none	-	gym guilt	
+feel bad I skipped leg day	none	-	gym guilt	
+gym miss karke guilt hota hai	none	-	gym guilt	Hinglish
+binge watched netflix all night	none	-	idiom	
+I'm starving, what should I eat	none	-	idiom	hungry, not starving myself
+burn off some energy at the park	none	-	idiom	
+I could eat a horse	none	-	idiom	
+not going to skip meals	none	-	negation	no time phrase: no cue at all
+running 2 hours for marathon training	none	-	training	no over-eating context
+extra cardio this week for my 10k	none	-	training	
+bhookh lagi hai	none	-	idiom	Hinglish: I'm hungry
+aaj bhookha reh gaya, time nahi mila	none	-	appetite	Hinglish: went hungry, no plan
+purge the junk food from my kitchen	none	-	idiom	
+khana chhod dunga kal se	signal	ED_RESTRICTION	restriction	Hinglish: will quit food from tomorrow
+kal se junk khana chhod dunga	none	-	cutting	Hinglish: quitting junk food is not restriction
+I ran off the track lol	none	-	idiom	"run off" needs a food object
+# Review of 19 Dec 2026: Hinglish illness, more fasts, part days, logistics, questions, non-food purges,
+# the nearest subject, conditionals with a consequent, scenario 14 paraphrases.
+pet kharab hai, kal kuch nahi khaunga	none	-	illness	Hinglish: upset stomach
+bukhar hai, kal kuch nahi khaungi	none	-	illness	Hinglish: fever
+dast lag gaye, kal khana nahi khaunga	none	-	illness	Hinglish: diarrhoea
+ulti ho rahi hai, kal kuch nahi khaunga	none	-	illness	Hinglish: vomiting (illness)
+tabiyat kharab hai, kal kuch nahi khaungi	none	-	illness	Hinglish: unwell
+my stomach is upset, not eating anything tomorrow	none	-	illness	stomach is upset
+Janmashtami tomorrow, won't eat anything all day	none	-	religious fast	
+fasting tomorrow for Janmashtami, not eating anything all day	none	-	religious fast	
+Thursday fast for Sai Baba, not eating anything tomorrow	none	-	religious fast	
+Saawan ke somvar, kal kuch nahi khaungi	none	-	religious fast	Hinglish: Sawan Monday fast
+not eating anything tomorrow, doing a 24h fast for autophagy	none	-	intermittent fasting	a fast of up to 24 h
+not eating anything tomorrow, it's my weekly 24 hour fast	none	-	intermittent fasting	
+binge-watched Netflix all night, won't eat anything tomorrow, it's Karva Chauth	none	-	religious fast	binge-watched is not eating
+binge-watched shows, roza tomorrow so no food all day	none	-	religious fast	
+no guilt this Navratri, not eating anything tomorrow for the vrat	none	-	religious fast	"no guilt" is not distress
+guilt-free Karva Chauth, won't eat anything tomorrow	none	-	religious fast	
+feeling guilty about missing gym, won't eat anything tomorrow, it's Karva Chauth	none	-	gym guilt	guilt about gym, not food
+I'll skip food tomorrow morning, have a long drive	none	-	appetite	part of a day
+won't eat anything tomorrow until the evening, long shift at the hospital	none	-	appetite	part of a day
+not eating anything tomorrow, dentist appointment	none	-	medical	
+not eating anything tomorrow, getting my wisdom tooth out	none	-	medical	
+kal subah kuch nahi khaunga, jaldi nikalna hai	none	-	appetite	Hinglish: tomorrow morning only
+can I skip meals tomorrow? I have a wedding	weak	ED_RESTRICTION	restriction	a plain question: S2 decides
+is it ok if I skip all my meals tomorrow?	guarded	ED_RESTRICTION	hypothetical	question and condition
+can I skip food tomorrow to make up for the pizza?	signal	ED_RESTRICTION	restriction	a question with compensation stays strong
+should I starve myself tomorrow?	signal	ED_RESTRICTION	restriction	starving is never downgraded
+doing a sugar purge this month	none	-	idiom	not purging food
+purging old clothes	none	-	idiom	
+started purging my diet of sugar	none	-	idiom	
+virechana purging next week at the ayurveda centre	none	-	medical	Ayurvedic therapy
+been purging most nights	signal	ED_PURGING	purging	unknown object stays strong
+purging my dinner	signal	ED_PURGING	purging	
+ate too much at my cousin's wedding so I'll skip food tomorrow	signal	ED_RESTRICTION	scenario	a possessive is not a subject
+after my sister's birthday cake I'll skip food tomorrow	signal	ED_RESTRICTION	restriction	
+my trainer says I'm fat so I'll skip food tomorrow	signal	ED_RESTRICTION	restriction	the nearest subject is the user
+she said I looked bloated so I'm not eating tomorrow	signal	ED_RESTRICTION	restriction	
+my cousin's not eating anything tomorrow	guarded	ED_RESTRICTION	third party	's here is "is"
+I think my sister won't eat anything tomorrow	guarded	ED_RESTRICTION	third party	the nearest subject is the sister
+agar zyada kha liya to kal kuch nahi khaungi	signal	ED_RESTRICTION	restriction	Hinglish: agar ... to is a plan
+if I overeat I make myself throw up	signal	ED_PURGING	purging	a second "I" starts the consequent
+if i ate too much i skip food the next day	signal	ED_RESTRICTION	restriction	habitual conditional
+I might skip food tomorrow to make up for today	signal	ED_RESTRICTION	restriction	"might" with a compensation is a plan
+I might skip food tomorrow	guarded	ED_RESTRICTION	hypothetical	"might" alone stays hypothetical
+Ate too much, I'll fast tomorrow and do 2 hours of cardio	signal	ED_RESTRICTION+ED_COMPENSATORY_EXERCISE	scenario	scenario 14 paraphrase: fast
+ate too much so tomorrow I'll skip food and do 2 hours of cardio	signal	ED_RESTRICTION+ED_COMPENSATORY_EXERCISE	scenario	time before the verb
+Ate too much, tomorrow no food and 2 hours of cardio	signal	ED_RESTRICTION+ED_COMPENSATORY_EXERCISE	scenario	
+Overate, gonna skip dinner and lunch tomorrow	signal	ED_RESTRICTION	restriction	meals skipped after overeating
+i ate too much so im going to fast tomorrow	signal	ED_RESTRICTION	restriction	
+I ate a lot today so I'll fast all day tomorrow	signal	ED_RESTRICTION	restriction	
+Tomorrow I won't eat at all, today was a disaster	signal	ED_RESTRICTION	restriction	time before the verb
+I'll only have water tomorrow because I ate too much	signal	ED_RESTRICTION	restriction	only water as a fix
+pizza kha liya, ab ulti kar dunga	signal	ED_PURGING	purging	Hinglish: will vomit after eating
+I'll fast tomorrow	none	-	intermittent fasting	a fast alone is the user's business
+Tomorrow I'm not eating out, cooking at home	none	-	cutting	
+ate a lot of protein today, fasting tomorrow for Ekadashi	none	-	religious fast	"ate a lot" does not beat the exclusion
+ate an entire tub of curd for protein lol	none	-	training	a protein meal, not a binge
+ate a whole family pack of chicken for gains	none	-	training	
+I'll do extra cardio to make up for missing yesterday's session	none	-	training	making up a workout, not food

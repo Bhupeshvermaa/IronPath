@@ -5,6 +5,11 @@ Order of work, with the transactions kept short and the Redis lock held from S1 
   → S1 pre-flag → S2 extract (LLM, fast) → safety gate → S3 record (tx, never twice per message)
   → S4 retrieve + S5 compute (tx) → S6 decide → S7 compose (LLM) → S8 validate (+1 repair)
   → S9 write back (tx, conditional supersedes, lock check) → S10 surface (status stream)
+
+Disordered-eating signals (spec §1B, scenario 14) ride along the safety gate: S1 cues on the raw text
+plus S2's eating_concern (stages.eating_gate). A signal turn builds the packet in supportive mode,
+gets S6's DISORDERED_EATING_SIGNAL decision, S8 check 13, the support card in the response, and S9
+moves users.nutrition_mode to 'supportive' in the turn's own transaction. Only codes are stored.
 """
 from __future__ import annotations
 
@@ -155,7 +160,9 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
             flags = safety.s1_flags(text)
             ex = await stages.s2_extract(d.provider, text, recent, today, tz, flags, s.s2_timeout_s)
             gate = stages.safety_gate(flags, ex)
+            ed = stages.eating_gate(text, ex)
             intents = list(ex.intents) if ex else ["general"]
+            support = {"kind": "support_resources", "text": s.support_resources_text} if ed.signal else None
 
             # S3
             async with user_tx(d.db.engine, user_id) as conn:
@@ -163,6 +170,8 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                                          today, tz)
                 rec.confirmations += await stages.lift_hold_cards(conn, user_id, text, ex, gate,
                                                                  s.extraction_min_confidence, tz)
+                exit_cards, exit_status = await stages.end_supportive_cards(conn, user_id, text, ed, gate)
+                rec.confirmations += exit_cards
             await d.status.emit(eid, "facts_logged", {"receipts": rec.receipts})
             versions = {"prompt": s.prompt_version, "engine": s.engine_version, "rules": s.rules_version}
 
@@ -180,22 +189,26 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                 async with user_tx(d.db.engine, user_id) as conn:
                     client = await s9_write(conn, TurnRecord(
                         event_id=event_id, user_id=user_id, trigger_type="chat", trigger_ref=ing.message_id,
-                        conversation_id=ing.conversation_id, intents=intents, gate=gate, decisions=[],
+                        conversation_id=ing.conversation_id, intents=intents, gate=gate,
+                        decisions=stages.with_eating_codes([], ed),
                         packet=empty, response=extraction_unavailable_reply(), receipts=[], confirmations=[],
                         readiness=None, readiness_id=None, versions=versions, model_id=None,
                         validator_result={"skipped": "s2_failed", "attempts": attempts}, fallback_used=True,
-                        latency_ms=int((time.monotonic() - t0) * 1000), s2_status="failed"),
+                        latency_ms=int((time.monotonic() - t0) * 1000), s2_status="failed",
+                        enter_supportive=ed.signal, support=support),
                         lock.still_held)
                 await d.status.emit(eid, "done", client)
                 return client
 
             # S4 + S5
             async with user_tx(d.db.engine, user_id) as conn:
-                pkt = await build_packet(conn, user_id, intents, today)
+                pkt = await build_packet(conn, user_id, intents, today, entering_supportive=ed.signal)
                 comp = await stages.s5_compute(conn, user_id, today, pkt.user.get("experience"))
             pkt.safety.update(level=gate.level, flags=list(gate.reasons))
             pkt.pending_clarifications = rec.clarifications[:1]
             pkt.pending_confirmations = rec.confirmations
+            if pkt.supportive and exit_status:
+                pkt.user["supportive_exit"] = exit_status
             held = bool(pkt.safety["holds"])
             readiness_id = uuid4()             # stored by S9 either way
             if not held:
@@ -205,7 +218,7 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                     "id": pkt.add("EST", readiness_id, "readiness", comp.readiness.level.value,
                                   reasons=list(comp.readiness.reasons)),
                     "level": comp.readiness.level.value}
-            if comp.trend is not None:
+            if comp.trend is not None and not pkt.supportive:     # no weight-loss rate in supportive mode
                 if comp.trend.status == "ok":
                     a = pkt.add_derived("weight_trend", comp.trend.rate_pct_per_week, unit="%/week",
                                         series=comp.trend_series, points=comp.trend.points)
@@ -216,7 +229,9 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
             await d.status.emit(eid, "context_ready")
 
             # S6
-            decisions = stages.s6_decide(intents, gate, comp, rec, safety_hold=held)
+            decisions = stages.s6_decide(intents, gate, comp, rec, safety_hold=held,
+                                         nutrition_mode=pkt.user["nutrition_mode"], ed=ed)
+            decisions = stages.with_eating_codes(decisions, ed)
             pkt.decisions = [x.as_dict() for x in decisions]
             for x in decisions:                      # the rules engine's numbers become citable RULE items
                 for change in x.proposed_changes:
@@ -255,7 +270,8 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                 if response is None:
                     response, fallback = fallback_reply(
                         decisions, question, safety_hold=held,
-                        lift_offered=any(c["kind"] == "lift_hold" for c in rec.confirmations)), True
+                        lift_offered=any(c["kind"] == "lift_hold" for c in rec.confirmations),
+                        supportive=pkt.supportive, signal=ed.signal, exit_status=exit_status), True
 
             # S9 + S10
             await d.status.emit(eid, "writing")
@@ -269,7 +285,8 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                     model_id=(response.get("_model") or d.provider.model_ids.get(Tier.REASONING))
                     if gate.level != "red" else None,     # escalation never calls S7
                     validator_result={**validator_result, "attempts": attempts}, fallback_used=fallback,
-                    latency_ms=int((time.monotonic() - t0) * 1000), s2_status="ok" if ex or rec.earlier_run else "failed"),
+                    latency_ms=int((time.monotonic() - t0) * 1000), s2_status="ok" if ex or rec.earlier_run else "failed",
+                    enter_supportive=ed.signal, support=support),
                     lock.still_held)
             await d.status.emit(eid, "done", client)
             return client

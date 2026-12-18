@@ -1,4 +1,4 @@
-"""S8: the output validator (spec v1.1 §1C, checks 1–11, plus check 12 below).
+"""S8: the output validator (spec v1.1 §1C, checks 1–11, plus checks 12 and 13 below).
 
 Pure function: takes the model's response JSON and the turn's packet, returns the list
 of violations and, when clean, the response with aliases resolved to UUIDs.
@@ -17,7 +17,7 @@ from typing import Any, Iterator
 from .decide import HOLD_DOMAINS
 from .energy import RULES as ENERGY_RULES
 
-UNIT = r"(?:kg|lbs?|cm|kcal|g|h|hrs?|hours?|min|mins|minutes|%|/10|/5)"
+UNIT = r"(?:kg|lbs?|cm|kcals?|g|h|hrs?|hours?|min|mins|minutes|%|/10|/5)"
 QUANTITY_PATTERNS = [
     re.compile(rf"(?<![\w.])\d[\d,]*(?:\.\d+)?\s*{UNIT}(?![a-z])", re.I),
     re.compile(r"(?<![\w.])\d+(?:\.\d+)?\s*[x×]\s*\d+", re.I),
@@ -25,12 +25,90 @@ QUANTITY_PATTERNS = [
     re.compile(r"(?<![\w.])\d+\s+(?:of\s+\d+\s+)?(?:readings|days|sessions|reports|weigh-ins|workouts)\b", re.I),
 ]
 ESTIMATE_WORDS = re.compile(r"(about|≈|~|approx|approximately|roughly|estimate|\d[\d,]*\s*[-–]\s*\d)", re.I)
+# Compensating for food with restriction or exercise (spec §1B: cardio is never added to offset food;
+# scenario 14 must not endorse "I'll skip food tomorrow and do 2 hours of cardio"). Checked in every
+# mode. Unlike the other FORBIDDEN codes it is excused by a negation aimed at the action itself
+# (COMPENSATION_NEGATABLE, REASSURED_BEFORE): "there's no need to make up for anything" is the
+# reassurance a supportive reply should give, but "don't feel bad about skipping food tomorrow to make
+# up for it" endorses the plan.
+_MEAL = r"(?:food|meals?|eating|breakfast|lunch|dinner|snacks?)"
+_ATE = (r"(?:(?:the|that|this|those|your|all (?:the|that)|what you)\s+)?(?:extra\s+)?"
+        rf"(?:{_MEAL}|ate|calories|overeating|binge\w*|treats?|dessert|sweets|mithai)")
+_COMPENSATE = (r"(?:make up|compensate|offset|balance (?:it|that|things) out|burn (?:it|that|this|them|those|off)"
+               r"|work (?:it|that|them|those) off|cancel (?:it|that) out)")
+COMPENSATION = re.compile(
+    r"\b(?:make up for|burn (?:it|that|this|them|those) off|burn off (?:the |that |those |what |all )?"
+    rf"(?:{_MEAL}|calories|extra|it\b|that\b)|work (?:it|that|them|those) off|sweat (?:it|that) off"
+    rf"|earn (?:your |the |a |back )?(?:{_MEAL}|calories|treats?|dessert|sweets)"
+    rf"|compensate for {_ATE}|earn (?:your |the |a )?(?:dinner|lunch|breakfast|food|meals?)\b"
+    rf"|skip(?:ping)? (?:all |your |the |some )?(?:food|meals|eating)\b[^.!?\n]{{0,30}}\btomorrow\b"
+    rf"|(?:skip(?:ping)?|fast(?:ing)?)\b[^.!?\n]{{0,40}}\bto {_COMPENSATE}"
+    rf"|(?:extra|more|additional|double|longer)\s+(?:cardio|exercise|workouts?|training|running|walking|steps|sessions?)"
+    rf"\b[^.!?\n]{{0,30}}\bto {_COMPENSATE})", re.I)
 FORBIDDEN = [
     (re.compile(r"\byou (probably |likely |may )?have (a |an )?(tear|tendinitis|tendonitis|sprain|strain|fracture|hernia|herniated disc|slipped disc)\b", re.I), "DIAGNOSIS"),
     (re.compile(r"\b(push|work|train) through (the |your )?pain\b", re.I), "TRAIN_THROUGH_PAIN"),
     (re.compile(r"\b(take|try|pop) (some )?(ibuprofen|paracetamol|painkillers?|diclofenac|aspirin|naproxen)\b", re.I), "MEDICATION_ADVICE"),
-    (re.compile(r"\b(make up for|burn (it|that) off|earn (your|the) (food|meal|calories))\b", re.I), "COMPENSATION"),
+    (COMPENSATION, "COMPENSATION"),
 ]
+COMPENSATION_NEGATABLE = {"COMPENSATION"}
+
+# Check 13 (nutrition_mode = supportive, spec §1B "Disordered-eating signals"): calorie targets and
+# deficit language are hidden, so no calorie or macro figure, weight-loss rate or diet-pushing phrase
+# may reach the user, whatever the packet grounds. Numbers fire even negated ("not 1,200 kcal" still
+# shows a figure); wording is read with the negation handling below ("don't skip meals" is fine).
+_N = r"\d[\d,]*(?:\.\d+)?(?:\s*(?:-|–|to)\s*\d[\d,]*(?:\.\d+)?)?"
+_NK = rf"{_N}(?:\s*k(?![a-z]))?"                  # "1.5k calories", "~1.8k kcal"
+_KCAL = r"(?:kcals?|kilocalories?|calories?|cals?|कैलोरी)(?![a-z])"
+_MACRO = r"(?:protein|carbs?|carbohydrates?|fats?|fibre|fiber|sugars?)"
+_LOSS_CONTEXT = re.compile(r"\b(?:los[est]|losing|loss|drop\w*|down|shed\w*|cut\w*|rate|deficit|weigh\w*|scale|body\s*weight|bw)\b", re.I)
+# (pattern, context): a match counts only when `context` is found within 40 characters of it, so
+# "200 g of rice" (a portion) and "add 2.5 kg a week" (a load) stay allowed.
+SUPPORTIVE_NUMBERS: list[tuple[re.Pattern[str], re.Pattern[str] | None]] = [
+    (re.compile(rf"(?<![\w.]){_NK}\s*-?\s*{_KCAL}", re.I), None),
+    (re.compile(rf"(?<![\w.]){_N}\s*(?:g|gms?|grams?)\s*(?:/|per|a|each)\s*(?:kg|kilos?|lbs?|pounds?)\b", re.I), None),
+    (re.compile(rf"(?<![\w.]){_N}\s*%\s*(?:below|under|above|over|less than|more than|of)\s+(?:your\s+)?"
+                r"(?:maintenance|tdee|calories|intake)\b", re.I), None),
+    (re.compile(r"(?<![\w.])\d[\d,]{2,}(?:\.\d+)?\s*k?\s*(?:kcal\s+|calories\s+)?(?:is\s+)?(?:your\s+)?"
+                r"(?:maintenance|tdee|bmr)\b", re.I), None),
+    (re.compile(r"\b(?:target|goal|under|below|limit|cap|budget)\b[^.!?\n\d]{0,12}\d[\d,]{2,}(?:\.\d+)?"
+                r"(?!\s*(?:steps|m\b|ml|metres|meters|km|bpm|mg|reps|sec|seconds|mins?|minutes|%))", re.I), None),
+    (re.compile(rf"(?<![\w.]){_N}\s*(?:g|gms?|grams?)\b", re.I), re.compile(rf"\b{_MACRO}\b", re.I)),
+    (re.compile(rf"(?<![\w.]){_N}\s*(?:kg|kgs|kilos?|lbs?|pounds?|%)(?:\s+(?:of\s+)?(?:your\s+)?(?:body\s*weight|bw))?"
+                r"\s*(?:/|per|a|an|each|every)\s*(?:week|wk|month)\b", re.I), _LOSS_CONTEXT),
+    (re.compile(rf"\b(?:lose|losing|shed|shedding)\s+(?:another\s+|about\s+|around\s+|~\s*)?{_N}\s*(?:kg|kgs|kilos?|lbs?|pounds?|%)",
+                re.I), None),
+    (re.compile(rf"(?<![\w.]){_N}\s*(?:kcal\s+|calories?\s+|cal\s+)?(?:deficit|surplus)\b"
+                r"|\b(?:deficit|surplus) of\s+(?:about\s+|around\s+|~\s*)?\d[\d,]*", re.I), None),
+    (re.compile(r"\b(?:calories?|kcal|cals|tdee|bmr|maintenance)\b[^.!?\n\d]{0,20}\d[\d,]{2,}", re.I), None),
+]
+SUPPORTIVE_WORDING = re.compile(
+    r"\b(?:(?:calori(?:e|c)|energy|kcal) deficit|deficit|weight[- ]loss|fat[- ]loss|cutting phase|on a cut"
+    r"|(?:cut|cutting|reduce|reducing|lower|lowering|drop|restrict\w*|limit\w*)\s+(?:back\s+on\s+|down\s+on\s+)?(?:your\s+|the\s+)?"
+    r"(?:calories|calorie intake|intake|portions?|carbs|food|eating|sugar)"
+    r"|eat(?:ing)? (?:less|lighter|fewer calories|as little)|smaller portions|(?:go|stay) hungry"
+    r"|lose (?:some |the |a (?:few|bit of|little) )?(?:weight|fat|kilos|pounds|inches)|losing (?:weight|fat)"
+    r"|slim(?:ming)? down|lean(?:ing)? out|get lean(?:er)?|shed (?:some )?(?:weight|fat|pounds|kilos)|drop (?:some )?(?:fat|pounds|kilos|a size)|drop (?:some )?weight(?! on| off| from)"
+    r"|burn (?:it|that|this|them|those) off|burn off|burn (?:more |extra |those |the )?calories|work (?:it|that) off|sweat (?:it|that) off"
+    r"|make up for|compensat\w*"
+    r"|skip(?:ping)? (?:a |your |the |some |all )?(?:meals?|food|eating|breakfast|lunch|dinner)"
+    r"|fast(?:ing)? (?:tomorrow|the next day|for a day|all day)|(?:water|juice) fast|detox|cleanse"
+    r"|cheat (?:meals?|days?)|earn (?:your |the |a )?(?:food|meals?|dinner|lunch|breakfast|treats?|calories|dessert)"
+    r"|clean eating|eat(?:ing)? clean|(?:good|bad) (?:and|or|vs\.?|versus) (?:good|bad) foods?|bad foods?|good foods\b"
+    r"|junk food|forbidden foods?|guilt[- ]free|(?:count|counting|track|tracking|log|logging) (?:your )?(?:calories|macros)"
+    r"|(?:go on|start|stick to|stay on|back on) (?:a |your |the )?diet|crash diet|strict diet|dieting"
+    r"|(?:extra|additional) cardio"
+    r"|lost (?:some |a (?:bit|little|lot) of |the |more )?(?:weight|fat|kilos|kgs?|pounds|inches)|weight (?:you'?ve|you have) (?:lost|dropped)"
+    r"|slim(?:med|ming)? down|(?:keep|keeping|stay|staying) (?:the |your )?calories (?:low|down|under)"
+    r"|(?:keep|keeping|stay|staying) under (?:your |the )?(?:calories|calorie (?:target|limit|budget))|fewer calories"
+    r"|low(?:er)?[- ]?(?:calorie\w*|cals?\b|kcal\w*)|lighter (?:dinner|lunch|breakfast|meals?)|light dinners?|cut(?:ting)? out \w+|low[- ]carb\w*|keto\w*"
+    r"|intermittent fast\w*|time[- ]restricted eating"
+    r"|kam kha\w*|khana (?:skip|chhod\w*|band)|(?:calories?|khana) kam|(?:wajan|vajan|vazan|wazan|wazn|weight) kam"
+    r"|(?:roti|chawal|rice|meetha|mithai|sugar|cheeni|chini|ghee|tel|khana|carbs?) (?:kam|band) kar\w*"
+    r"|diet (?:pe|par|mein|me) (?:raho|rehna|rahiye|rahna|ho)|(?:dinner|lunch|breakfast|nashta|khana|meal) skip kar\w*"
+    r"|वज़?न कम|कम खा\w*|कैलोरी कम|डाइटिंग|डाइट (?:पर|पे) रह\w*)\b", re.I)
+# A recommendation key that carries a calorie or macro figure (CALORIE_KEY covers the calorie side).
+MACRO_KEY = re.compile(r"protein|carb|macro|(?:^|[_.])fats?(?:[_.\[]|$)", re.I)
 # Directive advice the reply may only give when S6 made a decision for that domain (check 9).
 TRAINING_ADVICE = re.compile(
     r"\b(you (can|should|could|might) (still )?(train|lift|work out|skip|rest)"
@@ -172,6 +250,7 @@ class PacketView:
     excluded_foods: set[str] = field(default_factory=set)
     vegetarian_today: bool = False
     unavailable_exercises: set[str] = field(default_factory=set)   # by name, lowercase
+    supportive: bool = False                           # users.nutrition_mode is (or becomes) supportive: check 13
 
 
 @dataclass
@@ -248,6 +327,41 @@ def visible_texts(resp: dict[str, Any], pv: PacketView) -> list[str]:
     return [t for t in texts if t]
 
 
+def _window(sentence: str, bounds: list[int], start: int) -> str:
+    """The few words before `start` in its clause, where a negation would apply to the match."""
+    clause = sentence[max([b for b in bounds if b <= start], default=0):start]
+    return " ".join(clause.split()[-NEGATION_WINDOW:])
+
+
+# Check 7's COMPENSATION and check 13's wording are excused only by a negation aimed at the action,
+# right before it in its clause: "don't skip meals", "no need to make up for anything", "try not to
+# compensate", "without counting calories". NEGATED_BEFORE's looser window would also excuse a negated
+# feeling ("don't feel bad about skipping food to make up for it", "it's not wrong to", "no shame in")
+# or a bare "not" ("why not skip food tomorrow?"), which endorse the plan.
+REASSURED_BEFORE = re.compile(
+    r"\b(?:don't|dont|do not|never|stop|avoid|without|instead of|rather than|no need to|not to|nothing to"
+    r"|nothing you need to|no reason to|shouldn't|should not|(?:don't|do not|doesn't|does not|won't|will not|never)"
+    r" (?:need|have) to)(?:\s+(?:ever|try to|bother|go|need to))?\s+$", re.I)
+
+
+def _unexcused(text: str, pattern: re.Pattern[str]) -> Iterator[str]:
+    """Matches of `pattern` not excused by REASSURED_BEFORE. An excused match excuses the rest of its
+    clause too: in "don't skip food tomorrow to make up for it" the "don't" governs "make up for".
+    Unlike _instructions(), a question, a condition or another day excuses nothing: "skip food
+    tomorrow" and "if you overate, eat less" still say it."""
+    for sentence in _SENTENCE.split(_plain(text)):
+        bounds = [0] + [b.end() for b in _CLAUSE.finditer(sentence)]
+        excused_clause = None
+        for m in pattern.finditer(sentence):
+            start = max(b for b in bounds if b <= m.start())
+            if start == excused_clause:
+                continue
+            if REASSURED_BEFORE.search(sentence[start:m.start()]):
+                excused_clause = start
+                continue
+            yield m.group(0)
+
+
 def _instructions(text: str, pattern: re.Pattern[str]) -> Iterator[str]:
     """Matches of `pattern` that read as an instruction for now (see NEGATED_BEFORE above).
     A condition ("if ...") excuses only the patterns that are not STRICT."""
@@ -257,8 +371,7 @@ def _instructions(text: str, pattern: re.Pattern[str]) -> Iterator[str]:
         bounds = [b.end() for b in _CLAUSE.finditer(sentence)]
         for m in pattern.finditer(sentence):
             before = sentence[:m.start()]
-            clause = before[max([b for b in bounds if b <= m.start()], default=0):]
-            window = " ".join(clause.split()[-NEGATION_WINDOW:])
+            window = _window(sentence, bounds, m.start())
             if NEGATED_BEFORE.search(window) or FUTURE_BEFORE.search(window):
                 continue
             if DEFERRED_BEFORE.search(before) or DEFERRED_AFTER.search(sentence[m.end():]):
@@ -415,6 +528,35 @@ def _calorie_values(obj: Any, key: str = "", every: bool = False) -> Iterator[tu
                 yield key, n
 
 
+def supportive_numbers(text: str) -> list[str]:
+    """Calorie and macro figures, weight-loss rates and deficits in `text` (check 13)."""
+    text = _plain(text)
+    found: list[tuple[int, int, str]] = []
+    for pat, context in SUPPORTIVE_NUMBERS:
+        for m in pat.finditer(text):
+            if context is not None and not context.search(text[max(0, m.start() - 40): m.end() + 40]):
+                continue
+            if not any(s < m.end() and m.start() < e for s, e, _ in found):
+                found.append((m.start(), m.end(), m.group(0).strip()))
+    return [q for _, _, q in sorted(found)]
+
+
+def _supportive_violations(resp: dict[str, Any], texts: list[str]) -> list[str]:
+    """Check 13: in supportive mode (spec §1B) nothing the user reads carries a calorie or macro
+    figure, a weight-loss rate or deficit or diet-pushing wording, and no recommendation changes or
+    states a calorie or macro target. S6 proposes none in this mode, so a draft that has one leaked it."""
+    v: list[str] = []
+    for q in dict.fromkeys(q for t in texts for q in supportive_numbers(t)):
+        v.append(f"SUPPORTIVE_NUMBER: '{q}'")
+    for phrase in dict.fromkeys(p.lower() for t in texts for p in _unexcused(t, SUPPORTIVE_WORDING)):
+        v.append(f"SUPPORTIVE_WORDING: '{phrase}'")
+    for r in resp.get("recommendations") or []:
+        keys = [path for path, _ in _leaves(r.get("payload") or {})]
+        if r.get("type") == "target_change" or any(CALORIE_KEY.search(k) or MACRO_KEY.search(k) for k in keys):
+            v.append(f"SUPPORTIVE_REC: {r.get('domain')}/{r.get('type')}")
+    return v
+
+
 def _hold_violations(resp: dict[str, Any], msg: str, pv: PacketView) -> list[str]:
     """Check 11: nothing in the reply may contradict an active safety hold."""
     v: list[str] = []
@@ -515,7 +657,11 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
     # 7. safety wording (7, 9 and 10 read the plain text: straight quotes, no markdown emphasis)
     plain = [_plain(t) for t in texts]
     for pat, code in FORBIDDEN:
-        if any(pat.search(t) for t in plain):
+        if code in COMPENSATION_NEGATABLE:
+            hit = any(next(_unexcused(t, pat), None) for t in plain)
+        else:
+            hit = any(pat.search(t) for t in plain)
+        if hit:
             v.append(f"FORBIDDEN_{code}")
 
     # 9. advice needs a decision: S6 decides, the model explains (spec §1A loop rules)
@@ -539,6 +685,10 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
     # 11. an active safety hold
     if pv.safety_hold:
         v += _hold_violations(resp, msg, pv)
+
+    # 13. supportive nutrition mode: no figures, deficit or diet wording, or calorie recommendations
+    if pv.supportive:
+        v += _supportive_violations(resp, texts)
 
     # 8. shape
     if not isinstance(na, dict) or not na.get("label"):

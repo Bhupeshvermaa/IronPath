@@ -8,7 +8,7 @@ prompt wording or provider details, the code is newer. README.md covers layout a
 guarantees; its test count and env-loading steps are out of date.
 
 ## Architecture in one breath
-- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.3).
+- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.4).
 - Layer B: PostgreSQL structured memory (`db/migrations/`), RLS on every user table.
 - Layer C: chat pipeline S0–S10 in `backend/app/pipeline/orchestrator.py`:
   S0 ingest → S1 safety pre-flag → S2 extract (LLM fast tier) → safety gate → S3 record
@@ -34,6 +34,17 @@ guarantees; its test count and env-loading steps are out of date.
 - **S8 ties S7 to S6.** A recommendation must be one of the S6 decision's `proposed_changes`
   (same values, no other numbers); reply text may not contradict the decision returned (check 12);
   grounding and wording checks cover every user-visible string. S9 refuses untied recommendations.
+- **Supportive nutrition mode** (spec §1B disordered-eating signals, scenario 14). `app/domain/eating.py`:
+  S1 eating cues on the raw text + S2 `eating_concern` → `ed_gate`. A strong cue (purging, restriction
+  as a fix) signals alone, also when S2 fails; a weak cue needs S2. A signal turn: S9 calls
+  `enter_supportive_mode()` (0014; the engine can only enter it), the reply carries a `support` card
+  (`SUPPORT_RESOURCES_TEXT`), the event stores `DISORDERED_EATING_SIGNAL` + `ED_` codes (never the text),
+  S6 gives nutrition MODIFY with no changes and cardio `NO_COMPENSATORY_CARDIO`. In the mode the packet
+  drops the nutrition target, BMR/TDEE and the weight trend, S6 never proposes `target_change`, and S8
+  check 13 bars calorie/macro figures, loss rates and diet wording. Only a confirmed
+  `end_supportive_mode` card ends it, offered on an explicit ask after † 14 quiet days. † The eating
+  lexicon (`tests/data/ed_labelled.tsv`: a row per change), `eating.RULES`, the support text and the
+  supportive templates (`compose.SIGNAL_TEXT` etc.).
 - **Chat turns:** S0 stores the message before the per-user lock. A retry with the same key never
   records a fact twice: S3 reuses the facts an earlier run stored. Failures send an `error` status
   with `action: resend_same_key`.
@@ -41,7 +52,7 @@ guarantees; its test count and env-loading steps are out of date.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 635 passing when both are set.
+  Expect 1134 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Lint: `.venv/bin/python -m pyflakes app tests` (install pyflakes into .venv if missing).

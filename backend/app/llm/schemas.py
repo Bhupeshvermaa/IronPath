@@ -37,11 +37,25 @@ class MedicalCheck(BaseModel):
     confidence: float = Field(ge=0, le=1)
 
 
+class EatingConcern(BaseModel):
+    """S2's reading of a disordered-eating signal (spec §1B). Only kind, subject, hypothetical and
+    confidence reach the gate (app.domain.eating.EdConcern); the span is never stored."""
+    kind: Literal["purging", "restriction", "compensatory_exercise", "distress", "binge"] = Field(
+        description="purging = vomiting or laxatives after eating; restriction = going without food as a fix or "
+                    "punishment; compensatory_exercise = exercise to make up for or earn food; distress = guilt, "
+                    "shame or fear about eating; binge = eating with a loss of control")
+    subject: Literal["self", "other"]
+    hypothetical: bool = Field(False, description="true for what-ifs, imagined or reported speech")
+    span: str = Field(description="exact words from the user's message")
+    confidence: float = Field(ge=0, le=1)
+
+
 class Extraction(BaseModel):
     intents: list[Intent]
     facts: list[ExtractedFact] = []
     safety_assessment: SafetyAssessment
     medical_check: MedicalCheck | None = None
+    eating_concern: EatingConcern | None = None
 
 
 class DecisionOut(BaseModel):
