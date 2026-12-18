@@ -553,3 +553,16 @@ def test_primary_failed_reads_the_attempt_log():
                 {"stage": "s7", "model": "hydrogen", "try": 2, "outcome": "503", "s": 0.8},
                 {"stage": "s7", "model": "backup", "try": 1, "outcome": "ok", "s": 2.0}]
     assert primary_failed(two_503s, "s7", "hydrogen")
+
+
+@pytest.mark.parametrize("level, reasons, held, adds", [
+    ("red", ("S2_RED",), True, False),                  # S2 alone during a hold: escalate, no second hold
+    ("red", ("S2_RED",), False, True),
+    ("red", ("S1_CHEST_PAIN",), True, True),            # S1 red, live or fail-closed, always adds one
+    ("red", ("S1_CHEST_PAIN", "S1_NUMBNESS"), True, True),
+    ("caution", ("S2_CAUTION",), False, False),
+    ("none", (), True, False),
+])
+def test_which_red_turns_add_a_hold(level, reasons, held, adds):
+    from app.domain.safety import GateResult, adds_hold
+    assert adds_hold(GateResult(level, False, reasons), held) is adds

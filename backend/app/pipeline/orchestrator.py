@@ -128,11 +128,15 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
             pkt.safety.update(level=gate.level, flags=list(gate.reasons))
             pkt.pending_clarifications = rec.clarifications[:1]
             pkt.pending_confirmations = rec.confirmations
-            readiness_id = uuid4()
-            pkt.computed["readiness"] = {
-                "id": pkt.add("EST", readiness_id, "readiness", comp.readiness.level.value,
-                              reasons=list(comp.readiness.reasons)),
-                "level": comp.readiness.level.value}
+            held = bool(pkt.safety["holds"])
+            readiness_id = uuid4()             # stored by S9 either way
+            if not held:
+                # While a hold is active readiness changes no decision (training and cardio are paused
+                # whatever it says), and a model shown it tends to call it green, which check 11 rejects.
+                pkt.computed["readiness"] = {
+                    "id": pkt.add("EST", readiness_id, "readiness", comp.readiness.level.value,
+                                  reasons=list(comp.readiness.reasons)),
+                    "level": comp.readiness.level.value}
             if comp.trend is not None:
                 if comp.trend.status == "ok":
                     a = pkt.add_derived("weight_trend", comp.trend.rate_pct_per_week, unit="%/week",
@@ -144,7 +148,6 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
             await d.status.emit(eid, "context_ready")
 
             # S6
-            held = bool(pkt.safety["holds"])
             decisions = stages.s6_decide(intents, gate, comp, rec, safety_hold=held)
             pkt.decisions = [x.as_dict() for x in decisions]
             for x in decisions:                      # the rules engine's numbers become citable RULE items
@@ -160,6 +163,7 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                 validator_result = {"template": "escalation", "systemic": bool(SYSTEMIC_CODES & set(gate.reasons))}
             else:
                 response, repair = None, None
+                checked: list[list[str]] = []      # S8 violations of every draft, in order ([] = passed)
                 reasoning_primary = d.provider.model_ids.get(Tier.REASONING)
                 for attempt in range(2):
                     # Don't spend the repair's budget on a primary that already failed this turn.
@@ -172,11 +176,14 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                         break
                     result = validate(draft, pkt.view())
                     validator_result = {"attempt": attempt, "violations": result.violations}
+                    checked.append(result.violations)
                     if result.ok:
                         response = result.resolved
                         break
                     log.warning("s8 validate failed (attempt=%d): %s", attempt, result.violations)
                     repair = result.violations
+                if checked:                        # kept even when the repair's compose call failed
+                    validator_result["attempt_violations"] = checked
                 if response is None:
                     response, fallback = fallback_reply(
                         decisions, question, safety_hold=held,

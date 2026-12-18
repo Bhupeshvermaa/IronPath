@@ -105,6 +105,21 @@ def may_offer_lift(text: str, span: str, status: str, subject: str, gate_level: 
     return True
 
 
+def adds_hold(g: GateResult, hold_active: bool) -> bool:
+    """Does this red turn place a new safety hold?
+
+    † Policy chosen by the product owner on 2026-12-18; it still needs expert sign-off.
+    After a red turn, S2 reads the earlier symptom into harmless follow-ups ("can I train today?")
+    and calls them red in roughly 1-3 of 10 live calls, yet without those turns it misses real
+    recurrences ("it's happening again"). So S2 keeps its context and the user still gets the
+    escalation template, but a red from S2 alone (no S1 flag) adds no second hold while one is
+    already active: training is paused either way, and a duplicate would need its own Confirm card.
+    An S1 red, including a fail-closed one, always adds a hold."""
+    if g.level != "red":
+        return False
+    return not (hold_active and set(g.reasons) == {"S2_RED"})
+
+
 def gate(flags: list[S1Flag], s2: S2Assessment | None) -> GateResult:
     """Combine S1 and S2. s2 is None when S2 failed or timed out."""
     red_flags = [f for f in flags if f.level == "red"]

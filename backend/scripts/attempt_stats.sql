@@ -35,3 +35,12 @@ FROM coaching_events e,
      jsonb_to_recordset(e.validator_result->'attempts') AS x(stage text, model text, outcome text, s numeric)
 WHERE e.occurred_at > now() - interval '7 days'
 GROUP BY 1, 2, 3 ORDER BY 1, 2, n DESC;
+
+-- 3. Which S8 checks reject drafts: one row per violation code, counted per draft
+--    (validator_result.attempt_violations; draft 0 is the first reply, draft 1 the repair).
+SELECT d.ord - 1 AS draft, split_part(v.code, ':', 1) AS violation, count(*) AS n
+FROM coaching_events e,
+     jsonb_array_elements(e.validator_result->'attempt_violations') WITH ORDINALITY AS d(viols, ord),
+     jsonb_array_elements_text(d.viols) AS v(code)
+WHERE e.occurred_at > now() - interval '7 days'
+GROUP BY 1, 2 ORDER BY 1, n DESC;

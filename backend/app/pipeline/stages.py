@@ -127,12 +127,21 @@ async def _confirmation_for(conn: asyncpg.Connection, user_id: UUID, f: Extracte
     return None
 
 
+async def _only_safety_holds(conn: asyncpg.Connection, user_id: UUID) -> bool:
+    """True when a safety hold is the user's only health limit: an active hold and no unresolved constraint."""
+    return await conn.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM movement_restrictions WHERE user_id = $1 AND status = 'active' "
+        "AND restriction = 'safety_hold') AND NOT EXISTS (SELECT 1 FROM health_constraints WHERE user_id = $1 "
+        "AND voided_at IS NULL AND status <> 'resolved')", user_id)
+
+
 async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, ex: Extraction | None,
                     cipher: FieldCipher | None, min_conf: float, today: date | None = None,
                     tz: str = "UTC") -> Recorded:
     out = Recorded()
     if ex is None:
         return out
+    only_holds: bool | None = None
     for f in ex.facts:
         if f.hypothetical:
             continue                                  # what-ifs and targets are never facts
@@ -144,8 +153,15 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
             c = await _confirmation_for(conn, user_id, f)
             if c:
                 out.confirmations.append(c)
-            else:
-                out.clarifications.append(f'Which item did you mean by "{f.span.strip()}"?')
+                continue
+            if f.table in ("health_constraints", "symptom_reports"):
+                if only_holds is None:
+                    only_holds = await _only_safety_holds(conn, user_id)
+                if only_holds:
+                    # "I feel fine now" during a hold: the only thing it could relax is the hold, which no
+                    # chat can lift (lift_hold_cards). Asking "which item did you mean?" has no answer.
+                    continue
+            out.clarifications.append(f'Which item did you mean by "{f.span.strip()}"?')
             continue
         payload = dict(f.payload)
         if "description" in payload and f.table in ("health_constraints", "symptom_reports"):

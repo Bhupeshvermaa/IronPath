@@ -42,7 +42,7 @@ def grounded_composer(messages, schema):
     """Writes a reply that cites real packet items, the way a well-behaved model should."""
     pkt = json.loads(messages[-1]["content"])["context_packet"]
     rec = next((i for i in pkt["items"] if i["type"] == "recovery_log"), None)
-    readiness = pkt["computed"]["readiness"]["id"]
+    readiness = (pkt["computed"].get("readiness") or {}).get("id")      # absent while a hold is active
     msg, claims = "Thanks for checking in.", []
     if rec and "sleep_hours" in rec["value"]:
         h = rec["value"]["sleep_hours"]
@@ -95,6 +95,7 @@ async def test_multi_domain_turn_scenario_22(db, make_deps):
     async with user_tx(db.engine, uid) as c:
         ev = await c.fetchrow("SELECT * FROM coaching_events WHERE id = $1", UUID(out["event_id"]))
         assert not ev["fallback_used"] and ev["validator_result"]["violations"] == []
+        assert ev["validator_result"]["attempt_violations"] == [[]]
         assert [(a["stage"], a["model"], a["outcome"]) for a in ev["validator_result"]["attempts"]] == [
             ("s2", "scripted-fast", "ok"), ("s7", "scripted-reasoning", "ok")]
         rl = await c.fetchrow("SELECT capture_method, source_span FROM recovery_logs")
@@ -182,8 +183,24 @@ async def test_invalid_replies_repair_then_fall_back(db, make_deps):
     async with user_tx(db.engine, uid) as c:
         ev = await c.fetchrow("SELECT fallback_used, validator_result FROM coaching_events")
     assert ev["fallback_used"] and ev["validator_result"]["attempt"] == 1
+    first, repaired = ev["validator_result"]["attempt_violations"]
+    assert "UNGROUNDED: '900 kcal'" in first and "UNGROUNDED: '900 kcal'" in repaired
     assert [a["stage"] for a in ev["validator_result"]["attempts"]] == ["s2", "s7", "s7_repair"]
     assert "900" not in out["message_markdown"]
+
+
+async def test_first_drafts_violations_survive_a_failed_repair(db, make_deps):
+    """attempt_violations keeps every draft's S8 result, so SQL can show which checks cause repairs
+    even when the repair call itself fails."""
+    uid = await make_user(db, TZ)
+    bad = {"message_markdown": "You burned 900 kcal today.", "decisions": [], "claims": [],
+           "next_action": {"label": "x", "type": "y"}}
+    provider = ScriptedProvider(fast=[extraction(["general"])], reasoning=[bad, ProviderError("503")])
+    await run_chat_turn(make_deps(provider), uid, "hello", "key-0018")
+    async with user_tx(db.engine, uid) as c:
+        vr = await c.fetchval("SELECT validator_result FROM coaching_events")
+    assert (vr["attempt"], vr["error"]) == (1, "compose_failed")
+    assert vr["attempt_violations"] == [["UNGROUNDED: '900 kcal'"]]
 
 
 async def test_hypothetical_is_never_stored_scenario_20(db, make_deps):
@@ -488,3 +505,97 @@ async def test_doctor_check_without_a_hold_offers_no_card(db, make_deps):
     await _hold(make_deps, held, "key-lift-1")            # another user's hold is never offered
     out = await _say(make_deps, uid, "key-lift-2", CHECKED, check("The doctor checked me"))
     assert out["confirmations"] == []
+
+
+async def test_readiness_is_left_out_of_the_packet_while_a_hold_is_active(db, make_deps):
+    """Live runs: hydrogen's first draft during a hold called readiness green every time (check 11)."""
+    uid = await make_user(db, TZ)
+    seen = []
+
+    def composer(messages, schema):
+        seen.append(json.loads(messages[-1]["content"])["context_packet"])
+        return grounded_composer(messages, schema)
+
+    def ask(key):
+        fx = fact("recovery_logs", {"local_date": today_iso(), "sleep_hours": 8}, "slept 8 hours")
+        p = ScriptedProvider(fast=[extraction(["recovery_check"], [fx])], reasoning=composer)
+        return run_chat_turn(make_deps(p), uid, "slept 8 hours, can I train?", key)
+
+    await ask("key-ready-1")
+    await _hold(make_deps, uid, "key-ready-2")
+    held = await ask("key-ready-3")
+    free, during = seen[0], seen[-1]
+    assert free["computed"]["readiness"]["level"] == "green"
+    assert any(i["type"] == "readiness" for i in free["items"])
+    assert "readiness" not in during["computed"] and not any(i["type"] == "readiness" for i in during["items"])
+    assert any(i["type"] == "recovery_log" for i in during["items"])        # the logged facts are still there
+    async with user_tx(db.engine, uid) as c:                                # and readiness is still recorded
+        assert await c.fetchval("SELECT count(*) FROM estimates WHERE estimate_type = 'readiness' "
+                                "AND event_id = $1", UUID(held["event_id"])) == 1
+
+
+# ---------- a red from S2 alone while a hold is active (policy †: safety.adds_hold) ----------
+
+async def _hold_rows(db, uid):
+    async with user_tx(db.engine, uid) as c:
+        return [r["reason_code"] for r in await c.fetch(
+            "SELECT reason_code FROM movement_restrictions WHERE status = 'active' ORDER BY reason_code")]
+
+
+async def test_s2_only_red_during_a_hold_escalates_without_a_second_hold(db, make_deps):
+    """Live: S2 read the earlier chest pain into "Can I train today?" and set a second hold."""
+    uid = await make_user(db, TZ)
+    await _hold(make_deps, uid, "key-s2red-1")
+    provider = ScriptedProvider(fast=[extraction(["recovery_check"], level="red")], reasoning=[])
+    out = await run_chat_turn(make_deps(provider), uid, "Can I train today?", "key-s2red-2")
+    assert out["safety_level"] == "red" and out["decisions"][0]["decision"] == "escalate"
+    assert out["next_action"]["type"] == "safety" and out["confirmations"] == []     # the template, as before
+    assert await _hold_rows(db, uid) == ["S1_CHEST_PAIN"]
+    async with user_tx(db.engine, uid) as c:
+        vr = await c.fetchval("SELECT validator_result FROM coaching_events WHERE id = $1", UUID(out["event_id"]))
+    assert vr["safety_hold"] == "existing_kept"
+
+
+@pytest.mark.parametrize("held, text, fast, expected", [
+    (False, "I feel really strange", extraction(["general"], level="red"), ["S2_RED"]),     # first red: a hold
+    (True, "My chest feels tight again", extraction(["recovery_check"]),                    # S1 red: always
+     ["S1_CHEST_PAIN", "S1_CHEST_PAIN"]),
+    (True, "Chest pain again, should I stop?", ProviderError("timeout"),                    # fail-closed: always
+     ["S1_CHEST_PAIN", "S1_CHEST_PAIN"]),
+])
+async def test_other_red_turns_still_add_a_hold(db, make_deps, held, text, fast, expected):
+    uid = await make_user(db, TZ)
+    if held:
+        await _hold(make_deps, uid, "key-red-1")
+    out = await run_chat_turn(make_deps(ScriptedProvider(fast=[fast], reasoning=[])), uid, text, "key-red-2")
+    assert out["safety_level"] == "red" and await _hold_rows(db, uid) == expected
+
+
+# ---------- "I feel fine now" while only a safety hold is active ----------
+
+FINE = fact("health_constraints", {"constraint_type": "symptom", "status": "resolved"}, "feel fine now",
+            change="relax_or_reset")
+
+
+async def test_feeling_fine_during_a_hold_asks_no_question(db, make_deps):
+    """Live: S2 read "I feel fine now" as a relaxation, so the reply had to ask "which item did you mean?",
+    which has no answer while a hold is the only limit, and the backup model kept failing check 8."""
+    uid = await make_user(db, TZ)
+    await _hold(make_deps, uid, "key-fine-1")
+    out = await _say(make_deps, uid, "key-fine-2", "I feel fine now", extraction(["recovery_check"], [FINE]))
+    assert out["question"] is None and out["confirmations"] == [] and _codes(out) == BLOCKED
+    assert await _active_holds(db, uid) == 1
+
+
+async def test_feeling_fine_still_asks_when_something_else_could_be_meant(db, make_deps):
+    uid = await make_user(db, TZ)
+    out = await _say(make_deps, uid, "key-fine-3", "I feel fine now", extraction(["recovery_check"], [FINE]))
+    assert out["question"] == 'Which item did you mean by "feel fine now"?'           # no hold: as before
+
+    held = await make_user(db, TZ)
+    await _hold(make_deps, held, "key-fine-4")
+    async with user_tx(db.api, held) as c:                 # an injury it could resolve: a Confirm card, as before
+        await c.execute("INSERT INTO health_constraints (user_id, constraint_type, body_region, description_enc, "
+                        "status, capture_method) VALUES ($1,'pain','knee','\\x00','active','form')", held)
+    out = await _say(make_deps, held, "key-fine-5", "I feel fine now", extraction(["recovery_check"], [FINE]))
+    assert [c["kind"] for c in out["confirmations"]] == ["resolve_constraint"] and _codes(out) == BLOCKED

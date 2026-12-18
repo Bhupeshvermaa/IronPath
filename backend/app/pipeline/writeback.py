@@ -76,6 +76,14 @@ async def supersede(conn: asyncpg.Connection, table: str, old_id: UUID) -> None:
 
 
 async def s9_write(conn: asyncpg.Connection, t: TurnRecord, lock_still_held) -> dict[str, Any]:
+    add_hold = False
+    if t.gate.level == "red":
+        held = await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM movement_restrictions WHERE user_id = $1 AND status = 'active' "
+            "AND restriction = 'safety_hold')", t.user_id)
+        add_hold = safety.adds_hold(t.gate, held)
+        if not add_hold:      # audit: the event escalated but relied on the hold already in place
+            t.validator_result = {**t.validator_result, "safety_hold": "existing_kept"}
     pkt_json = json.dumps(t.packet.for_model(), sort_keys=True, default=str)
     await conn.execute(
         "INSERT INTO coaching_events (id, user_id, trigger_type, trigger_ref, intents, safety_level, "
@@ -99,7 +107,7 @@ async def s9_write(conn: asyncpg.Connection, t: TurnRecord, lock_still_held) -> 
     if not evidence:
         evidence = [UUID(u) for u in t.packet.stored_ids()[:3]]
 
-    if t.gate.level == "red":
+    if add_hold:
         await conn.execute(
             "INSERT INTO movement_restrictions (user_id, pattern, restriction, reason_code, event_id, status) "
             "VALUES ($1, NULL, 'safety_hold', $2, $3, 'active')",

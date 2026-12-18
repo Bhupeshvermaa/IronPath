@@ -25,12 +25,14 @@ guarantees; its test count and env-loading steps are out of date.
 - **Chat never lifts a safety hold.** If the user says a doctor has checked them, `lift_hold_cards()`
   offers one Confirm card per active hold (never on a red turn; same rule for fail-closed holds);
   only confirming lifts it. † Policy in `safety.may_offer_lift`, awaiting expert sign-off.
+  A red from S2 alone while a hold is active still escalates but adds no second hold
+  († `safety.adds_hold`): S2 reads the earlier symptom into harmless follow-ups.
 - Thresholds marked † in the spec live in `RULES` dicts and still need expert sign-off.
 
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 145 passing when both are set.
+  Expect 157 passing when both are set.
 - Lint: `.venv/bin/python -m pyflakes app tests` (install pyflakes into .venv if missing).
 - Server: `.venv/bin/uvicorn app.main:app --reload`. `app/config.py` loads `backend/.env`
   itself; variables exported in the shell override it. If a .env change doesn't show up in
