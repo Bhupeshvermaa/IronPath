@@ -10,6 +10,8 @@ dependencies = [
   "redis>=5.0",
   "pydantic>=2.7",
   "cryptography>=42",
+  "google-genai>=3.11,<4",
+  "httpx>=0.27",
 ]
 
 [project.optional-dependencies]

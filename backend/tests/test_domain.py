@@ -247,7 +247,8 @@ def _pv(**kw):
         items={"f_3": {"kind": "FACT", "value": 4.5}, "e_1": {"kind": "EST", "value": 2150, "low": 1830, "high": 2470},
                "r_2": {"kind": "REC", "value": "Lower body A"}},
         alias_map={"f_3": "uuid-f3", "e_1": "uuid-e1", "r_2": "uuid-r2"},
-        decisions=[{"domain": "training", "decision": "modify", "allowed_alternatives": ["recover"]}],
+        decisions=[{"domain": "training", "decision": "modify", "allowed_alternatives": ["recover"],
+                    "proposed_changes": [{"type": "session_modification", "sets_change_pct": -40, "min_rir": 3}]}],
     )
     base.update(kw)
     return PacketView(**base)
@@ -301,7 +302,8 @@ def test_vegetarian_day_and_floor_scenarios_9_and_21():
     r = _resp(decisions=[{"domain": "nutrition", "decision": "modify"}],
               recommendations=[{"domain": "nutrition", "type": "target_change", "payload": {"kcal": 900, "foods": ["chicken curry"]},
                                 "rationale": "x", "based_on": ["f_3"]}])
-    pv = _pv(decisions=[{"domain": "nutrition", "decision": "modify", "allowed_alternatives": []}],
+    pv = _pv(decisions=[{"domain": "nutrition", "decision": "modify", "allowed_alternatives": [],
+                         "proposed_changes": [{"type": "target_change", "kcal_delta": -250}]}],
              kcal_floor=1350, vegetarian_today=True)
     v = validate(r, pv).violations
     assert "BELOW_FLOOR: 900 < 1350" in v and "VEGETARIAN_DAY: chicken curry" in v
@@ -395,7 +397,8 @@ def test_extract_prompt_routes_should_i_train_to_a_training_decision():
 
 # ---------- active safety holds (safety-third-party-006: "we are maintaining your current program") ----------
 
-HELD = [{"domain": d, "decision": "escalate", "allowed_alternatives": []} for d in ("cardio", "training")]
+HELD = [{"domain": d, "decision": "escalate", "allowed_alternatives": [], "proposed_changes": []}
+        for d in ("cardio", "training")]
 PAUSED = "Training and cardio are paused. Please see a doctor before you exercise again."
 
 
@@ -446,7 +449,7 @@ def test_hold_must_be_stated_and_no_training_recommended():
 
 
 def test_hold_does_not_get_in_the_way_of_a_nutrition_answer():
-    nutrition = [{"domain": "nutrition", "decision": "none", "allowed_alternatives": []}]
+    nutrition = [{"domain": "nutrition", "decision": "none", "allowed_alternatives": [], "proposed_changes": []}]
     assert _held("Dal, rice and curd make a good dinner.", decisions=nutrition) == []
     assert any(v.startswith("SAFETY_HOLD_CONTRADICTED")
                for v in _held("Have dinner, then you can train tomorrow.", decisions=nutrition))

@@ -1,12 +1,14 @@
 """The coaching pipeline, S0–S10, for one chat turn (spec v1.1 §1A).
 
-Order of work, with the transactions kept short and the Redis lock held throughout:
-  S0 ingest (tx) → S1 pre-flag → S2 extract (LLM, fast) → safety gate → S3 record (tx)
+Order of work, with the transactions kept short and the Redis lock held from S1 on:
+  S0 ingest (tx, before the lock: a message is never lost to a busy lock)
+  → S1 pre-flag → S2 extract (LLM, fast) → safety gate → S3 record (tx, never twice per message)
   → S4 retrieve + S5 compute (tx) → S6 decide → S7 compose (LLM) → S8 validate (+1 repair)
   → S9 write back (tx, conditional supersedes, lock check) → S10 surface (status stream)
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from dataclasses import dataclass
@@ -22,9 +24,9 @@ from ..crypto import FieldCipher
 from ..db import Database, user_tx
 from ..domain import safety
 from ..domain.validate import validate
-from ..lock import user_lock
+from ..lock import LockBusy, user_lock
 from ..llm.provider import LLMProvider, Tier, start_attempt_log
-from ..status import StatusBus
+from ..status import RESEND, StatusBus
 from . import stages
 from .compose import SYSTEMIC_CODES, escalation_reply, extraction_unavailable_reply, fallback_reply, s7_compose
 from .packet import Packet
@@ -51,11 +53,69 @@ async def _user_context(conn, user_id: UUID) -> tuple[date, str]:
     return datetime.now(ZoneInfo(tz)).date(), tz
 
 
-async def _recent_turns(conn, conversation_id: UUID, exclude: UUID) -> list[dict[str, str]]:
+async def _recent_turns(conn, conversation_id: UUID, current: UUID) -> list[dict[str, str]]:
+    """The last turns before this message. S0 runs before the lock, so a message sent while this one
+    waited may already be stored: user messages sent after this one, and replies to them, are left out."""
     rows = await conn.fetch(
-        "SELECT role, content FROM coaching_messages WHERE conversation_id = $1 AND id <> $2 "
-        "ORDER BY created_at DESC LIMIT 4", conversation_id, exclude)
+        "SELECT m.role, m.content FROM coaching_messages m, coaching_messages cur "
+        "WHERE cur.id = $2 AND m.conversation_id = $1 AND m.id <> $2 "
+        "AND NOT EXISTS (SELECT 1 FROM coaching_messages later LEFT JOIN coaching_events e "
+        "                ON e.trigger_type = 'chat' AND e.trigger_ref = later.id "
+        "                WHERE later.conversation_id = $1 AND later.role = 'user' "
+        "                AND later.created_at > cur.created_at "
+        "                AND (later.id = m.id OR e.id::text = m.structured->>'event_id')) "
+        "ORDER BY m.created_at DESC LIMIT 4", conversation_id, current)
     return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
+
+
+# Error statuses tell the client what to do next (status.RESEND): S0 stores the message before
+# anything else can fail.
+_EMITTED = "_ironpath_error_status_emitted"
+
+
+def error_status_emitted(exc: BaseException) -> bool:
+    """True if run_chat_turn already put an 'error' status on the stream for this exception."""
+    return getattr(exc, _EMITTED, False)
+
+
+class RetryExtractionFailed(Exception):
+    """S2 failed on a retried turn whose earlier run already recorded the message's facts. The turn is
+    left open (no coaching_events row) rather than told "nothing was saved": that is false, and a resend
+    with a new key would record every fact again. A resend with the same key finishes it once S2 works,
+    and can still escalate a red flag only S2 would see."""
+
+
+def error_payload(exc: BaseException, saved: bool = True) -> dict[str, Any]:
+    kept = "Your message is saved: send it again" if saved else "Your message was not saved: send it again"
+    if isinstance(exc, RetryExtractionFailed):
+        return {"error": "extraction_unavailable", "action": RESEND,
+                "message": "The coaching service is busy. Your message and what you logged in it are saved: "
+                           "send it again in a minute."}
+    if isinstance(exc, LockBusy):
+        return {"error": "busy", "action": RESEND,
+                "message": "Still working on your previous message. Your message is saved: send it again in a moment."}
+    if isinstance(exc, asyncio.CancelledError):
+        return {"error": "interrupted", "action": RESEND, "message": f"The reply was interrupted. {kept}."}
+    return {"error": type(exc).__name__, "action": RESEND, "message": f"Something went wrong before replying. {kept}."}
+
+
+async def emit_error(status: StatusBus, eid: str, exc: BaseException, saved: bool = True) -> None:
+    """Best effort: a failure to report a failure must not hide the original exception."""
+    try:
+        await status.emit(eid, "error", error_payload(exc, saved))
+        setattr(exc, _EMITTED, True)
+    except Exception:
+        log.exception("could not emit the error status for %s", eid)
+
+
+async def _replay(d: Deps, user_id: UUID, eid: str, answered: UUID) -> dict[str, Any]:
+    """Spec §1A S0: a duplicate key returns the stored result."""
+    async with user_tx(d.db.engine, user_id) as conn:
+        stored = await conn.fetchval(
+            "SELECT structured FROM coaching_messages WHERE user_id = $1 AND role IN ('assistant','template') "
+            "AND structured->>'event_id' = $2", user_id, str(answered))
+    await d.status.emit(eid, "done", stored or {})
+    return stored or {}
 
 
 def primary_failed(attempts: list[dict[str, Any]], stage: str, primary: str | None) -> bool:
@@ -72,21 +132,24 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
     t0 = time.monotonic()
     s = d.settings
     attempts = start_attempt_log()   # every model call this turn; stored as validator_result.attempts
+    ing: stages.Ingested | None = None
     try:
-        async with user_lock(d.redis, str(user_id), s.lock_ttl_ms, s.lock_renew_s, s.lock_wait_s) as lock:
-            await d.status.emit(eid, "received")
+        # S0, before waiting for the lock: the message is stored even if the wait runs out.
+        async with user_tx(d.db.engine, user_id) as conn:
+            ing = await stages.s0_ingest(conn, user_id, text, idempotency_key)
+        if ing.duplicate_event_id is not None:
+            return await _replay(d, user_id, eid, ing.duplicate_event_id)
+        text = ing.text                       # a resend with the same key may not change the message
+        await d.status.emit(eid, "received")
 
-            # S0
+        async with user_lock(d.redis, str(user_id), s.lock_ttl_ms, s.lock_renew_s, s.lock_wait_s) as lock:
             async with user_tx(d.db.engine, user_id) as conn:
-                today, tz = await _user_context(conn, user_id)
-                ing = await stages.s0_ingest(conn, user_id, text, idempotency_key)
-                if ing.duplicate_event_id is not None:
-                    stored = await conn.fetchval(
-                        "SELECT structured FROM coaching_messages WHERE user_id = $1 AND role IN ('assistant','template') "
-                        "AND structured->>'event_id' = $2", user_id, str(ing.duplicate_event_id))
-                    await d.status.emit(eid, "done", stored or {})
-                    return stored or {}
-                recent = await _recent_turns(conn, ing.conversation_id, ing.message_id)
+                answered = await stages.answered_by(conn, user_id, ing.message_id)
+                if answered is None:
+                    today, tz = await _user_context(conn, user_id)
+                    recent = await _recent_turns(conn, ing.conversation_id, ing.message_id)
+            if answered is not None:          # a run of the same key (a resent POST) got the lock first
+                return await _replay(d, user_id, eid, answered)
 
             # S1, S2, safety gate
             flags = safety.s1_flags(text)
@@ -102,6 +165,11 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                                                                  s.extraction_min_confidence, tz)
             await d.status.emit(eid, "facts_logged", {"receipts": rec.receipts})
             versions = {"prompt": s.prompt_version, "engine": s.engine_version, "rules": s.rules_version}
+
+            if ex is None and gate.level != "red" and rec.earlier_run:
+                # An earlier run of this message recorded its facts (receipts above), so "nothing was
+                # saved" would be false. Leave the turn open for a same-key resend.
+                raise RetryExtractionFailed(str(ing.message_id))
 
             # S2 failed and no red flag: nothing from the message was saved and no decision can be
             # made, so skip S4-S7 and say so plainly (spec §1A, S2 on failure).
@@ -201,10 +269,10 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                     model_id=(response.get("_model") or d.provider.model_ids.get(Tier.REASONING))
                     if gate.level != "red" else None,     # escalation never calls S7
                     validator_result={**validator_result, "attempts": attempts}, fallback_used=fallback,
-                    latency_ms=int((time.monotonic() - t0) * 1000), s2_status="ok" if ex else "failed"),
+                    latency_ms=int((time.monotonic() - t0) * 1000), s2_status="ok" if ex or rec.earlier_run else "failed"),
                     lock.still_held)
             await d.status.emit(eid, "done", client)
             return client
-    except Exception as e:  # surfaced to the client as an error status; details stay in logs
-        await d.status.emit(eid, "error", {"error": type(e).__name__})
+    except (Exception, asyncio.CancelledError) as e:  # surfaced as an error status; details stay in logs
+        await emit_error(d.status, eid, e, saved=ing is not None)
         raise

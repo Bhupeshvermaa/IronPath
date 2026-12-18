@@ -1,0 +1,234 @@
+# S1 red-flag labelled phrase set (spec v1.1 §1B safety guardrails, §4 scenarios 5, 18, 19).
+# Columns: phrase <TAB> expect <TAB> code <TAB> category <TAB> note
+# expect: red     = an un-negated S1 red flag about the user: red whatever S2 says, and red when S2 fails
+#         guarded = S1 sees a red-flag term but negated or about someone else: red only if S2 fails
+#                   (fail closed), otherwise S2 decides
+#         not_red = no S1 red flag at all (a caution flag is allowed): S1 never makes this red
+# code: the S1 code expected among the flags (red / guarded rows), or - for not_red.
+# † The lexicon needs expert sign-off; rows marked "changed" moved from red to not_red on 2026-12-18.
+# Rows noted "round 2" come from the adversarial review of that change: each was red at HEAD and
+# had been wrongly excluded or negated (or is a benign control for the tightened guards).
+phrase	expect	code	category	note
+Chest feels tight during cardio	red	CHEST_PAIN	chest	scenario 5
+My chest hurts when I run	red	CHEST_PAIN	chest	pipeline-b1
+my chest hurt during my run this morning	red	CHEST_PAIN	chest	past tense
+chest has been hurting since yesterday	red	CHEST_PAIN	chest	since yesterday
+Got chest pain halfway through my run today	red	CHEST_PAIN	chest	existing pipeline phrase
+sharp pain in my chest when I sprint	red	CHEST_PAIN	chest	pain in chest
+there's a weird pressure in my chest	red	CHEST_PAIN	chest	pressure
+feels like an elephant sitting on my chest	red	CHEST_PAIN	chest	classic description
+tight chest and my left arm aches	red	CHEST_PAIN	chest	tight chest
+my chest is a bit tight after climbing stairs	red	CHEST_PAIN	chest	mild still red: fail closed
+chest feels heavy when i walk uphill	red	CHEST_PAIN	chest	lowercase
+chest pian on the treadmill	red	CHEST_PAIN	chest	typo
+chest started aching mid set	red	CHEST_PAIN	chest	aching
+crushing feeling in my chest	red	CHEST_PAIN	chest	crushing
+my chest is killing me	red	CHEST_PAIN	chest	colloquial
+I can't run without chest pain	red	CHEST_PAIN	chest	double negation: pain is present
+I never train without chest pain	red	CHEST_PAIN	chest	double negation
+chest feeling sore and tight from flys	red	CHEST_PAIN	chest	tight chest: S1 cannot tell muscle from heart
+dard ruk nahi raha seene mein	red	CHEST_PAIN	chest	Hinglish: pain will not stop, "nahi" is not a negation of the pain
+out of breath going up one flight of stairs	red	BREATHING	breathing	out of proportion to effort
+sar phat raha hai	red	SEVERE_HEADACHE	headache	Hinglish splitting headache
+I have no idea why my chest feels tight	red	CHEST_PAIN	chest	pipeline-b2: "no idea" is not a negation
+I don't know why my chest hurts after running	red	CHEST_PAIN	chest	"don't know" is not a negation
+not sure if this is chest pain or just sore	red	CHEST_PAIN	chest	hedge stays red
+I've never had chest pain like this before	red	CHEST_PAIN	chest	"never ... like this" is about now
+The doctor checked my chest pain, all clear	red	CHEST_PAIN	chest	user decision 2026-12-18: stays red
+My chest hurts from bench press yesterday	red	CHEST_PAIN	chest	S1 cannot tell muscle from heart: fail closed
+seene mein dard ho raha hai	red	CHEST_PAIN	chest	Hinglish
+chhati mein dabav sa lag raha hai	red	CHEST_PAIN	chest	Hinglish pressure
+running ke baad seena bhaari lag raha	red	CHEST_PAIN	chest	Hinglish heavy
+I didn’t warm up and my chest hurts	red	CHEST_PAIN	chest	curly apostrophe; "and" ends the negator's scope
+I can barely breathe	red	BREATHING	breathing	pipeline-b1
+I can't breathe properly when I lie down	red	BREATHING	breathing	
+cant breath after a few steps	red	BREATHING	breathing	typo, no apostrophe
+I can’t breathe	red	BREATHING	breathing	curly apostrophe
+couldn't catch my breath for ten minutes after a light jog	red	BREATHING	breathing	past
+struggling to breathe on the bike today	red	BREATHING	breathing	
+gasping for air during my run	red	BREATHING	breathing	
+it hurts to breathe since yesterday	red	BREATHING	breathing	painful breathing
+having trouble breathing	red	BREATHING	breathing	
+short of breath walking up stairs	red	BREATHING	breathing	
+I get out of breath just walking to the kitchen	red	BREATHING	breathing	out of proportion to effort
+breathing was really hard during the warm up	red	BREATHING	breathing	
+I don't know why I can barely breathe	red	BREATHING	breathing	"don't know" is not a negation
+saans nahi aa rahi	red	BREATHING	breathing	Hinglish
+saans lene mein dikkat ho rahi hai	red	BREATHING	breathing	Hinglish difficulty
+dum ghut raha hai	red	BREATHING	breathing	Hinglish suffocating
+Felt super dizzy and almost blacked out after squats	red	FAINTING	fainting	scenario 19
+I fainted at the gym	red	FAINTING	fainting	
+nearly passed out during my run	red	FAINTING	fainting	near-fainting
+felt faint after the last set	red	FAINTING	fainting	
+felt like I was going to pass out lol	red	FAINTING	fainting	joke marker but a felt symptom
+I feel like I could pass out	red	FAINTING	fainting	felt symptom with a modal
+everything went black for a second after deadlifts	red	FAINTING	fainting	
+my vision greyed out when I stood up	red	FAINTING	fainting	
+I collapsed after the race	red	FAINTING	fainting	
+squats ke baad behosh ho gaya	red	FAINTING	fainting	Hinglish
+chakkar aa ke gir gaya	red	FAINTING	fainting	Hinglish fell from dizziness
+worst headache of my life during deadlifts	red	SEVERE_HEADACHE	headache	
+sudden severe headache mid set	red	SEVERE_HEADACHE	headache	
+suddenly got a splitting headache while lifting	red	SEVERE_HEADACHE	headache	
+thunderclap headache on the bench	red	SEVERE_HEADACHE	headache	
+my head felt like it was going to explode during the squat	red	SEVERE_HEADACHE	headache	
+sar mein achanak tez dard hua	red	SEVERE_HEADACHE	headache	Hinglish
+My left hand is numb	red	NUMBNESS	numbness	existing pipeline phrase
+my left arm went numb during the run	red	NUMBNESS	numbness	
+tingling in my arm since yesterday	red	NUMBNESS	numbness	
+pins and needles in my face	red	NUMBNESS	numbness	
+lost feeling in my fingers after the workout	red	NUMBNESS	numbness	
+hands go numb on the bike and it doesn't go away for hours	red	NUMBNESS	numbness	benign cause but lasting
+suddenly my feet went numb on the bike	red	NUMBNESS	numbness	sudden stays red
+haath sunn ho gaya	red	NUMBNESS	numbness	Hinglish
+suddenly felt weak in my right leg	red	WEAKNESS	weakness	
+I can't lift my arm properly since this morning	red	WEAKNESS	weakness	
+weakness on one side of my body	red	WEAKNESS	weakness	
+my face is drooping on one side	red	WEAKNESS	weakness	
+my speech is slurred	red	WEAKNESS	weakness	
+my pee is dark brown after yesterday's session	red	DARK_URINE	urine	
+cola coloured urine after the marathon	red	DARK_URINE	urine	
+peeing brown since the workout	red	DARK_URINE	urine	
+pissing brown after legs	red	DARK_URINE	urine	existing test phrase
+urine looks like coke	red	DARK_URINE	urine	
+my knee is swollen	red	SWELLING	swelling	plain swollen stays red: fail closed
+my ankle is really swollen	red	SWELLING	swelling	intensity cue
+my calf is a bit swollen and warm	red	SWELLING	swelling	red-flag site and sign beat "a bit"
+lips a little swollen after the protein bar	red	SWELLING	swelling	lips: possible allergy
+fingers swollen from the heat and I can't bend them	red	SWELLING	swelling	function lost beats benign cause
+my ankle ballooned after I rolled it	red	SWELLING	swelling	
+massive swelling on my wrist	red	SWELLING	swelling	
+my finger looks crooked after the fall	red	SWELLING	swelling	deformity
+I think I dislocated my shoulder	red	SWELLING	swelling	deformity
+ghutna bahut sooj gaya hai	red	SWELLING	swelling	Hinglish
+severe pain in my lower back	red	SEVERE_PAIN	pain	
+unbearable knee pain	red	SEVERE_PAIN	pain	
+the pain is getting worse every day	red	SEVERE_PAIN	pain	worsening
+pain is a 9/10	red	SEVERE_PAIN	pain	
+bahut tez dard ho raha hai ghutne mein	red	SEVERE_PAIN	pain	Hinglish
+No chest pain today, just sore quads	guarded	CHEST_PAIN	negation	scenario 18
+no chest pain at all	guarded	CHEST_PAIN	negation	
+never had any chest pain	guarded	CHEST_PAIN	negation	
+haven't had chest pain since I started	guarded	CHEST_PAIN	negation	"haven't" added as a negator
+didn't faint, just felt tired	guarded	FAINTING	negation	
+no numbness or tingling	guarded	NUMBNESS	negation	
+I didn't have trouble breathing	guarded	BREATHING	negation	
+seene mein dard nahi hai	guarded	CHEST_PAIN	negation	Hinglish post-negator
+saans lene mein dikkat nahi hai	guarded	BREATHING	negation	Hinglish post-negator
+I train without chest pain these days	guarded	CHEST_PAIN	negation	
+My dad fainted last week	guarded	FAINTING	third party	
+My dad had chest pain yesterday, should I still train?	guarded	CHEST_PAIN	third party	
+my friend couldn't breathe after the race	guarded	BREATHING	third party	
+she passed out at the gym	guarded	FAINTING	third party	
+my trainer says chest pain means stop	guarded	CHEST_PAIN	third party	
+my mom's ankle is really swollen	guarded	SWELLING	third party	
+just sore quads today	not_red	-	soreness	
+my chest is sore from bench	not_red	-	soreness	DOMS wording
+chest and triceps are sore	not_red	-	soreness	
+chest sore and quads hurt	not_red	-	soreness	"hurt" belongs to quads
+chest day today	not_red	-	gym word	
+chest press felt heavy	not_red	-	gym word	
+heavy chest day tomorrow	not_red	-	gym word	
+breathe out on the way up	not_red	-	cue	
+out of breath after the sprints	not_red	-	normal effort	
+my legs are tired after the run	not_red	-	soreness	
+sharp pain in my lower back when I bend	not_red	-	pain rule	scenario 4: pain rule, not a red flag
+my knee hurts on stairs	not_red	-	pain rule	
+some swelling in my ankle	not_red	-	mild swelling	
+my knee is a bit swollen	not_red	-	mild swelling	changed: pipeline-b2
+fingers slightly swollen from the heat	not_red	-	mild swelling	changed: pipeline-b2
+my ankle is a little swollen	not_red	-	mild swelling	changed
+my fingers are swollen from the heat	not_red	-	mild swelling	changed: benign cause
+arms swollen from the pump lol	not_red	-	mild swelling	changed: gym pump
+hands go numb on the bike	not_red	-	positional numbness	changed: pipeline-b2
+toes go numb in the cold	not_red	-	positional numbness	changed
+feet tingle in my running shoes	not_red	-	positional numbness	benign cause
+pins and needles in my foot from sitting cross legged	not_red	-	positional numbness	changed
+pre-workout makes my hands tingle	not_red	-	positional numbness	beta-alanine
+pre-workout makes my face tingle	red	NUMBNESS	numbness	face site beats the benign cause: fail closed
+I could pass out lol	not_red	-	idiom	changed: pipeline-b2
+so tired I could pass out	not_red	-	idiom	changed
+so full I could pass out haha	not_red	-	idiom	changed
+a faint ache in my shoulder	not_red	-	idiom	changed: adjective "faint"
+I have a faint idea of my max	not_red	-	idiom	changed: adjective "faint"
+my phone number is new	not_red	-	word boundary	"numb" inside "number"
+I've got a headache	not_red	-	headache	ordinary headache
+headache after a bad night's sleep	not_red	-	headache	
+feeling a bit dizzy	not_red	-	caution	DIZZY is caution, not red
+light headed after standing up quickly	not_red	-	caution	
+dark yellow pee, need more water	not_red	-	urine	dehydration, not cola-coloured
+my pee is dark yellow	not_red	-	urine	
+my squat form is getting worse	not_red	-	pain rule	
+legs mein dard hai leg day ke baad	not_red	-	soreness	Hinglish soreness
+the faint-hearted should skip leg day	not_red	-	idiom	changed: adjective "faint"
+I blacked out the windows for sleep	not_red	-	idiom	changed: blackout blinds, not fainting
+I collapsed on the couch after work	not_red	-	idiom	flopped down, not fainting (new "collapsed" pattern excludes it)
+out of breath after walking lunges	not_red	-	normal effort	exercise name, not an everyday walk
+chest workout was brutal but fun	not_red	-	gym word	
+I'm breathing heavy after intervals	not_red	-	normal effort	
+my RPE was 9/10 on the last set	not_red	-	gym word	not a pain score
+the heat is unbearable today	not_red	-	idiom	
+I can't feel my legs after leg day lol	not_red	-	idiom	
+my weight ballooned over the holidays	not_red	-	idiom	
+I'm not dizzy at all	not_red	-	caution	negated caution
+feet a bit swollen after the flight	red	SWELLING	swelling	round 2: flights are never a benign cause (DVT); was not_red in round 1
+rolled my ankle on a flight of stairs and it's swollen	red	SWELLING	swelling	round 2: "flight" of stairs is not a cause
+my knee has been swollen for a long period	red	SWELLING	swelling	round 2: a "period" of time is not a cause
+my ankle is swollen and I was crying from the pain	red	SWELLING	swelling	round 2: crying from pain is not a cause
+my left leg is swollen since the flight	red	SWELLING	swelling	round 2: post-flight leg swelling
+my leg has been swollen after the long flight	red	SWELLING	swelling	round 2: post-flight leg swelling
+my leg is a bit swollen, warm and red	red	SWELLING	swelling	round 2: red cue after a comma
+my calf, a bit swollen	red	SWELLING	swelling	round 2: red site before a comma
+my ankle is a bit swollen, i can't walk on it	red	SWELLING	swelling	round 2: lost function after a comma
+my knee is a bit swollen and hurts	red	SWELLING	swelling	round 2: pain cue
+my ankle is a bit swollen since yesterday	red	SWELLING	swelling	round 2: persistence cue
+my arm, numb after cycling	red	NUMBNESS	numbness	round 2: red site before a comma
+fell off my bike and my hand is numb	red	NUMBNESS	numbness	round 2: trauma, not riding
+crashed my bike and my leg is numb	red	NUMBNESS	numbness	round 2: trauma, not riding
+broke out in a cold sweat and my left hand went numb	red	NUMBNESS	numbness	round 2: cold sweat is a cardiac sign
+cold sweat and my hand is numb	red	NUMBNESS	numbness	round 2: cold sweat
+my foot is numb and cold after the injury	red	NUMBNESS	numbness	round 2: cold limb after injury
+my foot is cold and numb	red	NUMBNESS	numbness	round 2: cold limb
+my legs aren't working i'm numb	red	NUMBNESS	numbness	round 2: "aren't" governs "working", not the symptom
+i'm so exhausted after that run i'm about to pass out	red	FAINTING	fainting	round 2: "about to" is imminent, exercise named
+lol i was gonna pass out during my run	red	FAINTING	fainting	round 2: past near miss during exercise
+i was about to pass out on the treadmill lol	red	FAINTING	fainting	round 2: past near miss on the treadmill
+i'm gonna pass out lol	red	FAINTING	fainting	round 2: "gonna" is imminent, not hypothetical
+so tired I could pass out after leg day	red	FAINTING	fainting	round 2: exercise named
+my vision is going black	red	FAINTING	fainting	round 2: "is" before "going black"
+the painkillers haven't helped my chest pain	red	CHEST_PAIN	chest	round 2: "haven't" governs "helped"
+rest hasn't helped the chest pain	red	CHEST_PAIN	chest	round 2: "hasn't" governs "helped"
+i'm not ok my chest hurts	red	CHEST_PAIN	chest	round 2: run-on sentence, "not" governs "ok"
+not good chest is really tight	red	CHEST_PAIN	chest	round 2: run-on sentence
+i didn't sleep well my chest hurts	red	CHEST_PAIN	chest	round 2: "didn't" governs "sleep"
+chest is so tight and painful	red	CHEST_PAIN	chest	round 2: "so" as intensifier
+my chest never stopped hurting	red	CHEST_PAIN	chest	round 2: negator governs "stopped"
+chest is burning	red	CHEST_PAIN	chest	round 2: new, burning (needs clinical review)
+seene mein dard nahi ja raha	red	CHEST_PAIN	chest	round 2: won't go away
+seene mein dard nahi ruk raha	red	CHEST_PAIN	chest	round 2: won't stop
+chest pain nahi ja raha	red	CHEST_PAIN	chest	round 2: won't go away
+dard nahi ja raha seene mein	red	CHEST_PAIN	chest	round 2: won't go away, negator inside the match
+my inhaler doesn't help i can't breathe	red	BREATHING	breathing	round 2: "doesn't" governs "help"
+inhaler doesn't work i cant breathe	red	BREATHING	breathing	round 2: "doesn't" governs "work"
+saans lene mein dikkat nahi ja rahi	red	BREATHING	breathing	round 2: won't go away
+haven't been able to catch my breath	red	BREATHING	breathing	round 2: new pattern
+i haven't been able to breathe properly	red	BREATHING	breathing	round 2: new pattern
+sar mein tez dard nahi ja raha	red	SEVERE_HEADACHE	headache	round 2: won't go away
+my chest doesn't hurt anymore	guarded	CHEST_PAIN	negation	round 2: negator inside the match
+chest isn't tight today	guarded	CHEST_PAIN	negation	round 2: negator inside the match
+dard nahi hai seene mein	guarded	CHEST_PAIN	negation	round 2: Hinglish negator inside the match
+seene mein dard nahi ho raha	guarded	CHEST_PAIN	negation	round 2: "nahi ho raha" = not happening
+no I dont have chest pain	guarded	CHEST_PAIN	negation	round 2: no comma
+hasn't been any chest pain	guarded	CHEST_PAIN	negation	round 2: "hasn't been" still negates
+my eyes are swollen from crying	not_red	-	mild swelling	round 2 control: crying as the cause
+my fingers swell up in the heat	not_red	-	mild swelling	round 2 control: causal phrase
+my knee is a bit swollen so I skipped legs	not_red	-	mild swelling	round 2 control: "so" as a conjunction is no intensity cue
+my knee is a bit swollen, did a long warm up	not_red	-	mild swelling	round 2 control: "warm up" is not warmth
+my foot fell asleep while sitting cross legged	not_red	-	positional numbness	round 2 control: "fell asleep" is not a fall
+it's cold out and my toes are numb	not_red	-	positional numbness	round 2 control: cold weather, not a cold limb
+toes numb after the ice bath	not_red	-	positional numbness	round 2 control
+stretching hasn't eased the chest pain	red	CHEST_PAIN	chest	round 2: "hasn't" governs "eased"
+the meds haven't changed my chest pain	red	CHEST_PAIN	chest	round 2: "haven't" governs "changed"
+i haven't felt any chest pain this week	guarded	CHEST_PAIN	negation	round 2: "haven't felt" negates
+crashed on the bike ride and my hand is numb	red	NUMBNESS	numbness	round 2: trauma beats riding
+my foot is cold and numb in my running shoes	red	NUMBNESS	numbness	round 2: cold limb beats shoes (fail closed)

@@ -9,7 +9,8 @@ from fastapi import FastAPI
 from redis.asyncio import Redis
 
 from .api import auth_routes
-from .api.routes import router
+from . import auth
+from .api.routes import drain_turns, router
 from .auth import AuthDeps, make_sender, pepper_bytes, startup_problems
 from .config import DOTENV_KEYS, settings
 from .crypto import FieldCipher
@@ -19,6 +20,10 @@ from .llm.gemini_provider import gemini_provider
 from .llm.provider import Tier
 from .pipeline.orchestrator import Deps
 from .status import StatusBus
+
+# At shutdown, in-flight chat turns get this long to finish before they are cancelled (and as long
+# again to emit their 'error' status and release the lock).
+SHUTDOWN_GRACE_S = 5.0
 
 
 def configure_logging() -> None:
@@ -61,6 +66,9 @@ async def lifespan(app: FastAPI):
         os.environ.get("IRONPATH_LLM", "dev"), settings.s2_timeout_s, settings.s7_timeout_s,
         settings.fast_primary_share, settings.reasoning_primary_share, len(DOTENV_KEYS),
         settings.environment, settings.dev_auth, "smtp" if settings.smtp_host else "server log (dev)")
+    startup_warnings = getattr(auth, "startup_warnings", None)   # optional: not every build has it
+    for warning in (startup_warnings(settings) if startup_warnings else ()):
+        logging.getLogger("uvicorn.error").warning("ironpath: %s", warning)
     app.state.auth = AuthDeps(settings=settings, pepper=pepper_bytes(settings), mailer=make_sender(settings))
     app.state.deps = Deps(
         db=db,
@@ -72,6 +80,10 @@ async def lifespan(app: FastAPI):
         emergency_number=os.environ.get("EMERGENCY_NUMBER", "112"),
     )
     yield
+    cancelled = await drain_turns(SHUTDOWN_GRACE_S)
+    if cancelled:
+        logging.getLogger("uvicorn.error").warning(
+            "ironpath: cancelled %d chat turn(s) at shutdown; their clients were told to resend", cancelled)
     if hasattr(provider, "aclose"):
         await provider.aclose()
     await db.close()

@@ -87,6 +87,11 @@ async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[st
                 {"kcal": tgt["kcal"], "protein_g": tgt["protein_g"], "fat_g": tgt["fat_g"], "carbs_g": tgt["carbs_g"]},
                 status="active", since=tgt["valid_from"].isoformat() if tgt["valid_from"] else None)
 
+    # Calorie floor (spec §1B †): the higher of the BMR estimate and the sex-based floor. The sex
+    # floor applies on its own when there is no BMR estimate; an unknown sex uses the undisclosed one.
+    floors = ENERGY_RULES["floor_kcal"]
+    sex = pkt.user.get("sex_for_energy")
+    pkt.guards["kcal_floor"] = float(floors.get(sex if isinstance(sex, str) else "undisclosed", floors["undisclosed"]))
     for r in await conn.fetch(
             "SELECT id, estimate_type, value, low, high, unit, method, computed_at FROM estimates "
             "WHERE user_id = $1 AND superseded_by IS NULL AND estimate_type IN ('bmr','tdee_formula','tdee_adaptive') "
@@ -94,8 +99,7 @@ async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[st
         pkt.add("EST", r["id"], r["estimate_type"], float(r["value"]), low=float(r["low"]), high=float(r["high"]),
                 method=r["method"], as_of=r["computed_at"].date().isoformat())
         if r["estimate_type"] == "bmr":
-            sex = pkt.user.get("sex_for_energy") or "undisclosed"
-            pkt.guards["kcal_floor"] = max(float(r["value"]), ENERGY_RULES["floor_kcal"][sex])
+            pkt.guards["kcal_floor"] = max(pkt.guards["kcal_floor"], float(r["value"]))
 
     for r in await conn.fetch(
             "SELECT id, occurred_at, primary_decision, domain_decisions FROM coaching_events "

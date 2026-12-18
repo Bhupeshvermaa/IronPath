@@ -33,9 +33,14 @@ class Ingested:
     message_id: UUID
     conversation_id: UUID
     duplicate_event_id: UUID | None = None
+    text: str = ""            # the stored message: a resend with the same key may not change it
 
 
 async def s0_ingest(conn: asyncpg.Connection, user_id: UUID, text: str, idempotency_key: str) -> Ingested:
+    """Stores the user's message (spec §1A S0: "message persisted before anything else"). Runs before the
+    per-user lock is taken, so a transaction-scoped advisory lock stops two first messages from opening
+    two conversations."""
+    await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('conv:' || $1::text, 0))", str(user_id))
     conv = await conn.fetchval(
         "SELECT id FROM coaching_conversations WHERE user_id = $1 ORDER BY started_at DESC LIMIT 1", user_id)
     if conv is None:
@@ -45,12 +50,20 @@ async def s0_ingest(conn: asyncpg.Connection, user_id: UUID, text: str, idempote
         "VALUES ($1, $2, 'user', $3, $4) ON CONFLICT (user_id, idempotency_key) DO NOTHING RETURNING id",
         conv, user_id, text, idempotency_key)
     if mid is None:
-        mid = await conn.fetchval(
-            "SELECT id FROM coaching_messages WHERE user_id = $1 AND idempotency_key = $2", user_id, idempotency_key)
-        ev = await conn.fetchval(
-            "SELECT id FROM coaching_events WHERE user_id = $1 AND trigger_ref = $2", user_id, mid)
-        return Ingested(mid, conv, duplicate_event_id=ev)
-    return Ingested(mid, conv)
+        row = await conn.fetchrow(
+            "SELECT id, conversation_id, content FROM coaching_messages WHERE user_id = $1 AND idempotency_key = $2",
+            user_id, idempotency_key)
+        return Ingested(row["id"], row["conversation_id"], await answered_by(conn, user_id, row["id"]),
+                        text=row["content"])
+    return Ingested(mid, conv, text=text)
+
+
+async def answered_by(conn: asyncpg.Connection, user_id: UUID, message_id: UUID) -> UUID | None:
+    """The event that already answered this message, if any. Checked again once the lock is held: a run
+    of the same key that held the lock first may have finished in the meantime."""
+    return await conn.fetchval(
+        "SELECT id FROM coaching_events WHERE user_id = $1 AND trigger_type = 'chat' AND trigger_ref = $2 "
+        "ORDER BY occurred_at LIMIT 1", user_id, message_id)
 
 
 # ---------- S1 + S2 + safety gate ----------
@@ -91,6 +104,14 @@ class Recorded:
     confirmations: list[dict[str, Any]] = field(default_factory=list)
     restriction_domains: set[str] = field(default_factory=set)
     pain_regions: list[str] = field(default_factory=list)
+    earlier_run: bool = False      # an earlier run of this message already committed its S3
+
+
+def _pain_region(kind: Any, intensity: Any, body_region: Any) -> str | None:
+    """The S6 pain flag a symptom report raises, if any: pain of 4/10 or more."""
+    if kind == "pain" and (intensity or 0) >= 4:
+        return body_region or "unspecified"
+    return None
 
 
 def _receipt_summary(f: ExtractedFact) -> str:
@@ -135,11 +156,67 @@ async def _only_safety_holds(conn: asyncpg.Connection, user_id: UUID) -> bool:
         "AND voided_at IS NULL AND status <> 'resolved')", user_id)
 
 
+# Every table record_extracted_fact() may write (db/migrations/0007_functions.sql, allowlist).
+FACT_TABLES = ("measurements", "recovery_logs", "symptom_reports", "cardio_sessions", "food_logs",
+               "profile_facts", "diet_rules", "health_constraints", "supplements")
+
+
+def _span_key(table: str, span: str) -> tuple[str, str]:
+    return table, " ".join(span.lower().split())
+
+
+# Columns S6's inputs are read from on a retried turn (NULL for tables without them).
+_S6_COLUMNS = {"kind": "text", "intensity": "int", "body_region": "text", "status": "text", "active": "boolean"}
+_S6_SOURCES = {"symptom_reports": {"kind", "intensity", "body_region"},
+               "health_constraints": {"status"}, "diet_rules": {"active"}}
+
+
+async def recorded_from(conn: asyncpg.Connection, message_id: UUID) -> list[asyncpg.Record]:
+    """Facts already recorded from this message, voided ones included. S3 commits before S9, so a turn
+    that failed or was killed after S3 leaves facts and no coaching_events row; its retry (same key) must
+    not record them again, and a fact the user has since undone or corrected must not come back."""
+    def cols(t: str) -> str:
+        return ", ".join(f"{c}::{typ} AS {c}" if c in _S6_SOURCES.get(t, ()) else f"NULL::{typ} AS {c}"
+                         for c, typ in _S6_COLUMNS.items())
+    sql = " UNION ALL ".join(
+        f"SELECT '{t}' AS tbl, id, source_span, voided_at IS NOT NULL AS voided, recorded_at, {cols(t)} "
+        f"FROM {t} WHERE source_message_id = $1 AND capture_method = 'chat_extraction'" for t in FACT_TABLES)
+    return await conn.fetch(f"SELECT * FROM ({sql}) f ORDER BY recorded_at, tbl", message_id)
+
+
+def _s6_inputs_from_rows(out: Recorded, prior: list[asyncpg.Record]) -> None:
+    """S6's inputs on a retried turn come from what the earlier run stored, never from this run's
+    re-extraction: it can word a span differently or read a lower intensity, and the stored row is
+    what the record says. Fails closed: an active constraint or diet rule recorded from this message
+    counts as a new restriction (the extraction's change kind is not stored)."""
+    for r in prior:
+        if r["voided"]:                       # undone or corrected since: it no longer says anything
+            continue
+        if r["tbl"] == "symptom_reports":
+            region = _pain_region(r["kind"], r["intensity"], r["body_region"])
+            if region:
+                out.pain_regions.append(region)
+        elif r["tbl"] == "health_constraints" and r["status"] != "resolved":
+            out.restriction_domains.add("training")
+        elif r["tbl"] == "diet_rules" and r["active"]:
+            out.restriction_domains.add("nutrition")
+
+
 async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, ex: Extraction | None,
                     cipher: FieldCipher | None, min_conf: float, today: date | None = None,
                     tz: str = "UTC") -> Recorded:
     out = Recorded()
+    # Two runs of one message never record at once, and a retry sees what an earlier run committed.
+    # Checked even when S2 failed: an earlier run's facts are saved, and the turn must not say otherwise.
+    await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('s3:' || $1::text, 0))", str(message_id))
+    prior = await recorded_from(conn, message_id)
+    out.earlier_run = bool(prior)
+    _s6_inputs_from_rows(out, prior)
+    unmatched: dict[tuple[str, str], list[asyncpg.Record]] = {}
+    for r in prior:
+        unmatched.setdefault(_span_key(r["tbl"], r["source_span"]), []).append(r)
     if ex is None:
+        _receipts_for_unmatched(out, unmatched)
         return out
     only_holds: bool | None = None
     for f in ex.facts:
@@ -198,22 +275,47 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
         if f.table == "health_constraints":
             payload.setdefault("status", "active")
             payload.setdefault("description_enc", FieldCipher.as_pg_bytea_literal(b""))
-        try:
-            async with conn.transaction():          # savepoint: one bad fact never aborts the rest
-                fid = await conn.fetchval("SELECT record_extracted_fact($1, $2, $3::jsonb, $4, $5)",
-                                          user_id, f.table, payload, message_id, f.span)
-        except (asyncpg.CheckViolationError, asyncpg.InvalidTextRepresentationError,
-                asyncpg.DataError, asyncpg.RaiseError, asyncpg.InsufficientPrivilegeError,
-                asyncpg.NotNullViolationError) as exc:
-            log.warning("s3_record skipped %s (%s): %s", f.table, f.span, exc)
-            out.clarifications.append(f'Could you say that again: "{f.span.strip()}"?')
-            continue
+        if prior:
+            # An earlier run of this turn already recorded the message's facts (S3 is one transaction:
+            # all of them or none). Reuse the matching row and record nothing new, even if this run's
+            # extraction found something the first did not.
+            same = unmatched.get(_span_key(f.table, f.span))
+            if not same:
+                log.info("s3_record: %s (%s) not recorded again on a retried turn", f.table, f.span)
+                continue
+            r = same.pop(0)
+            if r["voided"]:                           # undone or corrected since then: stays that way
+                continue
+            fid = r["id"]
+        else:
+            try:
+                async with conn.transaction():          # savepoint: one bad fact never aborts the rest
+                    fid = await conn.fetchval("SELECT record_extracted_fact($1, $2, $3::jsonb, $4, $5)",
+                                              user_id, f.table, payload, message_id, f.span)
+            except (asyncpg.CheckViolationError, asyncpg.InvalidTextRepresentationError,
+                    asyncpg.DataError, asyncpg.RaiseError, asyncpg.InsufficientPrivilegeError,
+                    asyncpg.NotNullViolationError) as exc:
+                log.warning("s3_record skipped %s (%s): %s", f.table, f.span, exc)
+                out.clarifications.append(f'Could you say that again: "{f.span.strip()}"?')
+                continue
         out.receipts.append({"table": f.table, "id": str(fid), "summary": _receipt_summary(f)})
+        if prior:
+            continue                          # S6's inputs came from the stored rows (_s6_inputs_from_rows)
         if f.change == "new_restriction":
             out.restriction_domains.add("nutrition" if f.table == "diet_rules" else "training")
-        if f.table == "symptom_reports" and payload.get("kind") == "pain" and (payload.get("intensity") or 0) >= 4:
-            out.pain_regions.append(payload.get("body_region", "unspecified"))
+        if f.table == "symptom_reports":
+            region = _pain_region(payload.get("kind"), payload.get("intensity"), payload.get("body_region"))
+            if region:
+                out.pain_regions.append(region)
+    _receipts_for_unmatched(out, unmatched)
     return out
+
+
+def _receipts_for_unmatched(out: Recorded, unmatched: dict[tuple[str, str], list[asyncpg.Record]]) -> None:
+    """Receipts for facts the earlier run recorded and this run did not extract (or could not: S2 failed)."""
+    for rows in unmatched.values():
+        out.receipts += [{"table": r["tbl"], "id": str(r["id"]), "summary": r["source_span"].strip()}
+                         for r in rows if not r["voided"]]
 
 
 HOLD_SYMPTOMS = {"BREATHING": "trouble breathing", "WEAKNESS": "sudden weakness"}

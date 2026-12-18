@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Live safety-hold test against the running dev server (IRONPATH_LLM=gemini, IRONPATH_DEV_AUTH=1).
+# Live safety-hold test against the running dev server. Needs IRONPATH_LLM=gemini and
+# IRONPATH_DEV_AUTH=1 set explicitly in backend/.env (.env.example ships with it off).
 # Creates a fresh test user in the local Docker Postgres, then: chest pain -> "can I train?" ->
 # "I feel fine" -> "a doctor has checked me" -> confirm the lift_hold card -> "can I train?".
 # Writes only to the local ironpath database. Usage: scripts/live_hold_test.sh

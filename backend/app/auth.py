@@ -11,8 +11,10 @@ import asyncio
 import hashlib
 import hmac
 import logging
+import re
 import secrets
 import smtplib
+import ssl
 from dataclasses import dataclass
 from email.message import EmailMessage
 from typing import Protocol
@@ -47,8 +49,16 @@ def token_hash(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
 
 
+def normalise_invite(code: str) -> str:
+    """Any case, spacing or dashes: 'abcd efgh-jkmn', 'ABCDEFGHJKMN' -> 'ABCD-EFGH-JKMN', the form
+    invites are created (and hashed) in. Anything that is not 12 characters is left without
+    separators; it matches no invite."""
+    raw = re.sub(r"[^0-9A-Z]", "", code.upper())
+    return "-".join(raw[i:i + 4] for i in range(0, 12, 4)) if len(raw) == 12 else raw
+
+
 def invite_hash(code: str) -> bytes:
-    return hashlib.sha256(code.strip().upper().replace(" ", "").encode()).digest()
+    return hashlib.sha256(normalise_invite(code).encode()).digest()
 
 
 class EmailSender(Protocol):
@@ -74,7 +84,7 @@ class SmtpSender:
 
     def _send(self, msg: EmailMessage) -> None:
         with smtplib.SMTP(self.host, self.port, timeout=15) as s:
-            s.starttls()
+            s.starttls(context=ssl.create_default_context())     # verifies the certificate and host name
             if self.user:
                 s.login(self.user, self.password)
             s.send_message(msg)
@@ -121,6 +131,16 @@ def startup_problems(s: Settings, provider_kind: str) -> list[str]:
         problems.append(f"FERNET_KEY is not set; it is required with IRONPATH_LLM={provider_kind}"
                         + (" and IRONPATH_ENV=production" if prod else ""))
     return problems
+
+
+def startup_warnings(s: Settings) -> list[str]:
+    """Settings that are allowed but unsafe outside one developer's machine (log them loudly)."""
+    warnings = []
+    if s.dev_auth:
+        warnings.append("IRONPATH_DEV_AUTH=1: the X-User-Id header is accepted as ANY user without a login"
+                        + ("" if s.smtp_host else ", and login codes are written to the server log")
+                        + f" (IRONPATH_ENV={s.environment}). Never let anyone else reach this server.")
+    return warnings
 
 
 def pepper_bytes(s: Settings) -> bytes:

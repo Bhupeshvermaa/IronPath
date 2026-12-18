@@ -10,6 +10,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .llm.prompts import PROMPT_VERSION
+
 ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 
 
@@ -46,9 +48,11 @@ class Settings:
         "DATABASE_URL", "postgresql://ironpath_service@localhost:5432/ironpath"))
     redis_url: str = field(default_factory=lambda: os.environ.get("REDIS_URL", "redis://localhost:6379/0"))
     fernet_key: str = field(default_factory=lambda: os.environ.get("FERNET_KEY", ""))
-    prompt_version: str = "1.1"
+    # The prompt's version is the prompt's own (app/llm/prompts.py), so a stored event always names the
+    # text the model saw; there is no environment override. 1.2.0 rules: S1 lexicon and S8 checks 5b, 12.
+    prompt_version: str = PROMPT_VERSION
     engine_version: str = field(default_factory=lambda: os.environ.get("ENGINE_VERSION", "0.9.0"))
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.1.0"))
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.2.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))
@@ -71,6 +75,9 @@ class Settings:
     login_code_ttl_min: int = 10
     login_code_max_per_hour: int = 5
     login_code_max_attempts: int = 5
+    # Wrong guesses per email over a rolling 24 h, across all codes; past it /auth/code answers 429
+    # and open codes are burnt (lockout trade-off: db/migrations/0012_auth_hardening.sql).
+    login_max_failed_per_day: int = 10
     privacy_policy_version: str = field(default_factory=lambda: os.environ.get("PRIVACY_POLICY_VERSION", "v1"))
     smtp_host: str = field(default_factory=lambda: os.environ.get("SMTP_HOST", ""))
     smtp_port: int = field(default_factory=lambda: int(os.environ.get("SMTP_PORT", "587")))

@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from dataclasses import dataclass
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import asyncpg
 
@@ -18,7 +19,10 @@ from ..domain import safety
 from ..domain.decide import primary
 from ..domain.recovery import ReadinessResult
 from ..domain.types import DomainDecision
+from ..domain.validate import tied_change
 from .packet import Packet
+
+log = logging.getLogger("ironpath")
 
 SAME_DAY_TYPES = {"session_modification", "substitution", "cardio_cap", "recovery_session"}
 DOMAIN_OF_CHANGE = {"session_modification": "training", "substitution": "training", "plan_change": "training",
@@ -75,6 +79,33 @@ async def supersede(conn: asyncpg.Connection, table: str, old_id: UUID) -> None:
         raise ConcurrencyConflict(f"{table} {old_id} is no longer current")
 
 
+def tied_recommendations(t: TurnRecord, evidence: list[UUID]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(kept, refused). S8 already rejects a recommendation that is not one of this turn's S6 changes;
+    this is the last guard before one is stored (S6 decides, S7 explains). A kept recommendation is
+    stored with S6's decided values over the model's (a payload that left one out gets it back). A
+    template reply with no recommendations of its own stores S6's changes as they are."""
+    recs = t.response.get("recommendations") or []
+    if t.response.get("template") and not recs:
+        recs = [{"domain": DOMAIN_OF_CHANGE.get(c["type"], d.domain), "type": c["type"], "payload": c,
+                 "rationale": ", ".join(d.reason_codes), "based_on": [str(e) for e in evidence]}
+                for d in t.decisions for c in d.proposed_changes if c.get("type") != "safety_hold"]
+    decided = [d.as_dict() for d in t.decisions]
+    chosen = {d.get("domain"): d.get("decision") for d in t.response.get("decisions") or []
+              if isinstance(d, dict) and d.get("domain")}
+    kept, refused = [], []
+    for r in recs:
+        why, change = tied_change(r, decided, chosen)
+        if why:
+            refused.append({"domain": r.get("domain"), "type": r.get("type"), "violations": why})
+            continue
+        if change:
+            decided_values = {k: v for k, v in change.items() if k != "type"}
+            if any((r.get("payload") or {}).get(k) != v for k, v in decided_values.items()):
+                r = {**r, "payload": {**(r.get("payload") or {}), **decided_values}}
+        kept.append(r)
+    return kept, refused
+
+
 async def s9_write(conn: asyncpg.Connection, t: TurnRecord, lock_still_held) -> dict[str, Any]:
     add_hold = False
     if t.gate.level == "red":
@@ -84,6 +115,16 @@ async def s9_write(conn: asyncpg.Connection, t: TurnRecord, lock_still_held) -> 
         add_hold = safety.adds_hold(t.gate, held)
         if not add_hold:      # audit: the event escalated but relied on the hold already in place
             t.validator_result = {**t.validator_result, "safety_hold": "existing_kept"}
+    evidence: list[UUID] = [UUID(r["id"]) for r in t.receipts]
+    readiness_id = t.readiness_id or uuid4()
+    if t.readiness is not None:
+        evidence.append(readiness_id)         # inserted below with this id
+    if not evidence:
+        evidence = [UUID(u) for u in t.packet.stored_ids()[:3]]
+    recs, refused = tied_recommendations(t, evidence)
+    if refused:                                # audit: S8 should have stopped these
+        log.warning("s9 refused %d recommendation(s) not tied to a decision: %s", len(refused), refused)
+        t.validator_result = {**t.validator_result, "recommendations_refused": refused}
     pkt_json = json.dumps(t.packet.for_model(), sort_keys=True, default=str)
     await conn.execute(
         "INSERT INTO coaching_events (id, user_id, trigger_type, trigger_ref, intents, safety_level, "
@@ -96,16 +137,12 @@ async def s9_write(conn: asyncpg.Connection, t: TurnRecord, lock_still_held) -> 
         t.model_id, t.versions["prompt"], t.versions["engine"], t.versions["rules"],
         t.validator_result, t.fallback_used, t.latency_ms, t.s2_status)
 
-    evidence: list[UUID] = [UUID(r["id"]) for r in t.receipts]
     if t.readiness is not None:
-        rid = await conn.fetchval(
+        await conn.execute(
             "INSERT INTO estimates (id, user_id, estimate_type, value_json, method, method_version, inputs, event_id) "
-            "VALUES ($6, $1, 'readiness', $2, 'readiness_rules', $3, $4, $5) RETURNING id",
+            "VALUES ($6, $1, 'readiness', $2, 'readiness_rules', $3, $4, $5)",
             t.user_id, t.readiness.as_estimate_json(), t.versions["rules"], {"reasons": list(t.readiness.reasons)},
-            t.event_id, t.readiness_id)
-        evidence.append(rid)
-    if not evidence:
-        evidence = [UUID(u) for u in t.packet.stored_ids()[:3]]
+            t.event_id, readiness_id)
 
     if add_hold:
         await conn.execute(
@@ -114,11 +151,6 @@ async def s9_write(conn: asyncpg.Connection, t: TurnRecord, lock_still_held) -> 
             t.user_id, ",".join(t.gate.reasons) or "SAFETY_RED", t.event_id)
 
     recs_out: list[dict[str, Any]] = []
-    recs = t.response.get("recommendations") or []
-    if t.response.get("template") and not recs:
-        recs = [{"domain": DOMAIN_OF_CHANGE.get(c["type"], d.domain), "type": c["type"], "payload": c,
-                 "rationale": ", ".join(d.reason_codes), "based_on": [str(e) for e in evidence]}
-                for d in t.decisions for c in d.proposed_changes if c.get("type") != "safety_hold"]
     for r in recs:
         old = await conn.fetchval(
             "SELECT id FROM recommendations WHERE user_id = $1 AND domain = $2 AND rec_type = $3 "

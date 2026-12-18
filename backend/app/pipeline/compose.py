@@ -20,7 +20,10 @@ log = logging.getLogger('ironpath')
 EMERGENCY_CODES = {"S1_CHEST_PAIN", "S1_BREATHING", "S1_FAINTING", "S1_SEVERE_HEADACHE"}
 SYSTEMIC_CODES = EMERGENCY_CODES | {"S1_DARK_URINE", "S1_WEAKNESS", "S1_NUMBNESS"}
 
-# Added to the repair request when the matching S8 violation fired.
+# Added to the repair request when an S8 violation starts with the key (str.startswith, so a key may be
+# a whole code or a prefix such as "READINESS_"). Checks 2, 3, 7, 9, 10 and 12 read every user-visible
+# string: message_markdown, recommendation rationales and payload text, next_action.label, question.
+VISIBLE = "message_markdown, recommendation rationales and payload text, next_action.label and the question"
 REPAIR_HINTS = {
     "DECISIONS_DOMAINS": ("Copy context_packet.decisions exactly: the same domains and decisions, no others. "
                           "If it is empty, return \"decisions\": [] and give no training, cardio or nutrition advice."),
@@ -30,7 +33,40 @@ REPAIR_HINTS = {
                     "and return no training or cardio recommendations. If pending_confirmations has a lift_hold "
                     "card, say instead that both stay paused until they confirm the card, and to confirm it only if "
                     "a doctor has checked the symptom. Never say the hold has been lifted."),
+    "UNGROUNDED": (f"Every quantity the user reads ({VISIBLE}) needs a claim: add {{\"text\": <the quantity as "
+                   "written>, \"ref\": <the id of the packet item it comes from>}} to claims, citing RULE items "
+                   "(p_1, p_2, ...) for the rules engine's prescriptions. If no packet item holds that number, "
+                   "remove it from every field. Keep numbers out of next_action.label and rationales."),
+    "ESTIMATE_AS_FACT": ("An estimate (EST item) is stated as a measured fact. Wherever that figure appears, write "
+                         "\"about\" or \"estimated\" next to it, with its range when the item has one."),
+    "READINESS_": ("Name a readiness colour only if it is the packet's readiness value, in every field; if the "
+                   "packet has no readiness item, do not name a colour at all."),
+    "ADVICE_WITHOUT_DECISION": ("The reply gives advice for a domain the rules engine made no decision for. Remove "
+                                f"that advice from {VISIBLE}; give training or cardio advice only when decisions has "
+                                "a training, cardio or safety domain, and eating advice only when it has nutrition."),
+    "FORBIDDEN_": ("Remove the diagnosis, medication, training-through-pain or make-up-for-it wording from every "
+                   "field the user reads, even in a warning such as \"don't push through the pain\"; write "
+                   "\"stop if it hurts\" instead."),
+    "REC_WITHOUT_DECISION": ("A recommendation is not one of the rules engine's proposed_changes for the decision "
+                             "you return. Return only those changes as recommendations (see 'Allowed recommendations' "
+                             "in how_to_fix); drop any other, and give none for a domain where you return an allowed "
+                             "alternative."),
+    "REC_WITHOUT_BASIS": "Give every recommendation the ids it rests on in based_on (never empty).",
+    "REC_CONTRADICTS_DECISION": ("A recommendation's payload changes a value the rules engine decided. Copy each "
+                                 "proposed change's values into the payload exactly as given."),
+    "REC_VALUE_NOT_DECIDED": ("A recommendation's payload holds a number the rules engine never decided (as a number "
+                              "or inside text). Remove it: the payload holds only the proposed change's own fields, "
+                              "plus *_ref aliases."),
+    "REPLY_CONTRADICTS_DECISION": (f"Some words (quoted in previous_reply_failed_validation) say the opposite of a decision you return. Remove or "
+                                   f"reword them everywhere they appear ({VISIBLE}) so every sentence and the next "
+                                   "action agree with the decision. Under training modify or recover: no train as "
+                                   "planned, full session or pushing harder. Under training maintain or progress: no "
+                                   "rest, skipping, deload or cutting sets, and under maintain no lighter or shorter "
+                                   "session. Under cardio modify or recover: no hard cardio (intervals, sprints, tempo "
+                                   "or long runs). Under cardio maintain: no skipping cardio. Calories: no change "
+                                   "unless nutrition has a target_change, and then only in its direction."),
 }
+
 HOLD_TEXT = ("Training and cardio are paused because of a symptom flagged earlier. Please get it checked by a doctor "
              "before you exercise again. Once that is done, tell me \"a doctor has checked me\" and I'll show you a "
              "card to lift the pause. If you have symptoms now or they get worse, get urgent medical help.")
@@ -47,9 +83,25 @@ OVERRIDE_ADVICE = {
 _OVERRIDE = re.compile(r"^DECISION_OVERRIDE: (\S+) -> (.+)$")
 
 
+def _allowed_recommendations(decisions: list[dict[str, Any]]) -> str:
+    """S6's proposed changes, domain by domain: the only recommendations S8 accepts."""
+    parts = []
+    for d in decisions:
+        changes = [c for c in d.get("proposed_changes") or [] if c.get("type") != "safety_hold"]
+        if changes:
+            listed = "; ".join(json.dumps(c, sort_keys=True) for c in changes)
+            parts.append(f'{d["domain"]} (only if you return "{d["decision"]}"): {listed}')
+        else:
+            parts.append(f'{d["domain"]}: none')
+    return ("Allowed recommendations, each with this domain, the change's type as type and its other fields as "
+            "payload: " + (" | ".join(parts) if parts else "none (the rules engine proposed no changes)") + ".")
+
+
 def repair_hints(violations: list[str], decisions: list[dict[str, Any]]) -> list[str]:
     """Plain instructions for the repair request, built from the S8 violations and S6's decisions."""
     hints = [hint for code, hint in REPAIR_HINTS.items() if any(v.startswith(code) for v in violations)]
+    if any(v.startswith("REC_") and not v.startswith("REC_WITHOUT_BASIS") for v in violations):
+        hints.append(_allowed_recommendations(decisions))
     by_domain = {d["domain"]: d for d in decisions}
     for v in violations:
         m = _OVERRIDE.match(v)
@@ -62,7 +114,8 @@ def repair_hints(violations: list[str], decisions: list[dict[str, Any]]) -> list
         avoid = OVERRIDE_ADVICE.get(refused, f"follow a {refused} plan")
         hints.append(f'{domain}: the rules engine decided "{locked}" and that decision is final. '
                      f'Return "{locked}" for {domain}{allowed}. Do not return "{refused}", and do not tell '
-                     f'the user to {avoid} anywhere in message_markdown; explain the "{locked}" decision instead.')
+                     f'the user to {avoid} anywhere in the reply (message, recommendations or next action); '
+                     f'explain the "{locked}" decision instead.')
     return hints
 
 

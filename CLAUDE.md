@@ -8,7 +8,7 @@ prompt wording or provider details, the code is newer. README.md covers layout a
 guarantees; its test count and env-loading steps are out of date.
 
 ## Architecture in one breath
-- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.1).
+- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.2).
 - Layer B: PostgreSQL structured memory (`db/migrations/`), RLS on every user table.
 - Layer C: chat pipeline S0–S10 in `backend/app/pipeline/orchestrator.py`:
   S0 ingest → S1 safety pre-flag → S2 extract (LLM fast tier) → safety gate → S3 record
@@ -28,11 +28,22 @@ guarantees; its test count and env-loading steps are out of date.
   A red from S2 alone while a hold is active still escalates but adds no second hold
   († `safety.adds_hold`): S2 reads the earlier symptom into harmless follow-ups.
 - Thresholds marked † in the spec live in `RULES` dicts and still need expert sign-off.
+- **The S1 lexicon is a † item too.** `tests/data/s1_labelled.tsv` is its labelled phrase set:
+  add a row for every lexicon change. Ordinary mentions are fixed only by tightening the
+  lexicon, and any red-flag cue in the same sentence cancels an exclusion.
+- **S8 ties S7 to S6.** A recommendation must be one of the S6 decision's `proposed_changes`
+  (same values, no other numbers); reply text may not contradict the decision returned (check 12);
+  grounding and wording checks cover every user-visible string. S9 refuses untied recommendations.
+- **Chat turns:** S0 stores the message before the per-user lock. A retry with the same key never
+  records a fact twice: S3 reuses the facts an earlier run stored. Failures send an `error` status
+  with `action: resend_same_key`.
 
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 180 passing when both are set.
+  Expect 618 passing when both are set.
+  Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
+  on any rules, lexicon or validator change.
 - Lint: `.venv/bin/python -m pyflakes app tests` (install pyflakes into .venv if missing).
 - Server: `.venv/bin/uvicorn app.main:app --reload`. `app/config.py` loads `backend/.env`
   itself; variables exported in the shell override it. If a .env change doesn't show up in
@@ -48,8 +59,12 @@ guarantees; its test count and env-loading steps are out of date.
 - Invite-only signup + email one-time codes: `POST /api/v1/auth/code` → `/auth/login` (404 `no_account`
   leaves the code unspent) or `/auth/signup` (invite, birth date 18+, timezone, health_data consent)
   → bearer token; `/auth/logout`, `GET /api/v1/me`. Tables are owner-only; the app goes through
-  SECURITY DEFINER `auth_*` functions (`db/migrations/0011_auth.sql`). Only hashes are stored.
-- `X-User-Id` works only with `IRONPATH_DEV_AUTH=1`; without SMTP, codes go to the server log
+  SECURITY DEFINER `auth_*` functions (`db/migrations/0011_auth.sql`, hardened in `0012`). Only hashes are stored.
+- 0012: one code request or check per email at a time; 10 wrong codes per email in 24 h gives 429
+  (`Settings.login_max_failed_per_day`; an operator lifts it by deleting that email's `login_codes` rows);
+  login codes are kept 24 h at most; invites are accepted in any case, spacing or dashes; deleting
+  a user removes their sessions and login codes; signup rejects ages over 100.
+- `X-User-Id` works only with `IRONPATH_DEV_AUTH=1` (off in `.env.example`; `scripts/live_hold_test.sh` needs it on); without SMTP, codes go to the server log
   only in that mode. Startup (`app.auth.startup_problems`) refuses: dev auth with
   `IRONPATH_ENV=production`; a missing or invalid `FERNET_KEY` with Gemini or in production;
   no SMTP or `AUTH_PEPPER` without dev auth.
@@ -70,7 +85,9 @@ guarantees; its test count and env-loading steps are out of date.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-Re-extraction job for `s2_status='failed'` turns, onboarding and plan generation, workout
+The client app (and CORS), re-extraction job for `s2_status='failed'` turns, onboarding with
+PAR-Q+ and plan generation, workout
 logger and meal endpoints, weekly review job, dashboard endpoint, an email provider for login
-codes (any SMTP works; none chosen), consent withdrawal and privacy-request endpoints. Foods: USDA FoodData Central only; no IFCT 2017 rows until
+codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
+backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until
 ICMR-NIN permission is in writing.

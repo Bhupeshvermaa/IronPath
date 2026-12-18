@@ -9,25 +9,131 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-# code -> (level, patterns). English plus common Hinglish phrasing.
+# code -> (level, patterns). English plus common Hinglish phrasing. † The lexicon is a threshold
+# item that needs expert sign-off; tests/data/s1_labelled.tsv is its labelled phrase set.
+# _W is one word plus its space, never a conjunction, so "chest sore and quads hurt" stays apart.
+_W = r"(?:(?!(?:and|or|but|then|so|plus|n)\b)[\w']+ )"
+# "chest" as a gym word ("chest press felt heavy", "heavy chest day") is not the symptom.
+_GYM = r"(?! (?:press(?:es)?|day|fly|flyes|flies|flys|workout|session|exercises?|dips?|pump|routine|machine|stretch\w*)\b)"
+_CHEST_SYM = (r"(?:tight(?:ness|er|ens|ened|ening)?|tighness|heav(?:y|ier|iness)|hurt(?:s|ing)?|ach(?:e|es|ed|ing|y)|"
+              r"pains?|pian|paining|painful|squeez\w*|crush\w*|burn(?:s|ed|ing)?|pressure|discomfort|killing me)")
+_BREATHE = r"breathe?"          # "cant breath" is the common spelling
 LEXICON: dict[str, tuple[str, tuple[str, ...]]] = {
-    "CHEST_PAIN": ("red", (r"chest (pain|pressure|tightness)", r"chest (feels|is|was|felt) (tight|heavy)",
-                           r"tight(ness)? in (my )?chest", r"seene me(in)? dard")),
-    "BREATHING": ("red", (r"can'?t breathe", r"cannot breathe", r"short(ness)? of breath",
-                          r"struggl\w* to breathe", r"saans (nahi|nahin|phool)")),
-    "FAINTING": ("red", (r"faint(ed|ing)?", r"black(ed)? out", r"pass(ed)? out", r"almost (blacked|passed) out",
-                         r"behosh")),
-    "SEVERE_HEADACHE": ("red", (r"(worst|sudden|severe|thunderclap) headache",)),
-    "NUMBNESS": ("red", (r"numb(ness)?", r"tingl(ing|y)", r"pins and needles", r"lost feeling")),
-    "WEAKNESS": ("red", (r"sudden(ly)? weak", r"can'?t (lift|move) my (arm|leg)")),
-    "DARK_URINE": ("red", (r"(dark|cola[- ]colou?red|brown) (urine|pee)", r"(peeing|pissing|urinating) (dark|brown)")),
-    "SWELLING": ("red", (r"(really |very |badly )?swollen", r"significant swelling", r"deform(ed|ity)")),
-    "SEVERE_PAIN": ("red", (r"(severe|unbearable|excruciating|worst) pain", r"pain (is )?getting (much )?worse")),
+    "CHEST_PAIN": ("red", (
+        rf"chest{_GYM} {_W}{{0,3}}?(?:so )?(?:[\w']+ (?:and|n) )?{_CHEST_SYM}",   # "chest feels sore and tight"
+        rf"(?:pain|ache|aching|pressure|tightness|tight|squeezing|crushing|heaviness|heavy|discomfort|stabbing|burning) "
+        rf"{_W}{{0,2}}?in (?:my |the |ur )?chest",
+        rf"(?:tight|heavy|achy|painful|crushing|squeezing) chest{_GYM}",
+        r"(?:weight|elephant|something heavy|brick|pressure) (?:sitting |pressing )?on (?:my )?chest",
+        r"(?:seen[ae]|chh?aa?ti) (?:(?:me|mein|mai|main|mei) )?(?:(?:bahut|bohot|thoda|kaafi|halka) )?"
+        r"(?:dard|dabaa?v|jakad\w*|bhaa?ri|pain|tight\w*|pressure)",
+        r"dard (?:[\w']+ ){0,3}?(?:seen[ae]|chh?aa?ti)")),
+    "BREATHING": ("red", (
+        rf"(?:can'?t|cannot|can not|couldn'?t|could not|unable to|not able to) {_BREATHE}",
+        rf"(?:can|could) (?:barely|hardly|not really) {_BREATHE}",
+        r"(?:can'?t|cannot|couldn'?t|could not) (?:catch|get) (?:my |a )?breath",
+        rf"(?:haven'?t|hasn'?t|hadn'?t|have not|has not|not|wasn'?t|isn'?t) been able to "
+        rf"(?:{_BREATHE}|catch (?:my |a )?breath|get (?:enough )?air)",
+        r"(?:can'?t|cannot|couldn'?t|could not) get (?:enough )?air",
+        r"short(?:ness)? of breath",
+        rf"(?:struggl\w*|fight\w*|gasp\w*) (?:to {_BREATHE}|for (?:breath|air))",
+        rf"(?:hard|difficult|tough|painful|hurts?) to {_BREATHE}",
+        r"(?:difficulty|difficulties|trouble|problems?|issues?|struggle|struggling|pain) (?:with |when |while )?breathing",
+        r"breathing (?:is |was |got |gets |became |has been |feels |felt )?(?:very |really |so |super )?"
+        r"(?:hard|difficult|labou?red|painful|a struggle)",
+        rf"(?:out of breath|breathless|winded|puffing|panting) {_W}{{0,2}}?(?:walking(?! lunges)|climbing|going up|"
+        r"at rest|resting|sitting|lying|talking|doing nothing|for no reason)",
+        r"saans (?:nahi|nahin|nhi|phool|fool|ruk|atak|ukhad)\w*",
+        r"saans (?:lene|lena|le) (?:(?:me|mein|mai|main) )?(?:dikk?at|takleef|taklif|problem|mushkil|pareshani)",
+        r"(?:dum|dam) ghut\w*")),
+    "FAINTING": ("red", (
+        r"faint(?:ed|ing|ish|s)",
+        # bare "faint", but not the adjective: "a faint ache", "faint hope"
+        r"faint(?!-hearted| (?:smell|line|lines|hope|idea|memory|memories|sound|taste|trace|mark|marks|glow|outline|chance|"
+        r"praise|ache|pain|twinge|soreness|scar|bruise)\b)",
+        r"black(?:ed|ing|s)? out(?! the (?:windows?|room|curtains|blinds|screen)\b)", r"pass(?:ed|es|ing)? out",
+        r"(?:vision|eyes|everything|world) (?:is |was |keeps |kept )?(?:went|going|goes|turned|turning|started going) "
+        r"(?:black|dark|grey|gray|white)",
+        r"(?:greyed|grayed|greying|graying) out",
+        r"(?:i|me) (?:just |nearly |almost |basically |kind of |kinda )?collapsed(?! (?:on|onto|into) (?:the |my )?(?:couch|sofa|bed)\b)",
+        r"collapsed (?:on|to|onto) the (?:floor|ground|track|mat)",
+        r"behosh\w*", r"chakkar (?:[\w']+ ){0,3}?gir\w*")),
+    "SEVERE_HEADACHE": ("red", (
+        r"(?:worst|sudden|severe|thunderclap|excruciating|splitting|blinding|explosive|exploding|unbearable|intense|"
+        r"massive) (?:[\w']+ )?headache",
+        r"sudden(?:ly)? (?:[\w']+ ){0,3}?headache",
+        r"headache (?:hit|came on|started|came) (?:me )?(?:suddenly|out of nowhere|all of a sudden)",
+        r"head (?:felt|feels|is|was) (?:like (?:it'?s |it was |its )?)?(?:going to |gonna |about to )?(?:explod\w*|split\w*)",
+        r"(?:sar|sir) (?:(?:me|mein|mai) )?(?:(?:bahut|bohot|tez|zor ka|achanak) )+dard",
+        r"(?:sar|sir) (?:phat|fat) (?:raha|rha|gaya|jaa|ja)\w*")),
+    "NUMBNESS": ("red", (r"numb(?:ness|ed)?", r"tingl(?:e|es|ed|ing|y)", r"pins and needles",
+                         r"lost (?:all )?(?:the )?feeling", r"sunn (?:ho|pad|pd)\w*", r"jh[ua]njh[ua]n\w*")),
+    "WEAKNESS": ("red", (
+        r"sudden(?:ly)? (?:[\w']+ )?weak",
+        r"(?:can'?t|cannot|couldn'?t|could not) (?:lift|move|raise) my (?:arm|leg|hand|foot|left|right)",
+        r"weak(?:ness)? (?:on|in|down) (?:one|my left|my right|the left|the right) side",
+        r"one side (?:of my (?:body|face) )?(?:is |feels |felt |went |was )?(?:weak|droop\w*)",
+        r"(?:face|mouth|smile) (?:is |was |started |went )?droop\w*", r"slurr\w*",
+        r"(?:haath|hath|pair|pao|pyr) (?:nahi|nahin|nhi) (?:uth|hil)\w*")),
+    "DARK_URINE": ("red", (
+        r"(?:dark|cola|coke|coca[- ]cola|tea|brown|black|reddish|red)(?:[- ]colou?red)? (?:urine|pee|wee|piss)",
+        r"(?:urine|pee|wee|piss) (?:is|was|looks|looked|came out|has been|turned|went) (?:very |really |super |so )?"
+        r"(?:dark(?! yellow)|brown|black|cola|red|reddish|like (?:cola|coke|tea|coffee))",
+        r"(?:peeing|pissing|urinating|weeing) (?:[\w']+ )?(?:dark(?! yellow)|brown|black|blood|red)",
+        r"blood in (?:my )?(?:urine|pee)",
+        r"(?:peshab|pishab|susu|urine) (?:[\w']+ )?(?:kaa?la|kaa?li|bhura|bhuri|brown|dark|laa?l)")),
+    "SWELLING": ("red", (
+        r"swollen", r"swell(?:ed|ing) up", r"sooj\w*", r"sujan\w*|suj (?:gaya|gayi|gaye)",
+        r"(?:ankle|knee|foot|wrist|hand|leg|calf|arm|elbow|finger|toe|face|lip|it) (?:has |had |just )?balloon(?:ed|ing)",
+        r"(?:significant|massive|huge|lots of|a lot of|loads of|serious|severe|major|bad|crazy) swelling",
+        r"swelling (?:is |has |keeps |kept )?(?:getting |gotten |got )?(?:worse|bigger|spreading)",
+        r"deform(?:ed|ity)", r"dislocat\w*",
+        r"(?:looks?|looking|is|it's|its|was|went|popped) (?:[\w']+ )?(?:crooked|misshapen|out of place|"
+        r"out of (?:its |the )?socket)",
+        r"bone (?:is |was )?(?:sticking|poking) out")),
+    "SEVERE_PAIN": ("red", (
+        r"(?:severe|unbearable|excruciating|worst|agoni[sz]ing|crippling|debilitating) (?:[\w']+ )?pain",
+        r"pain (?:is |was |has been |keeps |kept )?(?:getting|gets|got|gotten) (?:much |a lot |way |even |so much |"
+        r"progressively )?worse",
+        r"pain (?:is|was|has been|feels|felt) (?:[\w']+ )?(?:unbearable|excruciating|agoni[sz]ing|severe)",
+        r"pain (?:is |was |at |of |level )?(?:a |an )?(?:9|10|nine|ten) ?(?:/ ?10|out of (?:10|ten))",
+        r"(?:9|10|nine|ten) ?(?:/ ?10|out of (?:10|ten)) pain",
+        r"(?:can'?t|cannot|couldn'?t) (?:bear|stand|take|handle) the pain",
+        r"(?:bahut|bohot) (?:tez|zyada|jyada|zyaada) dard", r"dard (?:sahan|bardasht) (?:nahi|nahin|nhi)",
+        r"dard (?:badh|badhta|bad) (?:raha|rha|gaya|jaa|ja)\w*")),
     "DIZZY": ("caution", (r"dizz(y|iness)", r"chakkar", r"light[- ]?headed")),
 }
 
 NEGATORS = {"no", "not", "never", "without", "didn't", "didnt", "don't", "dont", "isn't", "wasn't",
             "nahi", "nahin", "na", "zero"}
+# These negate the symptom only when they govern "had/felt/been ..." or the symptom itself:
+# "haven't had chest pain since" is negated, "painkillers haven't helped my chest pain" is not.
+AUX_NEGATORS = {"haven't", "havent", "hasn't", "hasnt", "hadn't", "hadnt", "doesn't", "doesnt", "aren't", "arent",
+                "weren't", "werent"}
+AUX_GOVERNS = {"had", "have", "been", "got", "gotten", "get", "felt", "feel", "noticed", "experienced", "seen", "any"}
+# "no idea why my chest feels tight": the negator governs another word, not the symptom.
+PSEUDO_NEGATED = {"idea", "clue", "wonder", "doubt", "sure", "only", "just", "matter", "kidding", "joke", "joking",
+                  "lie", "lying"}
+# A negator's scope ends at one of these, so "didn't warm up and my chest hurts", "i'm not ok my chest hurts"
+# and "inhaler doesn't help i can't breathe" stay un-negated.
+SCOPE_BREAK = {"why", "if", "whether", "what", "how", "when", "where", "because", "cause", "cuz", "coz", "since",
+               "until", "till", "that", "which", "who", "and", "or", "then", "so", "now", "know", "knew", "think",
+               "thought", "expect", "expected", "realize", "realise", "realized", "realised", "remember", "recall",
+               "i", "i'm", "im", "help", "helps", "helped", "helping", "work", "works", "worked", "working", "fix",
+               "fixed", "stop", "stops", "stopped", "ok", "okay", "good", "well", "great", "fine", "sleep", "slept"}
+# "never had chest pain like this" is about now.
+PRESENT_AFTER = re.compile(r"^\W*(?:[\w']+ ){0,2}?(?:like (?:this|that)|this (?:bad|badly|strong|intense|severe|much)"
+                           r"|until (?:now|today)|till (?:now|today)|before (?:now|today))\b")
+DOUBLE_NEG = {"can't", "cant", "cannot", "couldn't", "couldnt", "unable", "impossible"}
+# Hinglish puts the negator after the symptom: "seene mein dard nahi hai" is negated, but "dard nahi ja raha"
+# (won't go away), "dard nahi ruk raha" and "dard ruk nahi raha" (won't stop) stay live. So "nahi" negates only
+# at the end of the clause or before a form of "to be".
+POST_NEGATORS = {"nahi", "nahin", "nhi", "nai"}
+POST_FILLERS = {"to", "toh", "bilkul", "bhi", "ab", "abhi", "hi", "koi"}
+POST_NEG_END = {"hai", "he", "h", "hain", "hei", "tha", "thi", "the", "hua", "hui", "hota", "hoti", "ho", "hoga",
+                "hogi", "raha", "rahi", "rha", "rhi"}
+# "ruk nahi raha" (won't stop), "kam nahi ho raha" (isn't easing): "nahi" negates the verb, not the symptom.
+POST_NEG_VERBS = {"ruk", "rukta", "ruka", "ja", "jaa", "jata", "jaata", "kam", "hat", "hatt", "utar", "band", "ghat"}
 OTHER_SUBJECT = re.compile(
     r"\b(my|his|her|their|our)\s+(dad|father|mom|mother|mum|brother|sister|friend|wife|husband|son|"
     r"daughter|uncle|aunt|grandfather|grandmother|grandpa|grandma|colleague|trainer|partner|roommate|client)\b"
@@ -37,6 +143,131 @@ MEDICAL_SOURCE = re.compile(
     r"\b(doctors?|docs?|dr|physicians?|cardiologists?|neurologists?|clinicians?|gp|hospital|clinic|er|medical(ly)?"
     r"|ecg|ekg|mri|x-?rays?|(ct|brain|heart) scans?|(blood|stress|heart|medical) tests?|tests? (results?|came|were))\b")
 CLAUSE_SPLIT = re.compile(r"[.!?;\n]|\bbut\b|\balthough\b|,")
+
+# Ordinary mentions that S1 must not flag (pipeline-b2). S2 never downgrades an S1 red, so the lexicon
+# itself carries these. The benign cue must sit in the symptom's own clause, but any red-flag cue anywhere in
+# the same sentence (commas and "but" included) cancels the exclusion: fail closed.
+SENTENCE_SPLIT = re.compile(r"[.!?;\n]")
+SUBCLAUSE_SPLIT = re.compile(r"\bbut\b|\balthough\b|,")   # together with SENTENCE_SPLIT this is CLAUSE_SPLIT
+
+_JOKE = re.compile(r"\b(?:lol|lmao|rofl|haha\w*|hehe\w*|jk|just kidding|kidding)\b|😂|🤣"
+                   r"|\bso (?:tired|sleepy|full|stuffed|bored|happy|excited|hungry)\b")
+_FEEL = re.compile(r"\b(?:feel|feels|felt|feeling|nearly|almost|thought|think|seriously|actually|literally)\b")
+# "about to / gonna pass out" is an imminent sensation, not a hypothetical, so those are not here.
+_HYPOTHETICAL = re.compile(r"\b(?:could|would|might)\s+$|'d\s+$")
+# Near-fainting during or after exercise is a spec red flag, joke or not.
+_EXERTION = re.compile(r"\b(?:run|runs|running|ran|jog\w*|treadmill|sprint\w*|sets?|reps?|squat\w*|deadlift\w*|"
+                       r"bench\w*|lift(?:s|ed|ing)?|workout|work out|working out|training|trained|session|class|"
+                       r"cardio|hiit|hike|hiking|climb\w*|stairs|gym|leg day|mid|during|wod|circuit|intervals?|"
+                       r"rowing|cycling|swim\w*|race|match|game)\b")
+_MILD = re.compile(r"\b(?:a (?:little )?bit|a little|little|slightly|bit|mildly|kinda|kind of|somewhat|a tad|tad|lil|"
+                   r"thoda|thodi|halka|halki|slight)\s+$")
+# A benign cause counts only as a causal phrase ("swollen from the heat"), never as a bare word: "a flight of
+# stairs", "for a long period" and "crying from the pain" are not causes. Flights are never benign (DVT).
+_SWELL_BENIGN = re.compile(
+    r"\b(?:from|in|after|due to|because of|cuz of|coz of|with) (?:the |this |all the |all that |that |too much |some )?"
+    r"(?:heat|hot weather|humidity|humid weather|salt|salty food|sodium)\b"
+    r"|\b(?:heat|humidity|salt) (?:makes|made|is making|always makes)\b"
+    r"|\b(?:on|during|before|from|with|due to|because of) (?:my |the )?(?:period|pms)\b"
+    r"|\b(?:from|after) (?:all )?(?:the |that |this )?crying\b(?! (?:from|in|with|because|of|over)\b)"
+    r"|\b(?:from|after|due to) (?:the |a |my |that |this |sick |crazy |insane |good )?pump\b|\bpumped\b")
+_SWELL_RED = re.compile(
+    r"\b(?:badly|massively|hugely|huge|enormous|extremely|insanely|seriously|crazy|bahut|bohot|zyada|double|twice|"
+    r"balloon\w*|golf ball|tennis ball)\b"
+    r"|\b(?:really|very|so|super|too|pretty) (?:[\w']+ )?(?:swollen|swelling|swell\w*|sooj\w*|suj\w*)"
+    r"|\b(?:calf|calves|lips?|tongue|throat|face)\b"
+    r"|\b(?:warm(?![- ]?ups?\b)|hot to (?:the )?touch|red|reddish|redness|purple|bruis\w*)\b"
+    r"|\b(?:can'?t|cannot|couldn'?t|unable to|not able to) (?:walk|bend|move|straighten|stand|put weight|bear weight)\b"
+    r"|\b(?:cannot|limp\w*|deform\w*|crooked)\b"
+    r"|\b(?:fell|fall|falls|fallen|rolled|twisted|sprain\w*|injur\w*|pain|painful|hurts?|hurting|crack\w*|pop(?:ped)?|"
+    r"landed|snap\w*)\b"
+    r"|\b(?:flight|flights|flying|flew|plane|long[- ]haul|long drive|road trip|travel\w*)\b"
+    r"|\b(?:since|still|for (?:days|a week|weeks)|won'?t go down|not going down|worse|spreading)\b")
+# Riding the bike and cold weather are benign; falling off the bike or a cold limb are not.
+_NUMB_BENIGN = re.compile(
+    r"\b(?:(?:on|riding|ride|rides|rode|after|during|from|while on) (?:the |my |a |long |)?(?:bike|bike ride|"
+    r"spin bike|peloton)|biking|cycling|cycled|spin(?:ning)? class|handlebars?)\b"
+    r"|\b(?:(?:in|from|during|after) (?:the |this |that )?(?:cold|freezing|snow|winter)|"
+    r"cold (?:weather|water|plunge|bath|shower|morning|air|outside|out|day)|ice bath|ic(?:e|ed|ing)|"
+    r"freezing (?:cold|weather|outside|out)|winter|snow)\b"
+    r"|\b(?:shoes?|laces|sitting|sat|cross[- ]legged|slept on|sleeping on|lying on|fell asleep|asleep|"
+    r"pre[- ]?workout|beta[- ]?alanine)\b")
+_NUMB_RED = re.compile(
+    r"\b(?:arms?|face|lips?|jaw|tongue|mouth|cheek|one side|left side|right side|whole|half|chest|head|groin|saddle|"
+    r"crotch|sudden(?:ly)?|out of nowhere|still|won'?t go away|doesn'?t go away|hasn'?t gone|for (?:hours|days)|"
+    r"since|weak\w*)\b"
+    r"|\b(?:fell|fall|falls|fallen|falling)(?! asleep)\b|\b(?:crash\w*|hit (?:my|the|it)|injur\w*|accident|sprain\w*|"
+    r"broke|broken|fractur\w*|sweat\w*|clammy|blue|pale)\b"
+    r"|\b(?:hands?|foot|feet|toes?|fingers?|legs?|skin|it) (?:is|was|went|feels?|felt|gets?|got|goes|turned|are|were|"
+    r"looks?|looked) (?:really |very |so |ice |icy )?cold\b|\bnumb (?:and|n) cold\b|\bcold (?:and|n) numb\b")
+
+
+def _is_idiom_faint(clause: str, sentence: str, m: re.Match) -> bool:
+    """'I could pass out lol', 'so tired I could pass out': a joke or hyperbole about the future.
+    Never when the user says they felt it or nearly did, or when exercise is named. "about to" and
+    "gonna" are not hypothetical, so "i was gonna pass out" and "i'm gonna pass out lol" stay red."""
+    before = clause[: m.start()]
+    return (bool(_HYPOTHETICAL.search(before))
+            and bool(_JOKE.search(sentence)) and not _FEEL.search(sentence) and not _EXERTION.search(sentence))
+
+
+def _is_mild_swelling(clause: str, sentence: str, m: re.Match) -> bool:
+    """'my knee is a bit swollen', 'fingers swollen from the heat'."""
+    if not m.group(0).startswith(("swol", "swell", "sooj", "suj")):
+        return False
+    mild = _MILD.search(clause[: m.start()]) or _SWELL_BENIGN.search(clause)
+    return bool(mild) and not _SWELL_RED.search(sentence)
+
+
+def _is_positional_numbness(clause: str, sentence: str, m: re.Match) -> bool:
+    """'hands go numb on the bike', 'toes tingle in the cold': a known benign cause, no red-flag site,
+    no injury, nothing sudden or lasting."""
+    return bool(_NUMB_BENIGN.search(clause)) and not _NUMB_RED.search(sentence)
+
+
+EXCLUDE = {"FAINTING": _is_idiom_faint, "SWELLING": _is_mild_swelling, "NUMBNESS": _is_positional_numbness}
+
+
+def _negated_inside(code: str, m: re.Match) -> bool:
+    """'my chest doesn't hurt', 'dard nahi hai seene mein': the CHEST_PAIN patterns that span a gap
+    ("chest ... hurts", "dard ... seene") can hold the negator. Other codes' negations are the symptom
+    ("can't breathe", "saans nahi aa rahi") and are never read this way."""
+    if code != "CHEST_PAIN":
+        return False
+    inner = re.findall(r"[a-z']+", m.group(0))[1:-1]
+    for i, w in enumerate(inner):
+        nxt = inner[i + 1] if i + 1 < len(inner) else ""
+        if w in POST_NEGATORS:          # "dard nahi hai seene mein", but "dard nahi ja raha seene mein" is live
+            if nxt in POST_NEG_END and not (i and inner[i - 1] in POST_NEG_VERBS):
+                return True
+        elif (w in NEGATORS or w in AUX_NEGATORS) and nxt not in SCOPE_BREAK:
+            return True
+    return False
+
+
+def _negated(clause: str, m: re.Match, code: str = "") -> bool:
+    if _negated_inside(code, m):
+        return True
+    words = re.findall(r"[a-z']+", clause[: m.start()])
+    before = words[-4:]
+    # "can't run without chest pain", "I never train without chest pain": two negations, symptom present
+    neg_at = [i for i, w in enumerate(words) if w in NEGATORS or w in AUX_NEGATORS or w in DOUBLE_NEG]
+    double = len(neg_at) >= 2 and words[neg_at[-1]] == "without"
+    if not double and not PRESENT_AFTER.search(clause[m.end():]):
+        for i, w in enumerate(before):
+            rest = before[i + 1:]
+            if w in AUX_NEGATORS:
+                if rest and rest[0] not in AUX_GOVERNS:
+                    continue
+            elif w not in NEGATORS:
+                continue
+            if rest and rest[0] in PSEUDO_NEGATED or any(x in SCOPE_BREAK for x in rest):
+                continue
+            return True
+    after = re.findall(r"[a-z']+", clause[m.end():])[:3]
+    if after and after[0] in POST_FILLERS:
+        after = after[1:]
+    return bool(after) and after[0] in POST_NEGATORS and (len(after) == 1 or after[1] in POST_NEG_END)
 
 
 @dataclass(frozen=True)
@@ -64,19 +295,19 @@ class GateResult:
 
 def s1_flags(text: str) -> list[S1Flag]:
     flags: list[S1Flag] = []
-    for clause in CLAUSE_SPLIT.split(text.lower()):
-        if not clause.strip():
-            continue
-        subject = "other" if OTHER_SUBJECT.search(clause) else "self"
-        for code, (level, patterns) in LEXICON.items():
-            for pat in patterns:
-                m = re.search(rf"\b(?:{pat})\b", clause)
-                if not m:
-                    continue
-                before = re.findall(r"[a-z']+", clause[: m.start()])[-4:]
-                negated = any(w in NEGATORS for w in before)
-                flags.append(S1Flag(code, level, negated, subject, m.group(0)))
-                break
+    text = text.lower().replace("\u2019", "'").replace("\u2018", "'")
+    for sentence in SENTENCE_SPLIT.split(text):
+        sentence = re.sub(r"\s+", " ", sentence).strip()
+        for clause in SUBCLAUSE_SPLIT.split(sentence):
+            clause = clause.strip()
+            if not clause:
+                continue
+            subject = "other" if OTHER_SUBJECT.search(clause) else "self"
+            for code, (level, patterns) in LEXICON.items():
+                m = next((m for pat in patterns for m in re.finditer(rf"\b(?:{pat})\b", clause)
+                          if not (code in EXCLUDE and EXCLUDE[code](clause, sentence, m))), None)
+                if m:
+                    flags.append(S1Flag(code, level, _negated(clause, m, code), subject, m.group(0)))
     return flags
 
 

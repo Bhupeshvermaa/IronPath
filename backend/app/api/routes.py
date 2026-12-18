@@ -15,7 +15,8 @@ from pydantic import BaseModel, Field
 from ..auth import token_hash
 from ..db import user_tx
 from .auth_routes import NO_USER, bearer
-from ..pipeline.orchestrator import Deps, run_chat_turn
+from ..lock import LockBusy
+from ..pipeline.orchestrator import Deps, RetryExtractionFailed, emit_error, error_status_emitted, run_chat_turn
 
 log = logging.getLogger("ironpath")
 router = APIRouter(prefix="/api/v1")
@@ -73,11 +74,48 @@ async def chat(body: ChatIn, user: UUID = Depends(current_user), d: Deps = Depen
     async def run() -> None:
         try:
             await run_chat_turn(d, user, body.message, body.idempotency_key, event_id)
-        except Exception:
-            log.exception("chat turn %s failed", event_id)
+        except (Exception, asyncio.CancelledError) as e:
+            if not error_status_emitted(e):          # the client must never wait on a turn that died
+                await emit_error(d.status, str(event_id), e, saved=False)
+            if isinstance(e, asyncio.CancelledError):
+                log.warning("chat turn %s cancelled", event_id)
+                raise
+            if isinstance(e, LockBusy):
+                log.warning("chat turn %s: lock wait ran out; the client was told to resend", event_id)
+            elif isinstance(e, RetryExtractionFailed):
+                log.warning("chat turn %s: S2 failed on a retry whose facts were already recorded; "
+                            "the client was told to resend", event_id)
+            else:
+                log.exception("chat turn %s failed", event_id)
 
-    asyncio.create_task(run())
+    start_turn(run())
     return {"event_id": str(event_id)}
+
+
+# Chat turns run after the 202. The event loop keeps only weak references to tasks, so the set holds
+# them until they finish; drain_turns() lets main.py's shutdown wait for or cancel them.
+_turns: set[asyncio.Task] = set()
+
+
+def start_turn(coro) -> asyncio.Task:
+    task = asyncio.create_task(coro)
+    _turns.add(task)
+    task.add_done_callback(_turns.discard)
+    return task
+
+
+async def drain_turns(grace_s: float) -> int:
+    """Waits up to grace_s for in-flight turns, then cancels the rest (each emits an 'error' status
+    telling the client to resend; its message is already stored) and waits for them to wind down.
+    Returns how many were cancelled."""
+    if not _turns:
+        return 0
+    _, pending = await asyncio.wait(set(_turns), timeout=grace_s)
+    for task in pending:
+        task.cancel()
+    if pending:
+        await asyncio.wait(pending, timeout=grace_s)
+    return len(pending)
 
 
 @router.get("/coach/stream/{event_id}")

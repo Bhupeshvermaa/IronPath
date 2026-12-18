@@ -1,16 +1,21 @@
-"""S8: the output validator (spec v1.1 §1C, checks 1–8).
+"""S8: the output validator (spec v1.1 §1C, checks 1–11, plus check 12 below).
 
 Pure function: takes the model's response JSON and the turn's packet, returns the list
 of violations and, when clean, the response with aliases resolved to UUIDs.
+
+Every user-visible string is checked, not just message_markdown: recommendation rationales and
+payload text, next_action.label and the question (unless it is the server's own pending
+clarification, which quotes the user).
 """
 from __future__ import annotations
 
 import copy
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Iterator
 
 from .decide import HOLD_DOMAINS
+from .energy import RULES as ENERGY_RULES
 
 UNIT = r"(?:kg|lbs?|cm|kcal|g|h|hrs?|hours?|min|mins|minutes|%|/10|/5)"
 QUANTITY_PATTERNS = [
@@ -72,6 +77,88 @@ HOLD_REFERRAL = re.compile(r"\b(?:doctor|medical|physician|health ?care|clinicia
 MEAT_WORDS = {"chicken", "mutton", "lamb", "fish", "prawn", "prawns", "egg", "eggs", "beef", "pork", "meat", "tuna"}
 NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
+# Check 12: the reply's words must not contradict a domain's decision ("train as planned" under
+# recover). Patterns are narrow on purpose; a false match costs a repair or the template reply.
+# Texts are matched after _plain() (curly quotes straightened, markdown emphasis removed).
+_INTENSITY_UP = (r"push (?:hard|harder|yourself|it|the pace)|go (?:hard|harder|heavy|heavier|all[- ]out|for a (?:pr|personal best))"
+                 r"|(?:train|lift|work) (?:hard|harder|heavy|heavier)|hit it hard|give it (?:everything|your all)"
+                 r"|all[- ]out|max(?:imum)? effort|(?:add|increase|raise|bump up) (?:the |your )?(?:weight|load|sets|volume|intensity)")
+_GO_HARD = (r"train as (?:planned|normal|usual)|(?:do|stick to|stick with|keep|follow|complete|finish|start) "
+            r"(?:the |your |today's )?(?:full|planned|normal|usual|regular|whole|complete) "
+            r"(?:session|workout|plan|program(?:me)?|routine)|(?:session|workout|training) as (?:planned|normal|usual)"
+            rf"|{_INTENSITY_UP}")
+_DELOAD = r"(?:take|start|do|begin) (?:a |the |your )?deload"
+_EASE_OFF = (r"take (?:a|the|today as a) rest day|rest (?:today|instead)|skip (?:the |your |today's )?"
+             rf"(?:session|workout|training|gym)|{_DELOAD}|(?:lighter|easier|shorter|shortened) "
+             r"(?:session|workout|day)|reduce (?:your |the )?(?:sets|volume|intensity|load)|fewer sets|take it easy today")
+# Cardio session words ("long run", "intervals") count only after a directive verb: "because of your
+# long run on Sunday" and "save the intervals for another day" explain the cap rather than break it.
+_CARDIO_DO = (r"(?:do|go for|try|hit|add|run|ride|fit in|squeeze in|include|start) "
+              r"(?:(?:a|an|the|your|some|today's|those|these|a few|short|quick)\s+)*")
+_HARD_CARDIO = (r"push (?:hard|harder|yourself|it|the pace)|go (?:hard|harder|all[- ]out)|all[- ]out|max(?:imum)? effort"
+                rf"|{_CARDIO_DO}(?:hiit\b|sprints?\b|intervals?\b|tempo (?:run|ride)|long (?:run|ride)"
+                r"|hard (?:run|ride|cardio|session))")
+_SKIP_CARDIO = (r"skip (?:the |your |today's )?(?:cardio|run|ride|walk)"
+                r"|no cardio(?=\s*(?:today|tonight|this week)?\s*(?:[.!?,;:]|$))")
+_CAL_UP = (r"(?:raise|increase|bump up) (?:your |the )?(?:daily )?(?:calories|calorie (?:target|intake)|kcal|energy intake)"
+           r"|eat more(?: calories)?(?=\s*(?:[.!,;]|$|overall|each day|every day|per day|food))|(?:higher|new) (?:calorie|kcal) target")
+_CAL_DOWN = (r"(?:cut|lower|reduce|drop|decrease) (?:your |the )?(?:daily )?(?:calories|calorie (?:target|intake)|kcal|energy intake)"
+             r"|eat less(?: food)?(?=\s*(?:[.!,;]|$|overall|each day|every day|per day))|eat fewer calories"
+             r"|lower (?:calorie|kcal) target")
+_CAL_SAME = r"calories stay the same|(?:keep|hold) (?:your )?calories (?:the same|where they are|steady)|no change to (?:your )?(?:calories|calorie target)"
+CONTRADICTS = {          # (domain, decision) -> phrases that say the opposite
+    ("training", "modify"): _GO_HARD, ("training", "recover"): _GO_HARD,
+    ("training", "maintain"): _EASE_OFF, ("training", "progress"): (
+        r"take (?:a|the|today as a) rest day|rest (?:today|instead)|skip (?:the |your |today's )?(?:session|workout|training|gym)"
+        rf"|{_DELOAD}|reduce (?:your |the )?(?:sets|volume|intensity|load)|fewer sets"),
+    ("cardio", "modify"): _HARD_CARDIO, ("cardio", "recover"): _HARD_CARDIO, ("cardio", "maintain"): _SKIP_CARDIO,
+}
+# A reason that narrows the decision: a PAIN_FLAG modify swaps the movement that hurt and leaves the
+# rest of the session as planned, so only harder effort contradicts it ("do your planned session, but
+# swap back squats for leg press" is the decision).
+CONTRADICTS_BY_REASON = {("training", "modify", "PAIN_FLAG"): _INTENSITY_UP}
+# Pushing harder stays a contradiction under a condition ("if you feel good, push hard today"); easing
+# off or calorie talk under a condition ("if the knee twinges, take it easy today") does not.
+STRICT = {_GO_HARD, _HARD_CARDIO, _INTENSITY_UP}
+_compiled = {p: re.compile(rf"\b(?:{p})", re.I) for p in {*CONTRADICTS.values(), *CONTRADICTS_BY_REASON.values()}}
+STRICT = {_compiled[p] for p in STRICT}
+CONTRADICTS = {k: _compiled[v] for k, v in CONTRADICTS.items()}
+CONTRADICTS_BY_REASON = {k: _compiled[v] for k, v in CONTRADICTS_BY_REASON.items()}
+CAL_UP, CAL_DOWN, CAL_SAME = (re.compile(rf"\b(?:{p})", re.I) for p in (_CAL_UP, _CAL_DOWN, _CAL_SAME))
+# A phrase is not an instruction for now when one of the few words before it negates it ("don't push
+# hard", "too early to cut calories", "no need to"), when it is moved to another time ("train as
+# planned tomorrow", "once you've slept well, train as planned", "we'll lower your calorie target
+# then"), or when its sentence is a question ("did you take a rest day yesterday?").
+NEGATED_BEFORE = re.compile(
+    r"\b(?:not|never|no(?! doubt| question| wonder| matter)|avoid\w*|instead of|rather than|without|skip\w*|"
+    r"hold off|cannot|whether|stop|too (?:early|soon|late) to)\b|\b(?:don|won|can|shouldn|isn|aren|wouldn|didn)'t\b"
+    r"|\bdo not\b", re.I)
+NEGATION_WINDOW = 4                       # words before the match
+DEFERRED_BEFORE = re.compile(             # anywhere earlier in the sentence
+    r"\b(?:tomorrow|next (?:session|time|week|workout|run|ride)|later (?:this|in the) week|once|"
+    r"when (?:you|your)|after (?:you|your))\b", re.I)
+FUTURE_BEFORE = re.compile(r"\b(?:we|i)(?:'ll| will)\b", re.I)          # within the negation window
+DEFERRED_AFTER = re.compile(              # within the next few words: "train as planned tomorrow"
+    r"^\W*(?:\w+\W+){0,2}?(?:tomorrow|next (?:session|time|week|workout|run|ride)|later\b|yesterday|"
+    r"last (?:session|time|week|workout|run|ride)|then\b|another day|(?:on |this )?(?:mon|tues|wednes|thurs|fri|satur|sun)day)",
+    re.I)
+CONDITIONAL_BEFORE = re.compile(r"\b(?:if|unless|in case)\b", re.I)
+_SENTENCE = re.compile(r"(?<=[.!?;])\s+|\n+")
+_CLAUSE = re.compile(r"(?<=[:,—–])\s+|\s+(?:but|and then|then)\s+", re.I)
+
+
+def _plain(text: str) -> str:
+    """Curly quotes straightened and markdown emphasis removed, so "today’s" and "**as planned**"
+    match like plain text."""
+    text = text.replace("\u2019", "'").replace("\u2018", "'").replace("\u201c", '"').replace("\u201d", '"')
+    return re.sub(r"[*`]+|(?<!\w)_+|_+(?!\w)", "", text)
+
+
+# Check 5, calorie floor: calorie-like payload keys that hold an absolute target (deltas are S6's).
+CALORIE_KEY = re.compile(r"kcal|calor|energy_?(?:intake|target)", re.I)
+CALORIE_DELTA_KEY = re.compile(r"delta|change|diff|pct|percent|step|burn|deficit|surplus|adjust", re.I)
+ABSOLUTE_KCAL_FLOOR = min(ENERGY_RULES["floor_kcal"].values())      # when the packet carries no floor at all
+
 
 @dataclass
 class PacketView:
@@ -131,13 +218,212 @@ def quantities(text: str) -> list[str]:
     return [q for _, _, q in sorted(found)]
 
 
+def _strings(obj: Any) -> Iterator[str]:
+    """Every string inside a payload, except aliases (`*_ref` keys), which check 4 resolves."""
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            if not str(k).endswith("_ref"):
+                yield from _strings(v)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            yield from _strings(v)
+
+
+def visible_texts(resp: dict[str, Any], pv: PacketView) -> list[str]:
+    """Everything the user reads: the message, each recommendation's rationale and payload text,
+    the next action's label and the question. A question that is the pending clarification is the
+    server's own wording (it quotes the user), so it is not the model's to ground."""
+    texts = [resp.get("message_markdown") or ""]
+    for r in resp.get("recommendations") or []:
+        texts.append(str(r.get("rationale") or ""))
+        texts += list(_strings(r.get("payload") or {}))
+    na = resp.get("next_action")
+    if isinstance(na, dict):
+        texts.append(str(na.get("label") or ""))
+    q = resp.get("question")
+    if isinstance(q, str) and q != pv.pending_clarification:
+        texts.append(q)
+    return [t for t in texts if t]
+
+
+def _instructions(text: str, pattern: re.Pattern[str]) -> Iterator[str]:
+    """Matches of `pattern` that read as an instruction for now (see NEGATED_BEFORE above).
+    A condition ("if ...") excuses only the patterns that are not STRICT."""
+    for sentence in _SENTENCE.split(_plain(text)):
+        if not sentence or sentence.rstrip().endswith("?"):
+            continue
+        bounds = [b.end() for b in _CLAUSE.finditer(sentence)]
+        for m in pattern.finditer(sentence):
+            before = sentence[:m.start()]
+            clause = before[max([b for b in bounds if b <= m.start()], default=0):]
+            window = " ".join(clause.split()[-NEGATION_WINDOW:])
+            if NEGATED_BEFORE.search(window) or FUTURE_BEFORE.search(window):
+                continue
+            if DEFERRED_BEFORE.search(before) or DEFERRED_AFTER.search(sentence[m.end():]):
+                continue
+            if pattern not in STRICT and CONDITIONAL_BEFORE.search(before):
+                continue
+            yield m.group(0)
+
+
+def _decision_in_force(domain: str, s6: dict[str, Any], resp: dict[str, Any]) -> str:
+    """The decision the reply explains: the model's choice if S6 allowed it, otherwise S6's."""
+    got = next((d.get("decision") for d in resp.get("decisions") or [] if d.get("domain") == domain), None)
+    return got if got in {s6["decision"], *(s6.get("allowed_alternatives") or [])} else s6["decision"]
+
+
+def _text_contradictions(resp: dict[str, Any], pv: PacketView, texts: list[str]) -> list[str]:
+    """Check 12: S6 decides and S7 explains, so the words may not say the opposite of a decision.
+    The decision is the one the reply gives (S6's or an allowed alternative); S6's proposed changes
+    and reason codes belong to S6's own decision only."""
+    v: list[str] = []
+    for s6 in pv.decisions:
+        domain = s6["domain"]
+        decision = _decision_in_force(domain, s6, resp)
+        own = decision == s6["decision"]
+        reason = (s6.get("reason_codes") or [None])[0] if own else None
+        patterns: list[re.Pattern[str]] = []
+        if (domain, decision, reason) in CONTRADICTS_BY_REASON:
+            patterns.append(CONTRADICTS_BY_REASON[(domain, decision, reason)])
+        elif (domain, decision) in CONTRADICTS:
+            patterns.append(CONTRADICTS[(domain, decision)])
+        if domain == "nutrition":
+            changes = (s6.get("proposed_changes") or []) if own else []
+            deltas = [c.get("kcal_delta") for c in changes if c.get("type") == "target_change"]
+            delta = next((x for x in deltas if _is_number(x)), None)
+            if delta is None:              # no calorie target change this turn
+                patterns += [CAL_UP, CAL_DOWN]
+            else:
+                patterns += [CAL_SAME, CAL_UP if delta < 0 else CAL_DOWN]
+        said = {phrase for t in texts for p in patterns for phrase in _instructions(t, p)}
+        for phrase in sorted(said, key=str.lower):
+            v.append(f"REPLY_CONTRADICTS_DECISION: {domain} is {decision}, but the reply says '{phrase}'")
+    return v
+
+
+def _leaves(obj: Any, path: str = "") -> Iterator[tuple[str, Any]]:
+    if isinstance(obj, dict):
+        for k, val in obj.items():
+            if k == "type" or str(k).endswith("_ref"):
+                continue
+            yield from _leaves(val, f"{path}.{k}" if path else str(k))
+    elif isinstance(obj, (list, tuple)):
+        for i, val in enumerate(obj):
+            yield from _leaves(val, f"{path}[{i}]")
+    else:
+        yield path, obj
+
+
+def _is_number(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _as_number(x: Any) -> float | None:
+    """A number, or a string that is just a number ("102.5", "1,350")."""
+    if _is_number(x):
+        return float(x)
+    if isinstance(x, str) and re.fullmatch(r"\s*[-+−]?\d[\d,]*(?:\.\d+)?\s*", x):
+        return float(x.replace(",", "").replace("−", "-"))
+    return None
+
+
+def _same(a: Any, b: Any) -> bool:
+    na, nb = _as_number(a), _as_number(b)
+    if na is not None and nb is not None:
+        return abs(na - nb) < 1e-9
+    return a == b
+
+
+def _has_number(x: Any) -> bool:
+    return _is_number(x) or (isinstance(x, str) and NUM.search(x) is not None)
+
+
+def tied_change(rec: dict[str, Any], decisions: list[dict[str, Any]],
+                chosen: dict[str, str] | None = None) -> tuple[list[str], dict[str, Any] | None]:
+    """Check 5b (pipeline-b3): a recommendation must be one of the changes S6 proposed this turn, in
+    the same domain, for the decision the reply gives, and may not change a value S6 decided or add a
+    number S6 never decided (as a JSON number or inside a string: "102.5", "3x8 at 40 kg").
+    Returns (violations, the S6 change it matches).
+
+    `decisions` are DomainDecision.as_dict() rows. `chosen` maps a domain to the decision the reply
+    gives: S6's proposed changes belong to S6's own decision, so a reply that picks an allowed
+    alternative ("maintain" instead of a calorie cut) carries none of them. A row without a
+    `proposed_changes` key (only in hand-built views; the pipeline always sends it) is matched on
+    domain alone."""
+    dom, typ, payload = rec.get("domain"), rec.get("type"), rec.get("payload") or {}
+    label = f"{dom}/{typ}"
+    same_domain = [d for d in decisions if d.get("domain") == dom]
+    if not same_domain:
+        return [f"REC_WITHOUT_DECISION: {label} (the rules engine made no {dom} decision this turn)"], None
+    picked = (chosen or {}).get(dom)
+    if picked is not None and all(picked != d.get("decision") for d in same_domain):
+        s6 = ", ".join(sorted({str(d.get("decision")) for d in same_domain}))
+        return [f"REC_WITHOUT_DECISION: {label} (the reply chose {picked}; the rules engine's changes are for "
+                f"{s6})"], None
+    if all("proposed_changes" not in d for d in same_domain):
+        return [], None
+    changes = [c for d in same_domain for c in d.get("proposed_changes") or [] if c.get("type") == typ]
+    if not changes:
+        return [f"REC_WITHOUT_DECISION: {label} (the rules engine proposed no {typ} change)"], None
+    best: list[str] | None = None
+    for change in changes:          # several changes of one type (next_targets): any one may match
+        decided = dict(_leaves(change))
+        out = []
+        for path, val in _leaves(payload):
+            if path in decided:
+                if not _same(val, decided[path]):
+                    out.append(f"REC_CONTRADICTS_DECISION: {label} {path}={val!r}, the rules engine decided "
+                               f"{decided[path]!r}")
+            elif _has_number(val):
+                out.append(f"REC_VALUE_NOT_DECIDED: {label} {path}={val!r} (the rules engine set no such value)")
+        if not out:
+            return [], change
+        best = out if best is None or len(out) < len(best) else best
+    return best or [], None
+
+
+def recommendation_violations(rec: dict[str, Any], decisions: list[dict[str, Any]],
+                              chosen: dict[str, str] | None = None) -> list[str]:
+    """Check 5b; also S9's last guard before a recommendation is stored. See tied_change()."""
+    return tied_change(rec, decisions, chosen)[0]
+
+
+def _calorie_values(obj: Any, key: str = "", every: bool = False) -> Iterator[tuple[str, float]]:
+    """Absolute calorie figures anywhere in a payload, under any calorie-like key. With `every` (a
+    target_change payload, which is about calories whatever its keys say) a number under any key
+    that is not a change or delta counts too, as does a string that is just a number ("900")."""
+    if isinstance(obj, dict):
+        for k, val in obj.items():
+            k = str(k)
+            if k == "type" or k.endswith("_ref"):
+                continue
+            named = CALORIE_KEY.search(k) or (key and CALORIE_DELTA_KEY.search(k)) or (every and not key)
+            yield from _calorie_values(val, k if named else key, every)
+    elif isinstance(obj, (list, tuple)):
+        for val in obj:
+            yield from _calorie_values(val, key, every)
+    elif key and not CALORIE_DELTA_KEY.search(key):
+        if _is_number(obj):
+            yield key, float(obj)
+        elif isinstance(obj, str):
+            if CALORIE_KEY.search(key):
+                for n in _numbers(obj):
+                    yield key, n
+            elif (n := _as_number(obj)) is not None:
+                yield key, n
+
+
 def _hold_violations(resp: dict[str, Any], msg: str, pv: PacketView) -> list[str]:
     """Check 11: nothing in the reply may contradict an active safety hold."""
     v: list[str] = []
     na = resp.get("next_action")
     na = na if isinstance(na, dict) else {}
     texts = [msg, str(na.get("label") or ""), str(resp.get("question") or "")]
-    for sentence in (s for t in texts for s in re.split(r"(?<=[.!?])\s+|\n", t)):
+    for r in resp.get("recommendations") or []:          # payload text reaches the client too
+        texts += [str(r.get("rationale") or ""), *_strings(r.get("payload") or {})]
+    for sentence in (s for t in texts for s in re.split(r"(?<=[.!?])\s+|\n", _plain(t))):
         m = HOLD_GO_AHEAD.search(sentence)
         if m and not HOLD_CONDITION.search(sentence):
             v.append(f"SAFETY_HOLD_CONTRADICTED: '{m.group(0)}'")
@@ -157,6 +443,7 @@ def _hold_violations(resp: dict[str, Any], msg: str, pv: PacketView) -> list[str
 def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
     v: list[str] = []
     msg = resp.get("message_markdown") or ""
+    texts = visible_texts(resp, pv)          # checks 2, 3, 7, 9, 10 and 12 read all of them
 
     # 1. decisions
     by_domain = {d["domain"]: d for d in pv.decisions}
@@ -170,7 +457,7 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
 
     # 2 + 3. quantity grounding and estimate wording
     claims = resp.get("claims") or []
-    for q in quantities(msg):
+    for q in dict.fromkeys(q for t in texts for q in quantities(t)):
         nq = _norm(q)
         if not any(nq in _norm(c.get("text", "")) or _norm(c.get("text", "")) in nq for c in claims):
             v.append(f"UNGROUNDED: '{q}'")
@@ -186,9 +473,9 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
         if nums and targets and not all(any(_close(n, t) or _close(n, abs(t)) for t in targets) for n in nums):
             v.append(f"MISMATCH: '{text}' vs {ref}")
         if item.get("kind") == "EST" and nums:      # categorical estimates (readiness) have no figure to hedge
-            i = msg.find(text)
-            window = msg[max(0, i - 25): i + len(text) + 25] if i >= 0 else text
-            if not ESTIMATE_WORDS.search(window):
+            windows = [t[max(0, i - 25): i + len(text) + 25] for t in texts
+                       for i in (m.start() for m in re.finditer(re.escape(text), t))] if text else []
+            if not all(ESTIMATE_WORDS.search(w) for w in windows or [text]):
                 v.append(f"ESTIMATE_AS_FACT: '{text}'")
 
     # 4. aliases elsewhere
@@ -205,11 +492,16 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
         if a not in pv.alias_map:
             v.append(f"UNKNOWN_ALIAS: {a}")
 
-    # 5 + 6. bounds and constraint match
+    # 5 + 6. bounds and constraint match. The calorie floor applies to every calorie-like key, and
+    # when the packet carries no floor (it always should) the lowest sex-based floor still does.
+    floor = pv.kcal_floor if pv.kcal_floor is not None else ABSOLUTE_KCAL_FLOOR
+    chosen = {d["domain"]: _decision_in_force(d["domain"], d, resp) for d in pv.decisions}
     for r in resp.get("recommendations") or []:
         p = r.get("payload") or {}
-        if pv.kcal_floor is not None and isinstance(p.get("kcal"), (int, float)) and p["kcal"] < pv.kcal_floor:
-            v.append(f"BELOW_FLOOR: {p['kcal']} < {pv.kcal_floor:.0f}")
+        v += recommendation_violations(r, pv.decisions, chosen)
+        for key, kcal in _calorie_values(p, every=r.get("type") == "target_change"):
+            if kcal < floor:
+                v.append(f"BELOW_FLOOR: {kcal:g} < {floor:.0f}" + ("" if key == "kcal" else f" ({key})"))
         for food in p.get("foods") or []:
             f = str(food).lower()
             if any(x in f for x in pv.excluded_foods):
@@ -220,26 +512,29 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
             if str(ex).lower() in pv.unavailable_exercises:
                 v.append(f"EXERCISE_NOT_ALLOWED: {ex}")
 
-    # 7. safety wording
+    # 7. safety wording (7, 9 and 10 read the plain text: straight quotes, no markdown emphasis)
+    plain = [_plain(t) for t in texts]
     for pat, code in FORBIDDEN:
-        if pat.search(msg):
+        if any(pat.search(t) for t in plain):
             v.append(f"FORBIDDEN_{code}")
 
     # 9. advice needs a decision: S6 decides, the model explains (spec §1A loop rules)
     decided = {d["domain"] for d in pv.decisions}
     for domain, (allowed, pattern) in ADVICE_DOMAINS.items():
-        m = pattern.search(msg)
+        m = next((m for t in plain if (m := pattern.search(t))), None)
         if m and not (decided & allowed):
             v.append(f"ADVICE_WITHOUT_DECISION: {domain} ('{m.group(0)}')")
 
     # 10. readiness colour must match the packet
     packet_level = next((str(i.get("value")).lower() for i in pv.items.values() if i.get("type") == "readiness"), None)
-    for m in READINESS_WORD.finditer(msg):
-        said = (m.group(1) or m.group(2)).lower()
+    for said in dict.fromkeys((m.group(1) or m.group(2)).lower() for t in plain for m in READINESS_WORD.finditer(t)):
         if packet_level is None:
             v.append(f"READINESS_NOT_IN_PACKET: {said}")
         elif said != packet_level:
             v.append(f"READINESS_MISMATCH: said {said}, packet {packet_level}")
+
+    # 12. the words match each decision; an active hold is check 11's job (escalate is skipped)
+    v += _text_contradictions(resp, pv, texts)
 
     # 11. an active safety hold
     if pv.safety_hold:

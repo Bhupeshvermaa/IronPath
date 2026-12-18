@@ -2,21 +2,28 @@
 
 Backend scaffold for the Iron Path coaching engine, built to the frozen **spec v1.1**
 (Iron Path — foundational architecture spec). It covers the database, the rules engine,
-and the S0–S10 chat pipeline. Screens, plan generation and the weekly review job come next.
+the S0–S10 chat pipeline and invite-only sign-in. There is no client app yet; screens, onboarding,
+plan generation, logging and the weekly review job come next.
 
 ## Run it locally
 
 ```bash
 docker compose up -d
-export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/ironpath
+export DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath
 python db/migrate.py                                   # as the schema owner
 psql "$DATABASE_URL" -f db/dev_service_user.sql        # the login the API uses
 
 cd backend
-pip install -e ".[dev]"
-cp ../.env.example .env && set -a && . ./.env && set +a
-uvicorn app.main:app --reload
+python -m venv .venv && .venv/bin/pip install -e ".[dev]"
+cp ../.env.example .env                                # app/config.py loads backend/.env itself
+.venv/bin/python scripts/gen_secrets.py                # fills FERNET_KEY and AUTH_PEPPER; prints no values
+.venv/bin/uvicorn app.main:app --reload
 ```
+
+`.env.example` ships with `IRONPATH_DEV_AUTH=0`, so the server needs `SMTP_*` to start. For a
+machine nobody else can reach, set `IRONPATH_DEV_AUTH=1`: login codes then go to the server log
+and the `X-User-Id` header is accepted for any user. Startup refuses dev auth with
+`IRONPATH_ENV=production`. Variables exported in your shell override `backend/.env`.
 
 `IRONPATH_LLM=dev` uses a no-network provider that extracts nothing and restates the rules
 engine's decisions, so the whole loop runs without a model. Add a real vendor adapter in
@@ -27,24 +34,28 @@ engine's decisions, so the whole loop runs without a model. Add a real vendor ad
 ```bash
 cd backend
 pytest tests/test_domain.py                            # pure rules, no services needed
-TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/ironpath_test \
+TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test \
 TEST_REDIS_URL=redis://localhost:6379/15 pytest        # recreates ironpath_test, flushes Redis db 15
 ```
 
-61 tests: 40 domain (rules, safety gate, S6, validator, §4 scenarios 2, 3, 5–7, 9, 16, 18,
-19, 21–23), 10 database integrity, 10 end-to-end pipeline, 1 HTTP smoke test.
+618 tests with both services set. They cover the rules, the S1 lexicon against a labelled
+phrase set (`tests/data/s1_labelled.tsv`), the safety gate, S6, the S8 validator, database
+integrity and RLS, the end-to-end pipeline, retried and concurrent turns, and auth. Tests never
+call a real model.
 
 ## Layout
 
 | Path | Spec | What it does |
 | --- | --- | --- |
 | `db/migrations/0001–0009` | §2 | Schema, fact envelope, lineage guards, immutability and status-only triggers, `memory_index` + `sync_memory_index()`, `record_extracted_fact()`, `apply_confirmation()`, roles, grants, RLS, seed library |
+| `db/migrations/0010–0013` | §1A, §2 | `s2_status` on chat turns; invite and login-code auth (owner-only tables behind `SECURITY DEFINER` `auth_*` functions) and its hardening; `source_message_id` indexes so a retried turn never records a fact twice |
 | `backend/app/domain/` | §1B, §1C | Deterministic services: energy and targets, trends, double progression, readiness, safety pre-flag and gate, per-domain S6, the S8 validator |
 | `backend/app/pipeline/` | §1A, §1C | S0 ingest, S2 extract, S3 record, S4 retrieval recipes and alias map, S5 compute, S7 compose, S9 write-back, orchestrator |
 | `backend/app/lock.py` | §1A | Redis per-user lock: owner token, 45 s TTL, Lua renew and compare-and-delete |
 | `backend/app/status.py` | §1A | Per-event Redis stream behind the SSE endpoint; status events, then the validated payload |
-| `backend/app/api/routes.py` | §3 | chat, stream, confirmations, correct, undo, respond |
-| `backend/app/llm/` | §1C | Provider interface, structured-output schemas, Layer A prompts (v1.1) |
+| `backend/app/api/routes.py` | §3 | me, chat, stream, confirmations, correct, undo, respond, healthz |
+| `backend/app/api/auth_routes.py`, `backend/app/auth.py` | — | `/auth/code`, `/auth/login`, `/auth/signup`, `/auth/logout`; bearer sessions; startup checks for secrets |
+| `backend/app/llm/` | §1C | Provider interface, Gemini adapter, structured-output schemas, Layer A prompts |
 
 ## Guarantees enforced by the database, not by convention
 
@@ -69,8 +80,11 @@ TEST_REDIS_URL=redis://localhost:6379/15 pytest        # recreates ironpath_test
 - Onboarding endpoints, plan generation (the plan-request pipeline), and the user-authored plan path.
 - Workout logger endpoints (sessions and sets; the progression service already reads them).
 - Meal sheet: food search, saved meals, copy-yesterday, meal estimates. `foods` is empty — load USDA FoodData Central and reviewed cooked-staples rows; no IFCT 2017 rows until ICMR-NIN permission is in writing.
-- Weekly review job, dashboard endpoint, privacy-request handling, real authentication (the `X-User-Id` header is dev-only).
-- S7 read-only tools (interface ready; v0.9 sends none). Deferred to v1.0: pgvector recall, S11 outcome evaluator, offline sync, photos.
+- Weekly review job and dashboard endpoints.
+- The client app (spec §0: Next.js); browser access also needs CORS and a stream that works without an `Authorization` header.
+- Privacy: consent withdrawal, privacy requests, data export, the account-deletion job, privacy notice and breach runbook.
+- An email provider for login codes (any SMTP works), deployment, backups and monitoring.
+- S7 read-only tools (interface ready; part of v0.9 scope, §1C). Deferred to v1.0: pgvector recall, S11 outcome evaluator, offline sync, photos.
 
 ## Production notes
 

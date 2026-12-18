@@ -69,6 +69,9 @@ class SessionOut(BaseModel):
     user_id: UUID
 
 
+MAX_AGE = 100     # a sanity bound on typos, not a policy on who may join (also in auth_signup)
+
+
 def _age(birth: date, today: date) -> int:
     return today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
 
@@ -80,12 +83,19 @@ async def _session(conn: asyncpg.Connection, a: AuthDeps, user_id: UUID) -> Sess
     return SessionOut(token=token, expires_at=expires, user_id=user_id)
 
 
+LOCKED = (429, "too many wrong codes for this email; try again tomorrow")
+
+
 async def _spend_code(request: Request, a: AuthDeps, body: LoginIn) -> None:
     """Checks and spends the code in its own transaction, so a wrong guess is counted even though
     the request then fails (an exception inside one shared transaction would roll the count back)."""
+    s = a.settings
     async with user_tx(request.app.state.deps.db.api, NO_USER) as conn:
-        ok = await conn.fetchval("SELECT auth_check_code($1, $2, $3)", body.email,
-                                 code_hash(a.pepper, body.email, body.code), a.settings.login_code_max_attempts)
+        ok = await conn.fetchval("SELECT auth_check_code($1, $2, $3, $4)", body.email,
+                                 code_hash(a.pepper, body.email, body.code), s.login_code_max_attempts,
+                                 s.login_max_failed_per_day)
+    if ok == "locked":
+        raise HTTPException(*LOCKED)
     if ok != "ok":
         raise HTTPException(401, "the code is wrong or has expired")
 
@@ -96,12 +106,14 @@ async def request_code(body: EmailIn, request: Request, a: AuthDeps = Depends(au
     s, code = a.settings, new_login_code()
     try:
         async with user_tx(request.app.state.deps.db.api, NO_USER) as conn:
-            await conn.execute("SELECT auth_store_code($1, $2, make_interval(mins => $3), $4)",
+            await conn.execute("SELECT auth_store_code($1, $2, make_interval(mins => $3), $4, $5)",
                                body.email, code_hash(a.pepper, body.email, code), s.login_code_ttl_min,
-                               s.login_code_max_per_hour)
+                               s.login_code_max_per_hour, s.login_max_failed_per_day)
     except asyncpg.PostgresError as e:
         if getattr(e, "sqlstate", None) == "IP429":
             raise HTTPException(429, "too many codes requested; try again later")
+        if getattr(e, "sqlstate", None) == "IP423":
+            raise HTTPException(*LOCKED)
         raise
     try:
         await a.mailer.send_login_code(body.email, code, s.login_code_ttl_min)
@@ -127,17 +139,24 @@ async def login(body: LoginIn, request: Request, a: AuthDeps = Depends(auth_deps
 
 @router.post("/auth/signup", status_code=201)
 async def signup(body: SignupIn, request: Request, a: AuthDeps = Depends(auth_deps)) -> SessionOut:
-    if _age(body.birth_date, datetime.now(ZoneInfo(body.timezone)).date()) < 18:
+    today = datetime.now(ZoneInfo(body.timezone)).date()
+    if body.birth_date > today or _age(body.birth_date, today) > MAX_AGE:
+        raise HTTPException(422, "the birth date is in the future or more than 100 years ago; check it")
+    if _age(body.birth_date, today) < 18:
         raise HTTPException(403, "Iron Path is for adults (18+) only")
     errors = {"IP401": (403, "the invite code is unknown, used or expired"),
               "IP403": (403, "Iron Path is for adults (18+) only"),
-              "IP409": (409, "an account with this email exists; log in instead")}
+              "IP409": (409, "an account with this email exists; log in instead"),
+              "IP410": (409, "the account with this email is being deleted, so the email cannot be used "
+                             "for a new account until that is finished"),
+              "IP422": (422, "the birth date is in the future or more than 100 years ago; check it")}
     pool = request.app.state.deps.db.api
     async with user_tx(pool, NO_USER) as conn:   # before the code is spent: a typo costs no new code
         if not await conn.fetchval("SELECT auth_invite_open($1)", invite_hash(body.invite_code)):
             raise HTTPException(*errors["IP401"])
-        if await conn.fetchval("SELECT auth_user_for_email($1)", body.email) is not None:
-            raise HTTPException(*errors["IP409"])
+        status = await conn.fetchval("SELECT auth_email_status($1)", body.email)   # auth_signup's own rule
+        if status != "none":
+            raise HTTPException(*errors["IP409" if status == "active" else "IP410"])
     await _spend_code(request, a, body)
     try:
         async with user_tx(pool, NO_USER) as conn:

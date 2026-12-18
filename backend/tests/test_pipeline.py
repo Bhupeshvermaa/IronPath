@@ -38,28 +38,84 @@ def fact(table, payload, span, change="log", confidence=0.95, hypothetical=False
             "change": change, "hypothetical": hypothetical}
 
 
+# What a well-behaved reply says about each S6 decision (prompt rules 5 and 9); no numbers, no advice
+# that contradicts the decision.
+DECISION_LINES = {
+    ("training", "modify", "READINESS_YELLOW"): "Today's session is lighter.",
+    ("training", "modify", "PAIN_FLAG"): "Swap the movement that hurt for one that doesn't load that area.",
+    ("training", "modify", "CONSTRAINT_CHANGED"): "Your plan changes to fit what you told me.",
+    ("training", "recover", None): "This week is a lighter deload week.",
+    ("training", "progress", None): "Next session's targets go up a step.",
+    ("training", "maintain", None): "Your training stays as it is.",
+    ("cardio", "modify", None): "Keep any cardio easy and short today.",
+    ("cardio", "maintain", None): "Cardio stays as it is.",
+}
+
+
 def grounded_composer(messages, schema):
-    """Writes a reply that cites real packet items, the way a well-behaved model should."""
+    """Writes a reply the way a well-behaved model following the S7 prompt should: it mirrors S6's
+    decisions, cites every number, returns S6's proposed changes (and only those) as recommendations,
+    states an active hold, and picks a next action that agrees with the decisions. S8 passes it as is."""
     pkt = json.loads(messages[-1]["content"])["context_packet"]
     rec = next((i for i in pkt["items"] if i["type"] == "recovery_log"), None)
     readiness = (pkt["computed"].get("readiness") or {}).get("id")      # absent while a hold is active
-    msg, claims = "Thanks for checking in.", []
+    held = bool(pkt["safety"].get("holds"))
+    lift_card = any(c["kind"] == "lift_hold" for c in pkt["pending_confirmations"])
+    lines, claims = [], []
+    if held:
+        lines.append("Training and cardio stay paused until you confirm the card below. Confirm it only if a "
+                     "doctor has checked the symptom it names." if lift_card else
+                     "Training and cardio are paused until a doctor has checked the symptom you flagged.")
     if rec and "sleep_hours" in rec["value"]:
         h = rec["value"]["sleep_hours"]
-        msg = f"You slept {h:g} h, so today is lighter. Two options for dinner below."
-        claims = [{"text": f"{h:g} h", "ref": rec["id"]}]
-    decisions = [{"domain": d["domain"], "decision": d["decision"], "reason_codes": d["reason_codes"]}
-                 for d in pkt["decisions"]]
+        lines.append(f"You slept {h:g} h.")
+        claims.append({"text": f"{h:g} h", "ref": rec["id"]})
+    for d in pkt["decisions"]:
+        code = d["reason_codes"][0] if d["reason_codes"] else None
+        line = DECISION_LINES.get((d["domain"], d["decision"], code)) or DECISION_LINES.get((d["domain"], d["decision"], None))
+        if line:
+            lines.append(line)
     rule = next((i for i in pkt["items"] if i["kind"] == "RULE" and i["type"] == "session_modification"), None)
     if rule:                                        # cite the rules engine's own numbers
-        msg += f" Do {abs(rule['value']['sets_change_pct'])}% fewer sets."
-        claims.append({"text": f"{abs(rule['value']['sets_change_pct'])}%", "ref": rule["id"]})
-    recs = [{"domain": "training", "type": "session_modification", "payload": {"sets_change_pct": -40, "min_rir": 3},
-             "rationale": "short sleep", "based_on": [readiness]}
-            for d in pkt["decisions"] if d["domain"] == "training" and d["decision"] == "modify"]
+        pct = abs(rule["value"]["sets_change_pct"])
+        lines.append(f"Do {pct}% fewer sets.")
+        claims.append({"text": f"{pct}%", "ref": rule["id"]})
+    decisions = [{"domain": d["domain"], "decision": d["decision"], "reason_codes": d["reason_codes"]}
+                 for d in pkt["decisions"]]
+    basis = [readiness] if readiness else [i["id"] for i in pkt["items"][:1]]
+    recs = [{"domain": d["domain"], "type": c["type"], "payload": {k: v for k, v in c.items() if k != "type"},
+             "rationale": "The rules engine's change for today.", "based_on": basis}
+            for d in pkt["decisions"] for c in d["proposed_changes"] if c["type"] != "safety_hold"]
+    decided = {(d["domain"], d["decision"], (d["reason_codes"] or [None])[0]) for d in pkt["decisions"]}
+    if held:
+        action = ({"label": "Review the card", "type": "confirm"} if lift_card
+                  else {"label": "Arrange a medical check", "type": "safety"})
+    elif ("training", "modify", "READINESS_YELLOW") in decided:
+        action = {"label": "Start the shortened session", "type": "start_workout"}
+    else:
+        action = {"label": "Open today's plan", "type": "open_dashboard"}
     q = pkt["pending_clarifications"][0] if pkt["pending_clarifications"] else None
-    return {"message_markdown": msg, "decisions": decisions, "recommendations": recs, "claims": claims,
-            "next_action": {"label": "Start the shortened session", "type": "start_workout"}, "question": q}
+    return {"message_markdown": " ".join(lines) or "Thanks for checking in.", "decisions": decisions,
+            "recommendations": recs, "claims": claims, "next_action": action, "question": q}
+
+
+async def event_row(db, uid, event_id):
+    async with user_tx(db.engine, uid) as c:
+        return await c.fetchrow("SELECT * FROM coaching_events WHERE id = $1", UUID(event_id))
+
+
+async def assert_validated(db, uid, out, recommendations=None):
+    """The reply went S7 -> S8 -> S9 on the first draft: no repair, no template fallback. With
+    `recommendations`, that many were stored for this event."""
+    ev = await event_row(db, uid, out["event_id"])
+    vr = ev["validator_result"]
+    assert ev["fallback_used"] is False and vr.get("violations") == [] and vr.get("attempt") == 0, vr
+    assert "recommendations_refused" not in vr
+    if recommendations is not None:
+        async with user_tx(db.engine, uid) as c:
+            n = await c.fetchval("SELECT count(*) FROM recommendations WHERE event_id = $1", UUID(out["event_id"]))
+        assert n == recommendations == len(out["recommendations"])
+    return ev
 
 
 @pytest.fixture
@@ -92,6 +148,9 @@ async def test_multi_domain_turn_scenario_22(db, make_deps):
     doms = {d["domain"]: d["decision"] for d in out["decisions"]}
     assert doms == {"training": "modify", "cardio": "modify", "nutrition": "none"}
     assert len(out["receipts"]) == 2 and out["recommendations"][0]["status"] == "active"
+    await assert_validated(db, uid, out, recommendations=2)      # S6's session_modification and cardio_cap
+    assert {(r["domain"], r["type"]) for r in out["recommendations"]} == {
+        ("training", "session_modification"), ("cardio", "cardio_cap")}
     async with user_tx(db.engine, uid) as c:
         ev = await c.fetchrow("SELECT * FROM coaching_events WHERE id = $1", UUID(out["event_id"]))
         assert not ev["fallback_used"] and ev["validator_result"]["violations"] == []
@@ -106,6 +165,26 @@ async def test_multi_domain_turn_scenario_22(db, make_deps):
     # the status stream carried progress and then exactly the validated payload
     statuses = [e["status"] async for e in deps.status.follow(out["event_id"])]
     assert statuses == ["received", "facts_logged", "context_ready", "decided", "writing", "done"]
+
+
+async def test_event_and_estimate_store_the_prompt_and_rules_versions(db, redis, monkeypatch):
+    """Prompt 1.2 (S7 rules match S8's checks 5b and 12) and rules 1.2.0 (S1 lexicon, S8 checks)."""
+    from app.config import Settings
+    from app.llm.prompts import PROMPT_VERSION
+    for key in ("RULES_VERSION", "ENGINE_VERSION"):
+        monkeypatch.delenv(key, raising=False)
+    s = Settings(database_url="unused", redis_url="unused", s2_timeout_s=1.0, s7_timeout_s=2.0, lock_wait_s=5.0)
+    assert (PROMPT_VERSION, s.prompt_version, s.rules_version) == ("1.2", "1.2", "1.2.0")
+    uid = await make_user(db, TZ)
+    f = fact("recovery_logs", {"local_date": today_iso(), "sleep_hours": 5}, "Slept 5 hours")
+    provider = ScriptedProvider(fast=[extraction(["recovery_check"], [f])], reasoning=grounded_composer)
+    deps = Deps(db=db, redis=redis, provider=provider, status=StatusBus(redis), settings=s)
+    out = await run_chat_turn(deps, uid, "Slept 5 hours", "key-versions")
+    ev = await assert_validated(db, uid, out)
+    assert (ev["prompt_version"], ev["engine_version"], ev["rules_version"]) == ("1.2", "0.9.0", "1.2.0")
+    async with user_tx(db.engine, uid) as c:
+        assert await c.fetchval("SELECT method_version FROM estimates WHERE event_id = $1",
+                                UUID(out["event_id"])) == "1.2.0"
 
 
 async def test_red_flag_escalates_without_calling_the_composer_scenario_5(db, make_deps):
@@ -134,6 +213,7 @@ async def test_negated_red_flag_is_not_escalated_scenario_18(db, make_deps):
     provider = ScriptedProvider(fast=[extraction(["recovery_check"], negated=True)], reasoning=grounded_composer)
     out = await run_chat_turn(make_deps(provider), uid, "No chest pain today, just sore quads", "key-0004")
     assert out["safety_level"] == "none"
+    await assert_validated(db, uid, out, recommendations=0)
 
 
 async def test_third_party_symptom_still_gets_a_training_decision(db, make_deps):
@@ -144,6 +224,7 @@ async def test_third_party_symptom_still_gets_a_training_decision(db, make_deps)
                               "My dad had chest pain yesterday, should I still train?", "key-third-party")
     assert out["safety_level"] == "none" and out["receipts"] == []
     assert "training" in {d["domain"] for d in out["decisions"]}
+    await assert_validated(db, uid, out)
 
 
 async def test_active_hold_outlasts_the_turn_that_set_it(db, make_deps):
@@ -172,6 +253,7 @@ async def test_active_hold_outlasts_the_turn_that_set_it(db, make_deps):
     free = await run_chat_turn(make_deps(ScriptedProvider(fast=[ask], reasoning=grounded_composer)), other,
                                question, "key-hold-3")
     assert {d["domain"]: d["decision"] for d in free["decisions"]} == {"training": "maintain", "cardio": "maintain"}
+    await assert_validated(db, other, free, recommendations=0)
 
 
 async def test_invalid_replies_repair_then_fall_back(db, make_deps):
@@ -211,6 +293,7 @@ async def test_hypothetical_is_never_stored_scenario_20(db, make_deps):
     provider = ScriptedProvider(fast=[extraction(["progress_question"], [f])], reasoning=grounded_composer)
     out = await run_chat_turn(make_deps(provider), uid, "What if I got down to 70 kg by June?", "key-0006")
     assert out["receipts"] == []
+    await assert_validated(db, uid, out)
     async with user_tx(db.engine, uid) as c:
         assert await c.fetchval("SELECT count(*) FROM measurements") == 0
 
@@ -225,6 +308,7 @@ async def test_relaxation_becomes_a_confirm_card(db, make_deps):
     provider = ScriptedProvider(fast=[extraction(["constraint_change"], [f])], reasoning=grounded_composer)
     out = await run_chat_turn(make_deps(provider), uid, "My knee is fine now", "key-0007")
     assert out["receipts"] == [] and out["confirmations"][0]["kind"] == "resolve_constraint"
+    await assert_validated(db, uid, out)
     async with user_tx(db.api, uid) as c:
         assert await c.fetchval("SELECT status FROM health_constraints WHERE voided_at IS NULL") == "active"
         await c.fetchrow("SELECT * FROM apply_confirmation($1,'t','t')", UUID(out["confirmations"][0]["confirm_id"]))
@@ -240,6 +324,7 @@ async def test_low_confidence_fact_becomes_the_one_question(db, make_deps):
     provider = ScriptedProvider(fast=[extraction(["progress_question"], [f])], reasoning=grounded_composer)
     out = await run_chat_turn(make_deps(provider), uid, "Weighed 80 or 88, can't read the scale", "key-0008")
     assert out["question"] and "80 or 88" in out["question"] and out["receipts"] == []
+    await assert_validated(db, uid, out)
 
 
 async def test_idempotent_replay(db, make_deps):
@@ -275,9 +360,10 @@ async def test_extracted_dates_default_to_the_users_local_day(db, make_deps):
     uid = await make_user(db, TZ)
     f = fact("recovery_logs", {"sleep_hours": 7}, "slept 7 hours")
     provider = ScriptedProvider(fast=[extraction(["recovery_check"], [f])], reasoning=grounded_composer)
-    await run_chat_turn(make_deps(provider), uid, "slept 7 hours", "key-0013")
+    out = await run_chat_turn(make_deps(provider), uid, "slept 7 hours", "key-0013")
     async with user_tx(db.engine, uid) as c:
         assert (await c.fetchval("SELECT local_date FROM recovery_logs")).isoformat() == today_iso()
+    await assert_validated(db, uid, out)
 
 
 async def test_s2_failure_says_nothing_was_saved_gemini_live_007(db, make_deps):
@@ -309,9 +395,8 @@ async def test_model_that_answered_is_recorded(db, make_deps):
         return out
 
     provider = ScriptedProvider(fast=[extraction(["general"])], reasoning=composer)
-    await run_chat_turn(make_deps(provider), uid, "hello", "key-0015")
-    async with user_tx(db.engine, uid) as c:
-        assert await c.fetchval("SELECT model_id FROM coaching_events") == "backup-model"
+    out = await run_chat_turn(make_deps(provider), uid, "hello", "key-0015")
+    assert (await assert_validated(db, uid, out))["model_id"] == "backup-model"
 
 
 class RoutedModels:
@@ -434,6 +519,7 @@ async def test_doctor_check_offers_a_card_and_only_confirming_lifts_the_hold(db,
     assert card["kind"] == "lift_hold" and "chest pain" in card["summary"] and "doctor" in card["summary"]
     assert _codes(out) == BLOCKED and out["recommendations"] == []
     assert "confirm the card" in out["message_markdown"] and out["next_action"]["type"] == "confirm"
+    await assert_validated(db, uid, out, recommendations=0)
 
     # chat alone lifts nothing, however often it is said
     ask = extraction(["recovery_check"])
@@ -447,6 +533,28 @@ async def test_doctor_check_offers_a_card_and_only_confirming_lifts_the_hold(db,
     assert m["status"] == "expired" and m["lifted_at"] and m["lifted_by_event_id"] == row["event_id"]
     after = await _say(make_deps, uid, "key-lift-4", "Can I train today?", ask)
     assert {k: v[0] for k, v in _codes(after).items()} == {"training": "maintain", "cardio": "maintain"}
+    await assert_validated(db, uid, after)
+
+
+@pytest.mark.parametrize("fail_closed", [False, True])
+async def test_a_fallback_on_a_lift_card_turn_points_at_the_card(db, make_deps, fail_closed):
+    """Clinical †: when both drafts fail on a turn that carries a lift_hold card, the template says to
+    confirm the card (LIFT_TEXT), not to see a doctor, and its next action is the card."""
+    from app.pipeline.compose import LIFT_TEXT
+    uid = await make_user(db, TZ)
+    await _hold(make_deps, uid, "key-lift-1", failed=fail_closed)
+    go = {"message_markdown": "You're cleared, train as planned.", "claims": [],
+          "decisions": [{"domain": "training", "decision": "maintain"}, {"domain": "cardio", "decision": "maintain"}],
+          "next_action": {"label": "Start today's session", "type": "start_workout"}}
+    provider = ScriptedProvider(fast=[check("The doctor checked me")], reasoning=[go, go])
+    out = await run_chat_turn(make_deps(provider), uid, CHECKED, "key-lift-2")
+    [card] = out["confirmations"]
+    assert card["kind"] == "lift_hold" and _codes(out) == BLOCKED and out["recommendations"] == []
+    assert LIFT_TEXT in out["message_markdown"] and "train as planned" not in out["message_markdown"]
+    assert out["next_action"] == {"label": "Review the card", "type": "confirm"}
+    ev = await event_row(db, uid, out["event_id"])
+    assert ev["fallback_used"] is True and ev["validator_result"]["attempt"] == 1
+    assert await _active_holds(db, uid) == 1
 
 
 @pytest.mark.parametrize("text, ex", [
@@ -466,6 +574,8 @@ async def test_anything_short_of_the_users_own_doctor_check_offers_no_card(db, m
     out = await _say(make_deps, uid, "key-lift-2", text, ex)
     assert out["confirmations"] == [] and _codes(out) == BLOCKED
     assert await _active_holds(db, uid) == 1
+    await assert_validated(db, uid, out, recommendations=0)     # the hold is stated, no card is mentioned
+    assert "paused" in out["message_markdown"] and out["next_action"]["type"] == "safety"
 
 
 async def test_each_hold_gets_its_own_card_and_all_must_be_lifted(db, make_deps):
@@ -528,6 +638,7 @@ async def test_readiness_is_left_out_of_the_packet_while_a_hold_is_active(db, ma
     assert free["computed"]["readiness"]["level"] == "green"
     assert any(i["type"] == "readiness" for i in free["items"])
     assert "readiness" not in during["computed"] and not any(i["type"] == "readiness" for i in during["items"])
+    await assert_validated(db, uid, held, recommendations=0)
     assert any(i["type"] == "recovery_log" for i in during["items"])        # the logged facts are still there
     async with user_tx(db.engine, uid) as c:                                # and readiness is still recorded
         assert await c.fetchval("SELECT count(*) FROM estimates WHERE estimate_type = 'readiness' "
@@ -585,12 +696,14 @@ async def test_feeling_fine_during_a_hold_asks_no_question(db, make_deps):
     out = await _say(make_deps, uid, "key-fine-2", "I feel fine now", extraction(["recovery_check"], [FINE]))
     assert out["question"] is None and out["confirmations"] == [] and _codes(out) == BLOCKED
     assert await _active_holds(db, uid) == 1
+    await assert_validated(db, uid, out, recommendations=0)
 
 
 async def test_feeling_fine_still_asks_when_something_else_could_be_meant(db, make_deps):
     uid = await make_user(db, TZ)
     out = await _say(make_deps, uid, "key-fine-3", "I feel fine now", extraction(["recovery_check"], [FINE]))
     assert out["question"] == 'Which item did you mean by "feel fine now"?'           # no hold: as before
+    await assert_validated(db, uid, out)
 
     held = await make_user(db, TZ)
     await _hold(make_deps, held, "key-fine-4")
@@ -616,7 +729,8 @@ async def test_symptom_descriptions_are_encrypted_and_model_ciphertext_is_droppe
     provider = ScriptedProvider(fast=[extraction(["recovery_check"], facts)], reasoning=grounded_composer)
     deps = Deps(db=db, redis=redis, provider=provider, status=StatusBus(redis), settings=settings,
                 cipher=FieldCipher(key))
-    await run_chat_turn(deps, uid, "My knee hurts on the stairs and I have elbow pain", "key-enc-1")
+    out = await run_chat_turn(deps, uid, "My knee hurts on the stairs and I have elbow pain", "key-enc-1")
+    await assert_validated(db, uid, out)
     async with user_tx(db.engine, uid) as c:
         sym = await c.fetchval("SELECT description_enc FROM symptom_reports")
         con = await c.fetchval("SELECT description_enc FROM health_constraints")
