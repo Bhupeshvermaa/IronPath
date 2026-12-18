@@ -164,10 +164,13 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
             out.clarifications.append(f'Which item did you mean by "{f.span.strip()}"?')
             continue
         payload = dict(f.payload)
+        payload.pop("description_enc", None)     # only ciphertext made here may reach that column
         if "description" in payload and f.table in ("health_constraints", "symptom_reports"):
             text = str(payload.pop("description"))
             if cipher is not None:
                 payload["description_enc"] = FieldCipher.as_pg_bytea_literal(cipher.encrypt(text))
+            else:   # only the dev provider may run without FERNET_KEY (app.auth.startup_problems)
+                log.warning("s3_record: no FERNET_KEY, %s description not stored", f.table)
         # defaults use the user's own clock: a 00:30 log in India must not land on the previous day
         now_iso = datetime.now(ZoneInfo(tz)).isoformat()
         today_iso = (today or datetime.now(ZoneInfo(tz)).date()).isoformat()

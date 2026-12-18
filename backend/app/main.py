@@ -8,7 +8,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from redis.asyncio import Redis
 
+from .api import auth_routes
 from .api.routes import router
+from .auth import AuthDeps, make_sender, pepper_bytes, startup_problems
 from .config import DOTENV_KEYS, settings
 from .crypto import FieldCipher
 from .db import Database
@@ -44,6 +46,9 @@ def make_provider():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    problems = startup_problems(settings, os.environ.get("IRONPATH_LLM", "dev"))
+    if problems:
+        raise RuntimeError("ironpath will not start: " + "; ".join(problems))
     db = Database(settings.database_url)
     await db.connect()
     redis = Redis.from_url(settings.redis_url)
@@ -51,9 +56,12 @@ async def lifespan(app: FastAPI):
     provider = make_provider()
     # Effective non-secret settings, so a stale shell variable is visible at a glance.
     logging.getLogger("uvicorn.error").info(
-        "ironpath: provider=%s s2_timeout=%.1fs s7_timeout=%.1fs primary_share=%.2f/%.2f dotenv_keys_loaded=%d",
+        "ironpath: provider=%s s2_timeout=%.1fs s7_timeout=%.1fs primary_share=%.2f/%.2f dotenv_keys_loaded=%d "
+        "env=%s dev_auth=%s email=%s",
         os.environ.get("IRONPATH_LLM", "dev"), settings.s2_timeout_s, settings.s7_timeout_s,
-        settings.fast_primary_share, settings.reasoning_primary_share, len(DOTENV_KEYS))
+        settings.fast_primary_share, settings.reasoning_primary_share, len(DOTENV_KEYS),
+        settings.environment, settings.dev_auth, "smtp" if settings.smtp_host else "server log (dev)")
+    app.state.auth = AuthDeps(settings=settings, pepper=pepper_bytes(settings), mailer=make_sender(settings))
     app.state.deps = Deps(
         db=db,
         redis=redis,
@@ -72,3 +80,4 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Iron Path", version=settings.engine_version, lifespan=lifespan)
 app.include_router(router)
+app.include_router(auth_routes.router)

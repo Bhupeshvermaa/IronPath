@@ -32,14 +32,28 @@ guarantees; its test count and env-loading steps are out of date.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 157 passing when both are set.
+  Expect 180 passing when both are set.
 - Lint: `.venv/bin/python -m pyflakes app tests` (install pyflakes into .venv if missing).
 - Server: `.venv/bin/uvicorn app.main:app --reload`. `app/config.py` loads `backend/.env`
   itself; variables exported in the shell override it. If a .env change doesn't show up in
   the startup line (`ironpath: provider=… s2_timeout=… primary_share=… dotenv_keys_loaded=N`),
   a stale export is the cause: `unset $(grep -oE '^[A-Z_][A-Z0-9_]*' .env)` and restart.
+- Secrets: `.venv/bin/python scripts/gen_secrets.py` fills `FERNET_KEY` and `AUTH_PEPPER` in `backend/.env`
+  if missing (prints names only; never replaces a key: notes encrypted with it would be lost).
+- Pilot invites: `ADMIN_DATABASE_URL=<owner dsn> .venv/bin/python scripts/create_invite.py "tester 03"`.
 - Model stats from live turns: `psql "$DATABASE_URL" -f scripts/attempt_stats.sql` (as table owner).
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
+
+## Auth (pilot)
+- Invite-only signup + email one-time codes: `POST /api/v1/auth/code` → `/auth/login` (404 `no_account`
+  leaves the code unspent) or `/auth/signup` (invite, birth date 18+, timezone, health_data consent)
+  → bearer token; `/auth/logout`, `GET /api/v1/me`. Tables are owner-only; the app goes through
+  SECURITY DEFINER `auth_*` functions (`db/migrations/0011_auth.sql`). Only hashes are stored.
+- `X-User-Id` works only with `IRONPATH_DEV_AUTH=1`; without SMTP, codes go to the server log
+  only in that mode. Startup (`app.auth.startup_problems`) refuses: dev auth with
+  `IRONPATH_ENV=production`; a missing or invalid `FERNET_KEY` with Gemini or in production;
+  no SMTP or `AUTH_PEPPER` without dev auth.
+- `description_enc` is written only by S3 as ciphertext; corrections may not set it.
 
 ## Gemini setup (`IRONPATH_LLM=gemini`)
 - Fast: `gemini-3.5-flash-lite`; reasoning: `gemini-4-hydrogen` (thinking low);
@@ -57,6 +71,6 @@ guarantees; its test count and env-loading steps are out of date.
 
 ## Not built yet (v0.9 weeks 2–5)
 Re-extraction job for `s2_status='failed'` turns, onboarding and plan generation, workout
-logger and meal endpoints, weekly review job, dashboard endpoint, real auth (`X-User-Id` is
-dev-only), FERNET_KEY generation. Foods: USDA FoodData Central only; no IFCT 2017 rows until
+logger and meal endpoints, weekly review job, dashboard endpoint, an email provider for login
+codes (any SMTP works; none chosen), consent withdrawal and privacy-request endpoints. Foods: USDA FoodData Central only; no IFCT 2017 rows until
 ICMR-NIN permission is in writing.

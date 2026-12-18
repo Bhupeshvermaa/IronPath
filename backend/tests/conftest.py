@@ -36,10 +36,12 @@ needs_db = pytest.mark.skipif(not DSN, reason="TEST_DATABASE_URL not set")
 
 @pytest.fixture(autouse=True)
 def no_shell_model_config(monkeypatch):
-    """Tests never take model names, budget shares or keys from the shell: an exported
+    """Tests never take model names, budget shares, auth settings or keys from the shell: an exported
     GEMINI_*_FALLBACK_MODEL would give a provider built with no fallback one anyway."""
     for key in list(os.environ):
-        if key.startswith("GEMINI_") or key in ("GOOGLE_API_KEY", "IRONPATH_LLM"):
+        if key.startswith(("GEMINI_", "SMTP_")) or key in (
+                "GOOGLE_API_KEY", "IRONPATH_LLM", "IRONPATH_ENV", "IRONPATH_DEV_AUTH", "AUTH_PEPPER", "FERNET_KEY",
+                "SESSION_TTL_DAYS", "PRIVACY_POLICY_VERSION"):
             monkeypatch.delenv(key)
 
 

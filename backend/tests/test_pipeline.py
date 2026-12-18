@@ -599,3 +599,26 @@ async def test_feeling_fine_still_asks_when_something_else_could_be_meant(db, ma
                         "status, capture_method) VALUES ($1,'pain','knee','\\x00','active','form')", held)
     out = await _say(make_deps, held, "key-fine-5", "I feel fine now", extraction(["recovery_check"], [FINE]))
     assert [c["kind"] for c in out["confirmations"]] == ["resolve_constraint"] and _codes(out) == BLOCKED
+
+
+# ---------- health notes are stored only as ciphertext ----------
+
+async def test_symptom_descriptions_are_encrypted_and_model_ciphertext_is_dropped(db, redis, settings):
+    from cryptography.fernet import Fernet
+    from app.crypto import FieldCipher
+    key = Fernet.generate_key().decode()
+    uid = await make_user(db, TZ)
+    now = datetime.now(ZoneInfo(TZ)).isoformat()
+    facts = [fact("symptom_reports", {"reported_at": now, "body_region": "knee", "kind": "pain", "intensity": 3,
+                                      "description": "sharp on the stairs"}, "knee hurts on the stairs"),
+             fact("health_constraints", {"constraint_type": "pain", "body_region": "elbow", "status": "active",
+                                         "description_enc": "\\x706c61696e"}, "elbow pain", change="new_restriction")]
+    provider = ScriptedProvider(fast=[extraction(["recovery_check"], facts)], reasoning=grounded_composer)
+    deps = Deps(db=db, redis=redis, provider=provider, status=StatusBus(redis), settings=settings,
+                cipher=FieldCipher(key))
+    await run_chat_turn(deps, uid, "My knee hurts on the stairs and I have elbow pain", "key-enc-1")
+    async with user_tx(db.engine, uid) as c:
+        sym = await c.fetchval("SELECT description_enc FROM symptom_reports")
+        con = await c.fetchval("SELECT description_enc FROM health_constraints")
+    assert b"stairs" not in bytes(sym) and FieldCipher(key).decrypt(sym) == "sharp on the stairs"
+    assert bytes(con) == b""                     # the model's "ciphertext" (plain bytes) never reached the column

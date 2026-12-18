@@ -61,7 +61,22 @@ class Settings:
     lock_wait_s: float = 30.0
     confirm_ttl_hours: int = 24
     extraction_min_confidence: float = 0.8
+    # Dev conveniences (X-User-Id header, login codes written to the server log) need this flag, and
+    # IRONPATH_ENV=production refuses to start with it (see app.auth.startup_problems).
     dev_auth: bool = field(default_factory=lambda: os.environ.get("IRONPATH_DEV_AUTH", "0") == "1")
+    environment: str = field(default_factory=lambda: os.environ.get("IRONPATH_ENV", "development"))
+    # Auth (spec §0: adults 18+, invite-only pilot). Secrets are read here and never logged.
+    auth_pepper: str = field(default_factory=lambda: os.environ.get("AUTH_PEPPER", ""))
+    session_ttl_days: int = field(default_factory=lambda: int(os.environ.get("SESSION_TTL_DAYS", "30")))
+    login_code_ttl_min: int = 10
+    login_code_max_per_hour: int = 5
+    login_code_max_attempts: int = 5
+    privacy_policy_version: str = field(default_factory=lambda: os.environ.get("PRIVACY_POLICY_VERSION", "v1"))
+    smtp_host: str = field(default_factory=lambda: os.environ.get("SMTP_HOST", ""))
+    smtp_port: int = field(default_factory=lambda: int(os.environ.get("SMTP_PORT", "587")))
+    smtp_user: str = field(default_factory=lambda: os.environ.get("SMTP_USER", ""))
+    smtp_password: str = field(default_factory=lambda: os.environ.get("SMTP_PASSWORD", ""))
+    smtp_from: str = field(default_factory=lambda: os.environ.get("SMTP_FROM", ""))
 
 
 settings = Settings()

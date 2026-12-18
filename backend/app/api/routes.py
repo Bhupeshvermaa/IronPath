@@ -12,7 +12,9 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from ..auth import token_hash
 from ..db import user_tx
+from .auth_routes import NO_USER, bearer
 from ..pipeline.orchestrator import Deps, run_chat_turn
 
 log = logging.getLogger("ironpath")
@@ -29,18 +31,38 @@ def deps(request: Request) -> Deps:
     return request.app.state.deps
 
 
-async def current_user(request: Request, x_user_id: str | None = Header(default=None)) -> UUID:
-    """Dev-only header auth. Replace with the real session/JWT check before the pilot."""
-    if not request.app.state.deps.settings.dev_auth:
-        raise HTTPException(501, "authentication is not configured")
-    if not x_user_id:
-        raise HTTPException(401, "missing X-User-Id")
-    return UUID(x_user_id)
+async def current_user(request: Request, authorization: str | None = Header(default=None),
+                       x_user_id: str | None = Header(default=None)) -> UUID:
+    """The user behind a live bearer session (POST /api/v1/auth/login or /auth/signup).
+    X-User-Id is accepted only with IRONPATH_DEV_AUTH=1, which production refuses to start with."""
+    token = bearer(authorization)
+    if token:
+        async with user_tx(request.app.state.deps.db.api, NO_USER) as conn:
+            user = await conn.fetchval("SELECT auth_session_user($1)", token_hash(token))
+        if user is None:
+            raise HTTPException(401, "session expired or signed out", headers={"WWW-Authenticate": "Bearer"})
+        return user
+    if x_user_id and request.app.state.deps.settings.dev_auth:
+        try:
+            return UUID(x_user_id)
+        except ValueError:
+            raise HTTPException(401, "bad X-User-Id")
+    raise HTTPException(401, "sign in required", headers={"WWW-Authenticate": "Bearer"})
 
 
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     idempotency_key: str = Field(min_length=8, max_length=100)
+
+
+@router.get("/me")
+async def me(user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> dict[str, Any]:
+    async with user_tx(d.db.api, user) as conn:
+        u = await conn.fetchrow("SELECT id, email, timezone, onboarding_stage FROM users WHERE id = $1", user)
+    if u is None:
+        raise HTTPException(404)
+    return {"user_id": str(u["id"]), "email": u["email"], "timezone": u["timezone"],
+            "onboarding_stage": u["onboarding_stage"]}
 
 
 @router.post("/coach/chat", status_code=202)
@@ -99,7 +121,9 @@ class CorrectIn(BaseModel):
 @router.post("/facts/{table}/{fact_id}/correct")
 async def correct(table: str, fact_id: UUID, body: CorrectIn, user: UUID = Depends(current_user),
                   d: Deps = Depends(deps)) -> dict[str, str]:
-    if table not in CORRECTABLE or ENVELOPE & body.changes.keys() or "user_id" in body.changes:
+    # description_enc is ciphertext written by S3; a correction may not replace it with raw bytes.
+    if (table not in CORRECTABLE or ENVELOPE & body.changes.keys() or "user_id" in body.changes
+            or "description_enc" in body.changes):
         raise HTTPException(400, "not correctable")
     async with user_tx(d.db.api, user) as conn:
         old = await conn.fetchrow(f"SELECT * FROM {table} WHERE id = $1 AND voided_at IS NULL", fact_id)

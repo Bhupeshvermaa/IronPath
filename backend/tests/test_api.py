@@ -74,3 +74,17 @@ async def test_second_card_for_a_lifted_hold_is_a_conflict(db, redis, settings):
         codes = [(await client.post(f"/api/v1/confirmations/{i}", headers={"X-User-Id": str(uid)})).status_code
                  for i in cards]
     assert codes == [200, 409]
+
+
+async def test_corrections_cannot_write_raw_description_bytes(db, redis, settings):
+    app.state.deps = Deps(db=db, redis=redis, provider=dev_provider(), status=StatusBus(redis),
+                          settings=dataclasses.replace(settings, dev_auth=True))
+    uid = await make_user(db)
+    async with user_tx(db.api, uid) as c:
+        sid = await c.fetchval(
+            "INSERT INTO symptom_reports (user_id, reported_at, body_region, kind, capture_method) "
+            "VALUES ($1, now(), 'knee', 'pain', 'form') RETURNING id", uid)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+        r = await client.post(f"/api/v1/facts/symptom_reports/{sid}/correct",
+                              json={"changes": {"description_enc": "\\x706c61696e"}}, headers={"X-User-Id": str(uid)})
+    assert r.status_code == 400
