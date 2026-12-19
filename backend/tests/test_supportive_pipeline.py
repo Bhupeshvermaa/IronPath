@@ -222,10 +222,10 @@ def test_weekly_review_in_supportive_mode_proposes_no_target_change(direction):
     gate = safety.gate([], safety.S2Assessment("none", False, "self"))
     weekly = {"trend_off_goal": True, "adherence_ok": True, "calorie_direction": direction}
     standard = stages.s6_decide(["nutrition_question"], gate, _computed(), stages.Recorded(), dict(weekly),
-                                safety_hold=False, nutrition_mode="standard")
+                                safety_hold=False, nutrition_mode="standard", clearance_pending=False)
     assert any(c["type"] == "target_change" for d in standard for c in d.proposed_changes)   # control
     out = stages.s6_decide(["nutrition_question"], gate, _computed(), stages.Recorded(), dict(weekly),
-                           safety_hold=False, nutrition_mode="supportive")
+                           safety_hold=False, nutrition_mode="supportive", clearance_pending=False)
     assert [(d.domain, d.decision, d.reason_codes, d.proposed_changes) for d in out] == [
         ("nutrition", Decision.MAINTAIN, ("SUPPORTIVE_MODE",), ())]
 
@@ -235,7 +235,7 @@ def test_s6_decide_needs_nutrition_mode():
     supportive user a calorie target_change."""
     gate = safety.gate([], safety.S2Assessment("none", False, "self"))
     with pytest.raises(TypeError, match="nutrition_mode"):
-        stages.s6_decide(["nutrition_question"], gate, _computed(), stages.Recorded(), safety_hold=False)
+        stages.s6_decide(["nutrition_question"], gate, _computed(), stages.Recorded(), safety_hold=False, clearance_pending=False)
 
 
 # ---------- who enters ----------

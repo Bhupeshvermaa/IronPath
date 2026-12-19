@@ -4,8 +4,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from typing import Any
 from uuid import UUID
@@ -14,7 +15,7 @@ import asyncpg
 from pydantic import ValidationError
 
 from ..crypto import FieldCipher
-from ..domain import diet, eating, progress, recovery, safety, training
+from ..domain import diet, eating, health, progress, recovery, safety, training
 from ..domain.decide import DecideInputs, decide
 from ..domain.types import Decision, DomainDecision, Readiness
 from ..llm.prompts import EXTRACT_SYSTEM_PROMPT
@@ -87,12 +88,51 @@ async def s2_extract(provider: LLMProvider, text: str, recent: list[dict[str, st
         return None
 
 
-def safety_gate(flags: list[safety.S1Flag], ex: Extraction | None) -> safety.GateResult:
+def safety_gate(flags: list[safety.S1Flag], ex: Extraction | None, text: str = "",
+                stored_severe: bool = False) -> safety.GateResult:
+    """stored_severe: S3 holds a severe pain report from this message (Recorded.severe_pain), e.g. from an earlier
+    run of a retried turn whose re-extraction read it differently."""
     s2 = None
     if ex is not None:
         a = ex.safety_assessment
         s2 = safety.S2Assessment(a.level, a.negated, a.subject)
-    return safety.gate(flags, s2)
+    return safety.gate(flags, s2, severe_pain=stored_severe or severe_pain_told(ex, text))
+
+
+_QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'})
+
+
+def _plain(s: str) -> str:
+    return " ".join(s.translate(_QUOTES).lower().split())
+
+
+def _score(v: Any) -> int | None:
+    """A score as the database would store it: 9, 9.0 and "9" are 9 (S2's payload is not typed)."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v
+    if isinstance(v, float) and v.is_integer():
+        return int(v)
+    if isinstance(v, str) and v.strip().isdigit():
+        return int(v.strip())
+    return None
+
+
+def severe_pain_told(ex: Extraction | None, text: str) -> bool:
+    """Did the user give a pain score of safety.SEVERE_PAIN_FROM or more in this message? Fails closed: any S2 pain
+    fact (not a what-if) whose words are in the message, at any confidence, whatever day it is about. Its span must
+    be in this message (S3's own check), so a score from an earlier turn that S2 reads again does not count."""
+    if ex is None:
+        return False
+    low = _plain(text)
+    for f in ex.facts:
+        n = _score(f.payload.get("intensity"))
+        if (f.table in ("symptom_reports", "health_constraints") and not f.hypothetical
+                and f.payload.get("kind", "pain") == "pain" and n is not None and n >= safety.SEVERE_PAIN_FROM
+                and _plain(f.span) and _plain(f.span) in low):
+            return True
+    return False
 
 
 def eating_gate(text: str, ex: Extraction | None) -> eating.EdGate:
@@ -173,35 +213,184 @@ class Recorded:
     clarifications: list[str] = field(default_factory=list)
     confirmations: list[dict[str, Any]] = field(default_factory=list)
     restriction_domains: set[str] = field(default_factory=set)
-    pain_regions: list[str] = field(default_factory=list)
+    symptom_reported: bool = False   # a symptom report recorded from this message (S6 then decides training)
+    symptom_ids: set[Any] = field(default_factory=set)   # those reports (stored or reused): compose.relief_card
+    severe_pain: bool = False      # a stored pain report from this message at safety.SEVERE_PAIN_FROM or more
     earlier_run: bool = False      # an earlier run of this message already committed its S3
 
 
-def _pain_region(kind: Any, intensity: Any, body_region: Any) -> str | None:
-    """The S6 pain flag a symptom report raises, if any: pain of 4/10 or more."""
-    if kind == "pain" and (intensity or 0) >= 4:
-        return body_region or "unspecified"
+async def active_pain(conn: asyncpg.Connection, user_id: UUID) -> list[dict[str, Any]]:
+    """Pain that still stops movements, from every stored pain report (form, chat, logger): health.active_pain."""
+    # In the order told: when the user first told it (a correction keeps that time), then the time it was about
+    # ("7/10 yesterday, 2/10 today" in one message). reported_at alone mixes S2's dates with clock times.
+    # onset: the start of the day after the stated onset date, in the user's time zone, so "for a week" is a week,
+    # not a week and some hours (REFERRAL_AFTER is "more than 7 days").
+    reports = [pain_report(r) for r in await conn.fetch(
+        "SELECT s.body_region, s.intensity, s.quality, s.provoking_movements, s.constraint_id, s.reported_at, s.id, "
+        "  s.source_message_id, "
+        "  ((s.onset_date + 1)::timestamp AT TIME ZONE (SELECT timezone FROM users WHERE id = $1)) AS onset, "
+        "  (SELECT min(o.recorded_at) FROM symptom_reports o WHERE o.lineage_id = s.lineage_id) AS told_at "
+        "FROM symptom_reports s WHERE s.user_id = $1 AND s.voided_at IS NULL AND s.kind = 'pain' "
+        "AND (s.intensity IS NOT NULL OR s.quality IS NOT NULL OR s.provoking_movements <> '{}') "
+        "ORDER BY told_at, s.reported_at, s.id", user_id)]
+    constraints = [{"lineage": r["lineage_id"], "region": r["body_region"], "status": r["status"],
+                    "recorded_at": r["recorded_at"], "provoking": list(r["provoking_movements"] or []),
+                    "onset": r["onset"], "message": r["source_message_id"]}
+                   for r in await conn.fetch(
+        "SELECT lineage_id, body_region, status, recorded_at, provoking_movements, source_message_id, "
+        "  ((onset_date + 1)::timestamp AT TIME ZONE (SELECT timezone FROM users WHERE id = $1)) AS onset "
+        "FROM health_constraints "
+        "WHERE user_id = $1 AND voided_at IS NULL AND constraint_type = ANY($2::text[])", user_id, list(CHAT_RESOLVABLE))]
+    return health.active_pain(reports, constraints)
+
+
+_PAIN_GONE = re.compile(r"\b(?:gone|healed|recovered|fine|okay|ok|pain[- ]free|no (?:more |longer any )?pain|"
+                        r"(?:doesn'?t|does not|don'?t|do not|isn'?t|is not) (?:hurt|hurting|painful|sore)|"
+                        r"stopped hurting|no longer (?:hurts|hurting|painful|sore))\b", re.I)
+
+
+async def _pain_gone(conn: asyncpg.Connection, user_id: UUID, f: ExtractedFact) -> tuple[ExtractedFact | None, str | None]:
+    """A relax_or_reset about a pain that came from chat alone (no constraint, so no card): the user is giving a
+    new score (decided 19 Dec 2026: pain counts until a lower score or a resolve). Returns (the fact to record as a
+    pain report, None), (None, a question) or (None, None) when this is not such a fact.
+    Only a pain fact: not a condition, a medicine, stiffness or soreness. A score the user gave is kept (a 5/10 still
+    counts); with none, "gone", "fine" or "doesn't hurt" is 0, and anything vaguer ("better") gets a question. No
+    region named: only an explicit pain fact, and only when one pain is active. A pain behind a constraint is left
+    to its card."""
+    p = f.payload
+    if (f.table == "health_constraints" and p.get("constraint_type") in health.MEDICAL_TYPES) or (
+            f.table == "symptom_reports" and p.get("kind") not in (None, "pain")):
+        return None, None
+    active = await active_pain(conn, user_id)
+    region = p.get("body_region")
+    if isinstance(region, str) and region.strip():
+        hit = [a for a in active if a["region"] in health._covers(region)
+               and health._sides_meet(health.region_side(region), a["side"])]
+    elif p.get("kind") == "pain" or p.get("constraint_type") in ("pain", "injury"):
+        hit = active if len(active) == 1 else []
+    else:
+        hit = []
+    if not hit or any(a["lineage"] is not None for a in hit):
+        return None, None
+    region = region if isinstance(region, str) and region.strip() else hit[0]["region_said"]
+    score = p.get("intensity")
+    if not (type(score) is int and 0 <= score <= 10):
+        if not _PAIN_GONE.search(f.span):
+            return None, f"What would you score your {region} pain now, from zero to ten?"
+        score = 0
+    kept = {k: p[k] for k in ("quality", "movements", "provoking_movements") if p.get(k)}   # "only when I squat"
+    return f.model_copy(update={"table": "symptom_reports", "change": "log",
+                                "payload": {"kind": "pain", "intensity": score, "body_region": region, **kept}}), None
+
+
+def pain_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """S2's symptom_reports payload as S3 stores it: quality as one of health.QUALITIES (else left out), and the
+    movements, under either key S2 uses, as library patterns (health.pain_movements: any word it cannot read keeps
+    none, so the region stays swapped)."""
+    out = dict(payload)
+    quality = health.pain_quality(out.pop("quality", None))
+    if quality:
+        out["quality"] = quality
+    words = [w for key in ("movements", "provoking_movements")
+             for w in (lambda v: v if isinstance(v, list) else [v] if v is not None else [])(out.pop(key, None))]
+    moves = health.pain_movements(words)
+    if moves:
+        out["provoking_movements"] = moves
+    return out
+
+
+def pain_report(row: Any) -> dict[str, Any]:
+    """A stored pain report (active_pain's query row) as health.active_pain reads it."""
+    return {"id": row["id"], "region": row["body_region"], "intensity": row["intensity"], "quality": row["quality"],
+            "movements": list(row["provoking_movements"] or []), "lineage": row["constraint_id"],
+            "told_at": row["told_at"], "onset": row["onset"], "message": row["source_message_id"]}
+
+
+def score_questions(active: list[dict[str, Any]]) -> list[str]:
+    """The score question for every active sharp or joint pain that has no score yet: asked again on later turns
+    until answered, first among the turn's questions (a 9 or 10 is a red flag, decided 19 Dec 2026)."""
+    return list(dict.fromkeys(
+        q for p in active if p["intensity"] is None and p.get("quality") in health.FLAGGING_QUALITIES
+        for q in [pain_question({"kind": "pain", "intensity": None, "quality": p["quality"],
+                                 "body_region": p["region_said"]})] if q))
+
+
+UNCLEAR_PAIN_QUESTION = "A dull ache in the muscle that eases as you warm up, or sharp or joint pain?"   # spec §1B
+
+
+def pain_question(payload: dict[str, Any]) -> str | None:
+    """The one question a stored pain report needs (spec §1B; decided 19 Dec 2026). No score and no word on how it
+    feels ("my knee hurts"): soreness or pain? Nothing changes until the answer. Sharp or joint pain with no score:
+    flagged already, and the score decides the rest (safety.SEVERE_PAIN_FROM or more is a red flag)."""
+    if payload.get("kind", "pain") != "pain" or type(payload.get("intensity")) is int:
+        return None
+    quality = payload.get("quality")
+    if quality is None:
+        return UNCLEAR_PAIN_QUESTION
+    if quality in health.FLAGGING_QUALITIES:
+        where = health.display_region(payload.get("body_region"))
+        what = "sharp pain" if quality == "sharp" else "joint pain"
+        return f"How bad is the {what}{f' in your {where}' if where else ''}, from 0 to 10?"
     return None
+
+
+def _local_day(at: Any, tz: str, today: date) -> date:
+    """The user's local date of an S2 time (an ISO string, naive = local). Today when missing, unreadable or later."""
+    try:
+        t = datetime.fromisoformat(str(at)) if at else None
+    except ValueError:
+        t = None
+    if t is None:
+        return today
+    day = t.astimezone(ZoneInfo(tz)).date() if t.tzinfo else t.date()
+    return min(day, today)
 
 
 def _receipt_summary(f: ExtractedFact) -> str:
     return f.span.strip()
 
 
+CHAT_RESOLVABLE = ("injury", "pain")      # constraint types a chat Confirm card may resolve
+FORM_ONLY_ATTRIBUTES = ("parq_answers",)   # profile facts chat never writes (the health screen's answers)
+DAY_NAMES = {1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri", 6: "Sat", 7: "Sun"}     # ISO weekdays
+
+
 async def _confirmation_for(conn: asyncpg.Connection, user_id: UUID, f: ExtractedFact) -> dict[str, Any] | None:
     p = f.payload
-    if f.table == "health_constraints":
-        lineage = await conn.fetchval(
-            "SELECT lineage_id FROM health_constraints WHERE user_id = $1 AND voided_at IS NULL "
-            "AND status <> 'resolved' AND ($2::text IS NULL OR body_region = $2) ORDER BY recorded_at DESC LIMIT 1",
-            user_id, p.get("body_region"))
-        if lineage:
-            return {"kind": "resolve_constraint", "payload": {"constraint_lineage_id": str(lineage)},
-                    "summary": f"Mark {p.get('body_region') or 'this'} issue as resolved?"}
-    elif f.table == "diet_rules" and (rule := diet.normalise_rule(p)):
+    if f.table in ("health_constraints", "symptom_reports") and p.get("constraint_type") not in health.MEDICAL_TYPES \
+            and p.get("kind") in (None, "pain"):
+        # Only an injury or pain: a PAR-Q+ yes, a condition, a medicine or a pregnancy is never resolved from
+        # chat (they wait for a doctor's clearance, not built yet; 0017 refuses a resolved parq_positive).
+        row = await conn.fetchrow(
+            "SELECT lineage_id, constraint_type, body_region FROM health_constraints WHERE user_id = $1 "
+            "AND voided_at IS NULL AND status <> 'resolved' AND constraint_type = ANY($3::text[]) "
+            "AND ($2::text[] IS NULL OR body_region = ANY($2)) ORDER BY recorded_at DESC, id DESC LIMIT 1",
+            user_id, health.matching_regions(p.get("body_region")), list(CHAT_RESOLVABLE))
+        if row:
+            what = " ".join(x for x in ((row["body_region"] or "").replace("_", " "), row["constraint_type"]) if x)
+            return {"kind": "resolve_constraint", "payload": {"constraint_lineage_id": str(row["lineage_id"])},
+                    "summary": f"Mark your {what} as resolved?"}
+    elif f.table == "diet_rules" and (rule := diet.normalise_rule(p)) and rule["rule_type"] == "weekday_pattern":
+        # "Not vegetarian on Tuesdays": a rule of that pattern on an overlapping day, the exact one first. A rule
+        # also holds days the user did not name ("Tue and Thu"); Confirm removes the whole rule, so the card names
+        # every day it removes rather than only the one asked about.
+        row = await conn.fetchrow(
+            "SELECT lineage_id, value FROM diet_rules WHERE user_id = $1 AND voided_at IS NULL AND active "
+            "AND rule_type = 'weekday_pattern' AND value->>'pattern' = $2 "
+            "AND EXISTS (SELECT 1 FROM jsonb_array_elements(value->'weekdays') d WHERE d::int = ANY($3::int[])) "
+            "ORDER BY value = $4::jsonb DESC, recorded_at DESC, id DESC LIMIT 1",
+            user_id, rule["value"]["pattern"], rule["value"]["weekdays"], rule["value"])
+        if row:
+            days = " and ".join(DAY_NAMES[d] for d in row["value"]["weekdays"])
+            return {"kind": "remove_diet_rule", "payload": {"rule_lineage_id": str(row["lineage_id"])},
+                    "summary": f"Remove {row['value']['pattern'].replace('_', ' ')} on {days}?"}
+    elif f.table == "diet_rules" and rule:
+        # a whole-pattern removal never picks a weekday rule (containment would match one)
         lineage = await conn.fetchval(
             "SELECT lineage_id FROM diet_rules WHERE user_id = $1 AND voided_at IS NULL AND active "
-            "AND value @> $2::jsonb ORDER BY recorded_at DESC LIMIT 1", user_id, rule["value"])
+            "AND value @> $2::jsonb AND (rule_type = 'pattern') = ($3 = 'pattern') "
+            "AND rule_type <> 'weekday_pattern' ORDER BY recorded_at DESC, id DESC LIMIT 1",
+            user_id, rule["value"], rule["rule_type"])
         if lineage:
             return {"kind": "remove_diet_rule", "payload": {"rule_lineage_id": str(lineage)},
                     "summary": "Remove this diet rule?"}
@@ -219,11 +408,13 @@ async def _confirmation_for(conn: asyncpg.Connection, user_id: UUID, f: Extracte
 
 
 async def _only_safety_holds(conn: asyncpg.Connection, user_id: UUID) -> bool:
-    """True when a safety hold is the user's only health limit: an active hold and no unresolved constraint."""
+    """True when a safety hold is the only health limit chat could relax: an active hold and no unresolved
+    injury or pain (a PAR-Q+ yes, a condition or a medicine waits for a doctor, so it does not count)."""
     return await conn.fetchval(
         "SELECT EXISTS (SELECT 1 FROM movement_restrictions WHERE user_id = $1 AND status = 'active' "
         "AND restriction = 'safety_hold') AND NOT EXISTS (SELECT 1 FROM health_constraints WHERE user_id = $1 "
-        "AND voided_at IS NULL AND status <> 'resolved')", user_id)
+        "AND voided_at IS NULL AND status <> 'resolved' AND constraint_type = ANY($2::text[]))",
+        user_id, list(CHAT_RESOLVABLE))
 
 
 # Every table record_extracted_fact() may write (db/migrations/0007_functions.sql, allowlist).
@@ -235,10 +426,10 @@ def _span_key(table: str, span: str) -> tuple[str, str]:
     return table, " ".join(span.lower().split())
 
 
-# Columns S6's inputs are read from on a retried turn (NULL for tables without them).
-_S6_COLUMNS = {"kind": "text", "intensity": "int", "body_region": "text", "status": "text", "active": "boolean"}
-_S6_SOURCES = {"symptom_reports": {"kind", "intensity", "body_region"},
-               "health_constraints": {"status"}, "diet_rules": {"active"}}
+# Columns S6's inputs are read from on a retried turn (NULL for tables without them). Pain needs none: S5 reads
+# every stored pain report (active_pain), this message's included.
+_S6_COLUMNS = {"status": "text", "active": "boolean"}
+_S6_SOURCES = {"health_constraints": {"status"}, "diet_rules": {"active"}}
 
 
 async def recorded_from(conn: asyncpg.Connection, message_id: UUID) -> list[asyncpg.Record]:
@@ -256,17 +447,16 @@ async def recorded_from(conn: asyncpg.Connection, message_id: UUID) -> list[asyn
 
 def _s6_inputs_from_rows(out: Recorded, prior: list[asyncpg.Record]) -> None:
     """S6's inputs on a retried turn come from what the earlier run stored, never from this run's
-    re-extraction: it can word a span differently or read a lower intensity, and the stored row is
-    what the record says. Fails closed: an active constraint or diet rule recorded from this message
+    re-extraction: it can word a span differently, and the stored row is what the record says (pain comes
+    from the stored rows through S5). Fails closed: an active constraint or diet rule recorded from this message
     counts as a new restriction (the extraction's change kind is not stored)."""
     for r in prior:
         if r["voided"]:                       # undone or corrected since: it no longer says anything
             continue
         if r["tbl"] == "symptom_reports":
-            region = _pain_region(r["kind"], r["intensity"], r["body_region"])
-            if region:
-                out.pain_regions.append(region)
-        elif r["tbl"] == "health_constraints" and r["status"] != "resolved":
+            out.symptom_reported = True
+            out.symptom_ids.add(r["id"])
+        if r["tbl"] == "health_constraints" and r["status"] != "resolved":
             out.restriction_domains.add("training")
         elif r["tbl"] == "diet_rules" and r["active"]:
             out.restriction_domains.add("nutrition")
@@ -276,6 +466,7 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
                     cipher: FieldCipher | None, min_conf: float, today: date | None = None,
                     tz: str = "UTC") -> Recorded:
     out = Recorded()
+    born: date | None = None              # read once, only for a stated pain duration
     # Two runs of one message never record at once, and a retry sees what an earlier run committed.
     # Checked even when S2 failed: an earlier run's facts are saved, and the turn must not say otherwise.
     await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('s3:' || $1::text, 0))", str(message_id))
@@ -295,22 +486,38 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
         if f.confidence < min_conf:
             out.clarifications.append(f'Just to check, did you mean "{f.span.strip()}"?')
             continue
+        if (prior and f.change == "relax_or_reset" and f.table in ("health_constraints", "symptom_reports")
+                and unmatched.get(_span_key("symptom_reports", f.span))):
+            # the earlier run recorded this as a pain score (_pain_gone): reuse that row below, ask nothing
+            f = f.model_copy(update={"table": "symptom_reports", "change": "log"})
         if f.change == "relax_or_reset" or f.table == "goals" or (
                 f.table == "profile_facts" and f.payload.get("attribute") in ("equipment", "training_location")):
             c = await _confirmation_for(conn, user_id, f)
             if c:
                 out.confirmations.append(c)
                 continue
-            if f.table in ("health_constraints", "symptom_reports"):
+            gone, ask = (await _pain_gone(conn, user_id, f)
+                         if f.table in ("health_constraints", "symptom_reports") and f.change == "relax_or_reset"
+                         else (None, None))
+            if ask:
+                out.clarifications.append(ask)
+                continue
+            if gone is not None:
+                f = gone                                   # recorded below as pain 0 for that region
+            elif f.table in ("health_constraints", "symptom_reports"):
                 if only_holds is None:
                     only_holds = await _only_safety_holds(conn, user_id)
                 if only_holds:
                     # "I feel fine now" during a hold: the only thing it could relax is the hold, which no
                     # chat can lift (lift_hold_cards). Asking "which item did you mean?" has no answer.
                     continue
-            out.clarifications.append(f'Which item did you mean by "{f.span.strip()}"?')
-            continue
+            if gone is None:
+                out.clarifications.append(f'Which item did you mean by "{f.span.strip()}"?')
+                continue
         payload = dict(f.payload)
+        if f.table == "profile_facts" and payload.get("attribute") in FORM_ONLY_ATTRIBUTES:
+            log.warning("s3_record: %s is set by the onboarding form only", payload.get("attribute"))
+            continue
         payload.pop("description_enc", None)     # only ciphertext made here may reach that column
         if "description" in payload and f.table in ("health_constraints", "symptom_reports"):
             text = str(payload.pop("description"))
@@ -342,6 +549,19 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
         elif f.table == "symptom_reports":
             if not payload.get("reported_at"):
                 payload["reported_at"] = now_iso
+            payload = pain_payload(payload)
+        if f.table in ("symptom_reports", "health_constraints"):
+            # onset: a date only ever comes from the duration the user stated (never a date from S2), counted back
+            # from the day the report is about, so it can never fall after it (0019's CHECK would drop the report)
+            payload.pop("onset_date", None)
+            days = payload.pop("duration_days", None)
+            if days is not None:
+                about = _local_day(payload.get("reported_at"), tz, date.fromisoformat(today_iso))
+                if born is None:
+                    born = await conn.fetchval("SELECT birth_date FROM users WHERE id = $1", user_id)
+                onset = health.stated_onset(days, about, born)
+                if onset is not None:
+                    payload["onset_date"] = onset.isoformat()
         if f.table == "diet_rules" and not prior:
             rule = diet.normalise_rule(payload)
             if rule is None:                          # a shape S4 could not read is never stored
@@ -376,15 +596,26 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
                 out.clarifications.append(f'Could you say that again: "{f.span.strip()}"?')
                 continue
         out.receipts.append({"table": f.table, "id": str(fid), "summary": _receipt_summary(f)})
+        unclear = False
+        if f.table == "symptom_reports":       # asked from the stored row: a retry's re-extraction may differ
+            row = await conn.fetchrow("SELECT kind, intensity, quality, body_region FROM symptom_reports "
+                                      "WHERE id = $1", fid)
+            ask = pain_question(dict(row)) if row else None
+            if ask:
+                out.clarifications.append(ask)
+            # "my knee hurts" or "a dull ache" with no score: no change to the plan until it is clear (decided 19 Dec)
+            unclear = bool(row) and row["intensity"] is None and row["quality"] not in health.FLAGGING_QUALITIES
         if prior:
             continue                          # S6's inputs came from the stored rows (_s6_inputs_from_rows)
-        if f.change == "new_restriction":
+        if f.change == "new_restriction" and not unclear:
             out.restriction_domains.add("nutrition" if f.table == "diet_rules" else "training")
         if f.table == "symptom_reports":
-            region = _pain_region(payload.get("kind"), payload.get("intensity"), payload.get("body_region"))
-            if region:
-                out.pain_regions.append(region)
+            out.symptom_reported = True
+            out.symptom_ids.add(fid)
     _receipts_for_unmatched(out, unmatched)
+    out.severe_pain = bool(await conn.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM symptom_reports WHERE source_message_id = $1 AND voided_at IS NULL "
+        "AND kind = 'pain' AND intensity >= $2)", message_id, safety.SEVERE_PAIN_FROM))
     return out
 
 
@@ -425,6 +656,33 @@ async def lift_hold_cards(conn: asyncpg.Connection, user_id: UUID, text: str, ex
     return cards
 
 
+async def clearance_cards(conn: asyncpg.Connection, user_id: UUID, text: str, ex: Extraction | None,
+                          gate: safety.GateResult, min_conf: float) -> list[dict[str, Any]]:
+    """The doctor-clearance step (spec §3 stage 5; decided 19 Dec 2026: the user confirms a card). One Confirm card
+    per pending parq_positive when the user says a doctor has checked or cleared them: the same † policy as
+    lift_hold_cards (safety.may_offer_lift; never on a red turn). Creating a card changes nothing: only
+    apply_confirmation() resolves the parq_positive (0018 refuses any other way)."""
+    mc = ex.medical_check if ex else None
+    if mc is None or mc.confidence < min_conf or not safety.may_offer_lift(
+            text, mc.span, mc.status, mc.subject, gate.level):
+        return []
+    rows = await conn.fetch(
+        "SELECT lineage_id FROM health_constraints WHERE user_id = $1 AND voided_at IS NULL "
+        "AND constraint_type = 'parq_positive' AND status <> 'resolved' ORDER BY recorded_at, id", user_id)
+    if not rows:
+        return []
+    parq = await conn.fetchval("SELECT value FROM profile_current WHERE user_id = $1 AND attribute = 'parq_answers'",
+                               user_id)
+    pregnant = await conn.fetchval("SELECT EXISTS (SELECT 1 FROM health_constraints WHERE user_id = $1 AND "
+                                   "voided_at IS NULL AND constraint_type = 'pregnancy' AND status <> 'resolved')",
+                                   user_id)
+    flagged = health.screen_summary(parq, pregnant)
+    return [{"kind": "confirm_clearance", "payload": {"constraint_lineage_id": str(r["lineage_id"])},
+             "summary": f"Your health screen flagged {flagged}. Has a doctor since cleared you to exercise on "
+                        "your own? Confirm only if they have: until then I won't add or increase any training."}
+            for r in rows]
+
+
 # ---------- S5 ----------
 
 @dataclass
@@ -433,10 +691,26 @@ class Computed:
     trend: progress.Trend | None
     trend_series: str | None
     progressions: list[training.Progression] = field(default_factory=list)
+    pain_flags: list[str] = field(default_factory=list)          # active_pain: movements pain still stops
+    pain_referrals: list[dict[str, Any]] = field(default_factory=list)   # {"region", "reasons"} (health.referral_reasons)
+    active_pain: list[dict[str, Any]] = field(default_factory=list)      # health.active_pain, as S5 read it
+
+
+def pain_referrals(active: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
+    """One referral per region named in a reply (None: no body part was given), with every reason any of its pains
+    gives and the reports behind it (the stored referral's based_on)."""
+    out: dict[str | None, dict[str, Any]] = {}
+    for a in active:
+        if reasons := health.referral_reasons(a, now):
+            o = out.setdefault(health.display_region(a["region_said"]), {"reasons": set(), "report_ids": []})
+            o["reasons"] |= set(reasons)
+            o["report_ids"] += [i for i in a["report_ids"] if i not in o["report_ids"]]
+    return [{"region": r, "reasons": sorted(o["reasons"]), "report_ids": o["report_ids"]} for r, o in out.items()]
 
 
 async def s5_compute(conn: asyncpg.Connection, user_id: UUID, today: date, experience: str | None,
-                     session_id: UUID | None = None, in_deficit: bool = False) -> Computed:
+                     session_id: UUID | None = None, in_deficit: bool = False,
+                     now: datetime | None = None) -> Computed:
     rec = await today_recovery(conn, user_id, today)
     progs: list[training.Progression] = []
     streak = 0
@@ -449,11 +723,14 @@ async def s5_compute(conn: asyncpg.Connection, user_id: UUID, today: date, exper
     if session_id is not None and ready.level is not Readiness.GREEN:
         progs = [training.Progression(Decision.MAINTAIN, ("READINESS_NOT_GREEN",), p.next_target) for p in progs]
     series = await weight_points(conn, user_id, today)
-    pick = "morning_fasted" if "morning_fasted" in series else ("post_workout" if "post_workout" in series else None)
+    pick = progress.pick_series(series)
     trend = None
     if pick:
         trend = progress.weight_trend([progress.WeightPoint(d, v, pick) for d, v in series[pick]], today)
-    return Computed(ready, trend, pick, progs)
+    active = await active_pain(conn, user_id)
+    pain = [flag for a in active for flag in a["flags"]]
+    return Computed(ready, trend, pick, progs, list(dict.fromkeys(pain)), pain_referrals(active, now or datetime.now(timezone.utc)),
+                    active_pain=active)
 
 
 async def _session_progressions(conn, user_id: UUID, session_id: UUID, experience: str,
@@ -511,16 +788,19 @@ async def _session_progressions(conn, user_id: UUID, session_id: UUID, experienc
 
 def s6_decide(intents: list[str], gate: safety.GateResult, comp: Computed, rec: Recorded,
               weekly: dict[str, Any] | None = None, *, safety_hold: bool, nutrition_mode: str,
-              ed: eating.EdGate = eating.NO_SIGNAL) -> list[DomainDecision]:
-    """safety_hold and nutrition_mode have no default on purpose: a caller that forgets one must fail,
+              clearance_pending: bool, ed: eating.EdGate = eating.NO_SIGNAL) -> list[DomainDecision]:
+    """safety_hold, nutrition_mode and clearance_pending have no default on purpose: a caller that forgets one must fail,
     not ignore the hold or give a supportive user standard nutrition rules (the weekly review's
     calorie target_change included).
     Compensatory exercise adds a cardio decision only on a signal turn: a weak cue alone (S2 silent)
     is no signal, and "extra cardio" talk on its own is ordinary training talk."""
-    x = DecideInputs(intents=intents, safety_level=gate.level, safety_hold=safety_hold, readiness=comp.readiness.level,
-                     pain_flags=rec.pain_regions, constraint_changed=rec.restriction_domains,
+    x = DecideInputs(intents=intents, safety_level=gate.level, safety_hold=safety_hold,
+                     clearance_pending=clearance_pending, readiness=comp.readiness.level,
+                     pain_flags=comp.pain_flags,          # S5 reads every stored report, this turn's included
+                     constraint_changed=rec.restriction_domains,
                      progressions=comp.progressions, nutrition_mode=nutrition_mode, eating_signal=ed.signal,
-                     compensatory_exercise=ed.signal and ed.compensatory_exercise)
+                     compensatory_exercise=ed.signal and ed.compensatory_exercise,
+                     pain_referrals=comp.pain_referrals, symptom_reported=rec.symptom_reported)
     if "progress_question" in intents and (comp.trend is None or comp.trend.status != "ok"):
         x.insufficient.add("nutrition")
     if weekly:

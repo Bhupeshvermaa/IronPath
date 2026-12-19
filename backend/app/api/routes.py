@@ -4,19 +4,22 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import Any, Literal
+from datetime import date
+from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 import asyncpg
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from ..auth import token_hash
 from ..db import user_tx
+from ..domain import diet, eating, health, progress, safety, supplements
 from .auth_routes import NO_USER, bearer
 from ..lock import LockBusy
 from ..pipeline.orchestrator import Deps, RetryExtractionFailed, emit_error, error_status_emitted, run_chat_turn
+from ..pipeline.retrieve import profile_value_ok, weight_points
 
 log = logging.getLogger("ironpath")
 router = APIRouter(prefix="/api/v1")
@@ -64,6 +67,618 @@ async def me(user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> dic
         raise HTTPException(404)
     return {"user_id": str(u["id"]), "email": u["email"], "timezone": u["timezone"],
             "onboarding_stage": u["onboarding_stage"]}
+
+
+@router.get("/coach/history")
+async def history(limit: int = Query(20, ge=1, le=50), before: UUID | None = None,
+                  user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> dict[str, Any]:
+    """The user's chat, one page at a time, oldest first within the page. Pass `before` = the page's
+    `next_before` to get the page before it; null means there is nothing older. A coach message carries
+    the payload the client got when it was sent (`reply`): card and recommendation states are as they
+    were then, not now."""
+    async with user_tx(d.db.api, user) as conn:
+        cursor = None
+        if before is not None:
+            cursor = await conn.fetchrow(
+                "SELECT created_at, id FROM coaching_messages WHERE id = $1 AND user_id = $2", before, user)
+            if cursor is None:
+                raise HTTPException(404, "no such message")
+        rows = await conn.fetch(
+            "SELECT id, role, content, structured, created_at FROM coaching_messages "
+            "WHERE user_id = $1 AND ($2::timestamptz IS NULL OR (created_at, id) < ($2, $3)) "
+            "ORDER BY created_at DESC, id DESC LIMIT $4",
+            user, cursor and cursor["created_at"], cursor and cursor["id"], limit + 1)
+    more = len(rows) > limit
+    page = list(reversed(rows[:limit]))
+    return {
+        "messages": [{"id": str(r["id"]), "role": r["role"], "text": r["content"],
+                      "created_at": r["created_at"].isoformat(),
+                      "reply": r["structured"] if r["role"] != "user" else None} for r in page],
+        "next_before": str(page[0]["id"]) if more else None,
+    }
+
+
+# ---------- Onboarding (spec §3 Screen 1): five stages, each saved on Next with PATCH /profile ----------
+ONBOARDING_STAGES = 5
+GoalType = Literal["fat_loss", "recomposition", "muscle_gain", "strength", "endurance", "general_fitness"]
+SuccessChip = Literal["smaller_waist", "stronger", "more_energy", "better_fitness", "appearance"]
+
+
+class GoalStage(BaseModel):
+    """Stage 1. The spec's free-text "what success looks like" is not taken yet: it would reach the coach's
+    packet without the S1 safety and eating-cue checks a chat message gets."""
+    stage: Literal["goal"]
+    primary_goal: GoalType
+    secondary_goals: list[GoalType] = Field(default_factory=list, max_length=3)
+    success: list[SuccessChip] = Field(default_factory=list, max_length=5)
+    target_date: date | None = None
+
+    @model_validator(mode="after")
+    def _distinct(self) -> "GoalStage":
+        if self.primary_goal in self.secondary_goals or len(set(self.secondary_goals)) != len(self.secondary_goals):
+            raise ValueError("secondary goals must differ from the primary goal and from each other")
+        if len(set(self.success)) != len(self.success):
+            raise ValueError("success chips must not repeat")
+        return self
+
+
+class BodyStage(BaseModel):
+    """Stage 2. Birth date is taken at signup (18+ check), so it is not asked again. Weight and waist are kg
+    and cm. "Prefer not to say" is sex_for_energy = undisclosed. The weight and waist bounds only catch typos."""
+    stage: Literal["body"]
+    sex_for_energy: Literal["female", "male", "undisclosed"]
+    height_cm: float = Field(ge=120, le=230)                 # profile_attributes.height_cm schema
+    weight_kg: float = Field(ge=30, le=300)
+    weighed: Literal["morning_before_food", "other"]
+    waist_cm: float | None = Field(default=None, ge=40, le=200)
+
+
+class TrainingStage(BaseModel):
+    """Stage 3. Equipment is the home kit (asked for home or both; a gym has its own), in the exercise
+    library's words (exercises.equipment; the route checks them). Ticking nothing means bodyweight only.
+    Current routine (free text) and other activity are not taken yet."""
+    stage: Literal["training"]
+    experience: Literal["beginner", "intermediate", "advanced"]
+    training_days: int = Field(ge=1, le=7)                    # profile_attributes schemas
+    session_minutes: int = Field(ge=10, le=180)
+    training_location: Literal["gym", "home", "both"]
+    equipment: list[str] = Field(default_factory=list, max_length=30)
+
+    @model_validator(mode="after")
+    def _gym_has_its_own(self) -> "TrainingStage":
+        if self.training_location == "gym" and self.equipment:
+            raise ValueError("equipment is asked only for training at home")
+        return self
+
+
+# A short food name: letters, spaces, hyphens, apostrophes; at most four words ("kidney beans", "groundnut oil").
+FoodName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=40,
+                                            pattern=r"^[A-Za-z][A-Za-z'-]*(?: +[A-Za-z'-]+){0,3}$")]
+
+
+DietPattern = Literal["vegetarian", "eggetarian", "vegan", "jain", "pescatarian", "non_vegetarian"]
+Weekday = Annotated[int, Field(ge=1, le=7)]                  # ISO: Monday is 1 (diet._weekdays, retrieve's isoweekday)
+
+
+class WeekdayRule(BaseModel):
+    """"Vegetarian on Tue, Thu": a stricter pattern on some days, on top of the diet pattern."""
+    pattern: DietPattern
+    weekdays: list[Weekday] = Field(min_length=1, max_length=7)
+
+
+# A product or compound name as printed: letters, digits and the marks labels use ("Vitamin D3 60K",
+# "Omega-3", "Zinc + Magnesium", "MuscleBlaze Biozyme (Whey)").
+SupplementText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=60,
+                                                  pattern=r"^[A-Za-z0-9][A-Za-z0-9 '&+.,()/-]*$")]
+
+
+class SupplementIn(BaseModel):
+    """One supplement the user takes now, with the dose on its label (spec §1B: ask for the label dose) and how
+    often they take it (stored in supplements.timing). The dose is per time taken: 60,000 IU vitamin D "monthly"
+    and "daily" differ fifteen-fold against an upper limit, so how often is required. Elemental amounts are not
+    asked (few people know them)."""
+    product_name: SupplementText
+    compound: SupplementText                                  # what it is: "whey protein", "magnesium glycinate"
+    dose_amount: float = Field(gt=0, le=100000)               # 60,000 IU vitamin D is a common label dose
+    dose_unit: Literal["g", "mg", "mcg", "IU", "ml", "capsule", "tablet", "scoop", "sachet", "drop"]
+    how_often: Literal["daily", "twice_daily", "alternate_days", "weekly", "fortnightly", "monthly", "as_needed"]
+
+
+class FoodStage(BaseModel):
+    """Stage 4: diet pattern, allergies (asked yes or no, then the list) and foods excluded, then who cooks,
+    meals per day and budget. Each food becomes its own diet_rules row in domain/diet.py's shape,
+    {"food": name}, so chat can later offer to remove one (remove_diet_rule matches by containment). An
+    allergy is strictness = medical (spec); an excluded food is strict. Weekday rules are weekday_pattern rows,
+    {"pattern", "weekdays"}, one per pattern (the days of two rules for one pattern are merged). S4 applies one
+    only on its days, alongside the diet pattern, so the stricter of the two wins: a weekday rule must therefore
+    rule out something the diet pattern allows, and cannot cover every day. Who cooks, meals per day and budget
+    are optional (the spec does not star them) and are profile facts in the profile_attributes schemas
+    (0009, 0015); left out means skipped, so nothing is written and an earlier answer, from the form or
+    from chat, stays. Supplements are the ones taken now (status taking), one row each, keyed by product
+    name; a product the form names replaces the current row for it, from the form or from chat (a dose is not a
+    restriction, so no Confirm), and one taken off the form is voided only if the form wrote it. Cuisine is not
+    taken yet (no column for it)."""
+    stage: Literal["food"]
+    diet_pattern: DietPattern
+    has_allergies: bool
+    allergies: list[FoodName] = Field(default_factory=list, max_length=20)
+    excluded_foods: list[FoodName] = Field(default_factory=list, max_length=20)
+    who_cooks: Literal["self", "family_or_cook", "mess_or_tiffin", "order_in"] | None = None
+    meals_per_day: int | None = Field(default=None, ge=1, le=8)            # profile_attributes.meal_frequency
+    food_budget: Literal["low", "medium", "high"] | None = None
+    weekday_rules: list[WeekdayRule] = Field(default_factory=list, max_length=7)
+    supplements: list[SupplementIn] = Field(default_factory=list, max_length=15)
+
+    @model_validator(mode="after")
+    def _answered(self) -> "FoodStage":
+        if self.has_allergies != bool(self.allergies):
+            raise ValueError("list the allergies when has_allergies is true, and none when it is false")
+        for pattern, days in self.weekday_days().items():
+            if not diet.PATTERN_EXCLUDES[pattern] - diet.PATTERN_EXCLUDES[self.diet_pattern]:
+                raise ValueError(f"{pattern} on some days adds nothing to a {self.diet_pattern} diet")
+            if len(days) == 7:
+                raise ValueError(f"{pattern} every day is a diet pattern, not a weekday rule")
+        names = [_product_key(x.product_name) for x in self.supplements]
+        if len(set(names)) != len(names):
+            raise ValueError("each supplement once: put both doses of one product in chat")
+        return self
+
+    def weekday_days(self) -> dict[str, list[int]]:
+        """Days per pattern, merged and sorted."""
+        days: dict[str, set[int]] = {}
+        for r in self.weekday_rules:
+            days.setdefault(r.pattern, set()).update(r.weekdays)
+        return {p: sorted(d) for p, d in sorted(days.items())}
+
+
+def _needs_chat(names: list[str]) -> bool:
+    """A name that reads as a disordered-eating cue ("starve myself", "no food tomorrow") or a red-flag symptom.
+    Typed in chat, the same words would go through the eating gate (support card, supportive mode) or the
+    safety gate; the form has neither, so it refuses them and sends the user to chat. Fail closed."""
+    return any(any(c.live for c in eating.ed_cues(n))
+               or any(not f.negated and f.subject == "self" for f in safety.s1_flags(n)) for n in names)
+
+
+def _one_space(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _supplement_value(x: SupplementIn) -> dict[str, Any]:
+    """The stored columns, in the form _supplement_row reads them back. The dose is not rounded (0.0025 mg is a
+    real B12 label dose); it is stored as the decimal the user typed, Decimal(str(x)), not the float's binary
+    expansion."""
+    return {"product_name": _one_space(x.product_name), "compound": _one_space(x.compound).lower(),
+            "dose_amount": x.dose_amount, "dose_unit": x.dose_unit, "how_often": x.how_often}
+
+
+def _supplement_row(r) -> dict[str, Any]:
+    return {"product_name": r["product_name"], "compound": r["compound"],
+            "dose_amount": float(r["dose_amount"]) if r["dose_amount"] is not None else None,
+            "dose_unit": r["dose_unit"], "how_often": r["timing"]}
+
+
+def _product_key(name: str) -> str:
+    return _one_space(name).lower()
+
+
+def _food_names(names: list[str]) -> list[str]:
+    """Lower case, single spaces, each once, in the order given."""
+    return list(dict.fromkeys(" ".join(n.lower().split()) for n in names))
+
+
+PARQ_QUESTIONS, PARQ_ALSO, BODY_REGIONS = health.PARQ_QUESTIONS, health.PARQ_ALSO, health.BODY_REGIONS
+SEVERE_PAIN_FROM = safety.SEVERE_PAIN_FROM    # † a red flag in chat (S1 or S2): the form sends it there
+
+
+class ParqAnswers(BaseModel):
+    """All seven answered, yes or no (spec: needed before a plan)."""
+    heart_condition_or_high_bp: bool
+    chest_pain: bool
+    dizziness_or_fainting: bool
+    other_chronic_condition: bool
+    prescribed_medication: bool
+    bone_joint_problem: bool
+    supervised_activity_only: bool
+
+
+class InjuryIn(BaseModel):
+    """One injury or pain from the body map. No free text: a description would need S1 and encryption."""
+    region: Literal[BODY_REGIONS]                                  # type: ignore[valid-type]
+    kind: Literal["injury", "pain"]
+    provoking_movements: list[str] = Field(default_factory=list, max_length=10)   # the library's movement patterns
+    intensity: int = Field(ge=0, le=10)
+    onset_date: date | None = None     # when it began, if the user says (counts toward the referral's 7 days)
+
+
+class HealthStage(BaseModel):
+    """Stage 5, which finishes onboarding: PAR-Q+ answers and injuries or pain (asked yes or no, then the
+    list) are needed; typical sleep, stress and the photo and analytics consents can be skipped. Health-data
+    consent was given at signup. Saved once: after it, PATCH /profile refuses (changes go through chat)."""
+    stage: Literal["health"]
+    parq: ParqAnswers
+    has_injuries: bool
+    injuries: list[InjuryIn] = Field(default_factory=list, max_length=10)
+    # spec §1B: a pregnancy declared at onboarding means no deficit and a doctor's clearance. None: not asked
+    # (the client asks unless sex_for_energy is male) or prefer not to say.
+    pregnant: bool | None = None
+    sleep_typical_hours: float | None = Field(default=None, ge=2, le=14)    # profile_attributes schemas (0009)
+    stress_typical: int | None = Field(default=None, ge=1, le=5)
+    progress_photos_consent: bool | None = None
+    product_analytics_consent: bool | None = None
+
+    @model_validator(mode="after")
+    def _answered(self) -> "HealthStage":
+        if self.has_injuries != bool(self.injuries):
+            raise ValueError("list the injuries when has_injuries is true, and none when it is false")
+        regions = [(i.region, i.kind) for i in self.injuries]
+        if len(set(regions)) != len(regions):
+            raise ValueError("each region and kind once")
+        return self
+
+
+OnboardingStage = Annotated[GoalStage | BodyStage | TrainingStage | FoodStage | HealthStage,
+                            Field(discriminator="stage")]
+STAGE_NUMBER = {"goal": 1, "body": 2, "training": 3, "food": 4, "health": 5}
+FOOD_FACTS = {"who_cooks": "who_cooks", "meals_per_day": "meal_frequency", "food_budget": "food_budget"}  # field: attribute
+WEIGHED_SERIES = {"morning_before_food": "morning_fasted", "other": "unspecified"}   # series never mix
+ONBOARDING = {"context": "onboarding"}     # marks the onboarding weight and waist rows (measurements.conditions)
+
+
+async def _save_profile_fact(conn, user: UUID, attribute: str, value: Any, today: date) -> None:
+    """Sets one profile attribute as a form fact. The same value writes nothing; a new one voids the current
+    fact and supersedes it; None voids it."""
+    old = await conn.fetchrow("SELECT id, value FROM profile_current WHERE user_id = $1 AND attribute = $2",
+                              user, attribute)
+    if (old["value"] if old else None) == value:
+        return
+    if old and await conn.execute("UPDATE profile_facts SET voided_at = now() WHERE id = $1 AND voided_at IS NULL",
+                                  old["id"]) != "UPDATE 1":
+        raise HTTPException(409, "changed in chat at the same moment: send it again")   # not a 500
+    if value is not None:
+        await conn.execute(
+            "INSERT INTO profile_facts (user_id, attribute, value, effective_from, capture_method, supersedes_id) "
+            "VALUES ($1,$2,$3,$4,'form',$5)", user, attribute, value, today, old and old["id"])
+
+
+async def _onboarding_measurement(conn, user: UUID, metric: str):
+    return await conn.fetchrow(
+        "SELECT id, value, unit, series, local_date FROM measurements WHERE user_id = $1 AND metric = $2 "
+        "AND voided_at IS NULL AND conditions @> $3 ORDER BY recorded_at DESC LIMIT 1", user, metric, ONBOARDING)
+
+
+async def _save_onboarding_measurement(conn, user: UUID, metric: str, value: float | None, unit: str,
+                                       series: str | None, today: date) -> None:
+    """Like _save_profile_fact, for the one weight or waist reading onboarding takes. Later readings (logger,
+    chat) are separate rows and are never touched here."""
+    old = await _onboarding_measurement(conn, user, metric)
+    if old and value is not None and (float(old["value"]), old["series"]) == (round(value, 2), series):
+        return
+    if old:
+        await conn.execute("UPDATE measurements SET voided_at = now() WHERE id = $1", old["id"])
+    if value is not None:
+        await conn.execute(
+            "INSERT INTO measurements (user_id, metric, value, unit, measured_at, local_date, series, conditions, "
+            "capture_method, supersedes_id) VALUES ($1,$2,$3,$4, now(), $5, $6, $7, 'form', $8)",
+            user, metric, value, unit, today, series, ONBOARDING, old and old["id"])
+
+
+async def _profile(conn, user: UUID) -> dict[str, Any]:
+    stage = await conn.fetchval("SELECT onboarding_stage FROM users WHERE id = $1", user)
+    goals = await conn.fetch(
+        "SELECT goal_type, target_date FROM goals WHERE user_id = $1 AND voided_at IS NULL AND status = 'active' "
+        "ORDER BY priority, recorded_at", user)
+    facts = {r["attribute"]: r["value"] for r in await conn.fetch(
+        "SELECT attribute, value FROM profile_current WHERE user_id = $1 "
+        "AND attribute IN ('success_definition','sex_for_energy','height_cm','experience_level','training_days',"
+        "'session_minutes','training_location','equipment','who_cooks','meal_frequency','food_budget',"
+        "'parq_answers','sleep_typical_hours','stress_typical')", user)}
+    goal = None
+    if goals:
+        goal = {"primary_goal": goals[0]["goal_type"],
+                "target_date": goals[0]["target_date"].isoformat() if goals[0]["target_date"] else None,
+                "secondary_goals": [g["goal_type"] for g in goals[1:]], "success": facts.get("success_definition") or []}
+    weight = await _onboarding_measurement(conn, user, "body_weight")
+    waist = await _onboarding_measurement(conn, user, "waist")
+    body = None
+    if weight or "sex_for_energy" in facts or "height_cm" in facts:
+        body = {"sex_for_energy": facts.get("sex_for_energy"), "height_cm": facts.get("height_cm"),
+                "weight_kg": float(weight["value"]) if weight else None,
+                "weighed": {v: k for k, v in WEIGHED_SERIES.items()}.get(weight["series"]) if weight else None,
+                "waist_cm": float(waist["value"]) if waist else None}
+    training = None
+    if "training_location" in facts or "experience_level" in facts:
+        kit = facts.get("equipment")
+        training = {"experience": facts.get("experience_level"), "training_days": facts.get("training_days"),
+                    "session_minutes": facts.get("session_minutes"),
+                    "training_location": facts.get("training_location"),
+                    "equipment": [e for e in kit if e != "none"] if kit else []}
+    rules = await _form_diet_rules(conn, user)
+    chat = await conn.fetch(
+        "SELECT rule_type, value FROM diet_rules WHERE user_id = $1 AND voided_at IS NULL AND active "
+        "AND capture_method = 'chat_extraction' "
+        "AND rule_type IN ('pattern','weekday_pattern','allergy','intolerance','exclude_food')", user)
+    taking = await _taking_supplements(conn, user)
+    food = None
+    if rules or chat or taking or any(a in facts for a in FOOD_FACTS.values()):
+        pattern = next((r["value"]["pattern"] for r in rules if r["rule_type"] == "pattern"), None)
+        # sorted: one save writes them in one transaction (same recorded_at), so row order means nothing
+        allergies = sorted(r["value"]["food"] for r in rules if r["rule_type"] == "allergy")
+        food = {"diet_pattern": pattern, "has_allergies": bool(allergies), "allergies": allergies,
+                "excluded_foods": sorted(r["value"]["food"] for r in rules if r["rule_type"] == "exclude_food"),
+                "weekday_rules": sorted(({"pattern": r["value"]["pattern"], "weekdays": r["value"]["weekdays"]}
+                                         for r in rules if r["rule_type"] == "weekday_pattern"),
+                                        key=lambda w: w["pattern"]),
+                # read-only: learned in chat, still guarding the coach; taking one off needs chat and Confirm
+                "from_chat": {
+                    "diet_patterns": sorted({r["value"]["pattern"] for r in chat if r["rule_type"] == "pattern"}),
+                    "weekday_rules": sorted(({"pattern": r["value"]["pattern"], "weekdays": r["value"]["weekdays"]}
+                                             for r in chat if r["rule_type"] == "weekday_pattern"),
+                                            key=lambda w: (w["pattern"], w["weekdays"])),
+                    "allergies": sorted({f for r in chat if r["rule_type"] in ("allergy", "intolerance")
+                                         for f in diet.rule_foods(r["value"])}),
+                    "excluded_foods": sorted({f for r in chat if r["rule_type"] == "exclude_food"
+                                              for f in diet.rule_foods(r["value"])}),
+                    "supplements": sorted((_supplement_row(r) for r in taking if r["capture_method"] != "form"),
+                                          key=lambda x: x["product_name"].lower())},
+                "supplements": sorted((_supplement_row(r) for r in taking if r["capture_method"] == "form"),
+                                      key=lambda x: x["product_name"].lower()),
+                **{field: facts[attribute] if attribute in facts and profile_value_ok(attribute, facts[attribute])
+                   else None for field, attribute in FOOD_FACTS.items()}}       # resume never prefills a 422
+    screen = None
+    if "parq_answers" in facts and health.parq_ok(facts["parq_answers"]):
+        constraints = await conn.fetch(
+            "SELECT h.constraint_type, h.body_region, h.provoking_movements, h.status, h.capture_method, h.onset_date, "
+            "(SELECT s.intensity FROM symptom_reports s WHERE s.constraint_id = h.lineage_id AND s.voided_at IS NULL "
+            " ORDER BY s.reported_at DESC, s.id DESC LIMIT 1) AS intensity "
+            "FROM health_constraints h WHERE h.user_id = $1 AND h.voided_at IS NULL AND h.status <> 'resolved' "
+            "ORDER BY h.recorded_at, h.id", user)
+        consents = {r["consent"]: r["granted"] for r in await conn.fetch(
+            "SELECT DISTINCT ON (consent) consent, granted FROM user_consents WHERE user_id = $1 "
+            "ORDER BY consent, recorded_at DESC, id DESC", user)}
+        injuries = sorted(({"region": c["body_region"], "kind": c["constraint_type"],
+                            "provoking_movements": list(c["provoking_movements"]), "intensity": c["intensity"],
+                            "onset_date": c["onset_date"].isoformat() if c["onset_date"] else None,
+                            "from_chat": c["capture_method"] != "form"}
+                           for c in constraints if c["constraint_type"] in ("injury", "pain")),
+                          key=lambda i: (i["region"] or "", i["kind"]))
+        screen = {"parq": facts["parq_answers"],
+                  # a PAR-Q+ yes: a doctor's clearance before the first plan (spec §3); nothing clears it yet
+                  "needs_doctor_clearance": any(c["constraint_type"] == "parq_positive" for c in constraints),
+                  "medical_flags": sorted({c["constraint_type"] for c in constraints
+                                           if c["constraint_type"] in ("condition", "medication_flag", "pregnancy")}),
+                  "has_injuries": bool(injuries), "injuries": injuries,
+                  "sleep_typical_hours": facts.get("sleep_typical_hours"), "stress_typical": facts.get("stress_typical"),
+                  "progress_photos_consent": consents.get("progress_photos"),
+                  "product_analytics_consent": consents.get("product_analytics")}
+    return {"onboarding_stage": stage, "onboarding_stages": ONBOARDING_STAGES, "goal": goal, "body": body,
+            "training": training, "food": food, "health": screen}
+
+
+@router.get("/profile")
+async def get_profile(user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> dict[str, Any]:
+    """What onboarding has saved so far, so the client can resume where the user left off."""
+    async with user_tx(d.db.api, user) as conn:
+        return await _profile(conn, user)
+
+
+@router.patch("/profile")
+async def patch_profile(body: OnboardingStage, user: UUID = Depends(current_user),
+                        d: Deps = Depends(deps)) -> dict[str, Any]:
+    """Saves one onboarding stage (goal and body so far) and moves onboarding_stage on; going back to a stage
+    never moves it back, and a stage needs the one before it. Saving the same answers again changes nothing.
+    A changed answer is a correction: the old fact is voided and the new one supersedes it. After onboarding,
+    changes go through chat (a goal change needs its Confirm card) or the logger, so this route refuses them."""
+    number = STAGE_NUMBER[body.stage]
+    async with user_tx(d.db.api, user) as conn:
+        # FOR UPDATE: one save per user at a time. A double tap or a retried PATCH waits, then reads what the
+        # first one committed and writes nothing (no duplicate rules, no 500 on voiding a voided row).
+        u = await conn.fetchrow("SELECT onboarding_stage, (now() AT TIME ZONE timezone)::date AS today "
+                                "FROM users WHERE id = $1 FOR UPDATE", user)
+        if u is None:
+            raise HTTPException(404)
+        if u["onboarding_stage"] >= ONBOARDING_STAGES:
+            raise HTTPException(409, "onboarding is finished: make changes in chat")
+        if u["onboarding_stage"] < number - 1:
+            raise HTTPException(409, f"finish stage {u['onboarding_stage'] + 1} first")
+        if isinstance(body, GoalStage):
+            await _save_goal_stage(conn, user, body, u["today"])
+        elif isinstance(body, TrainingStage):
+            await _save_training_stage(conn, user, body, u["today"])
+        elif isinstance(body, FoodStage):
+            await _save_food_stage(conn, user, body, u["today"])
+        elif isinstance(body, HealthStage):
+            await _save_health_stage(conn, user, body, u["today"], d.settings.privacy_policy_version)
+        else:
+            await _save_profile_fact(conn, user, "sex_for_energy", body.sex_for_energy, u["today"])
+            await _save_profile_fact(conn, user, "height_cm", round(body.height_cm, 1), u["today"])
+            await _save_onboarding_measurement(conn, user, "body_weight", body.weight_kg, "kg",
+                                               WEIGHED_SERIES[body.weighed], u["today"])
+            await _save_onboarding_measurement(conn, user, "waist", body.waist_cm, "cm", None, u["today"])
+        await conn.execute("UPDATE users SET onboarding_stage = greatest(onboarding_stage, $2) WHERE id = $1",
+                           user, number)
+        return await _profile(conn, user)
+
+
+async def _save_health_stage(conn, user: UUID, body: HealthStage, today: date, policy_version: str) -> None:
+    """Runs once (the stage finishes onboarding). Injury rows are health_constraints with a symptom_reports row
+    for the 0-10 (constraint_id holds the constraint's lineage), so pain history starts here. description_enc
+    is empty: the form takes no free text. Every constraint is active; only a confirmed card or chat resolves one."""
+    if any(i.intensity >= SEVERE_PAIN_FROM for i in body.injuries):
+        raise HTTPException(422, {"code": "say_it_in_chat",
+                                  "message": "Pain that bad needs a proper look: tell the coach in chat first."})
+    patterns = {r["p"] for r in await conn.fetch("SELECT DISTINCT movement_pattern AS p FROM exercises")}
+    born = await conn.fetchval("SELECT birth_date FROM users WHERE id = $1", user)
+    if any(i.onset_date is not None and not (max(born, health.EARLIEST_ONSET) <= i.onset_date <= today)
+           for i in body.injuries):
+        raise HTTPException(422, "onset_date must be a date between your birth date and today")
+    unknown = sorted({m for i in body.injuries for m in i.provoking_movements} - patterns)
+    if unknown:
+        raise HTTPException(422, f"unknown movements: {', '.join(unknown)}; choose from {', '.join(sorted(patterns))}")
+    answers = body.parq.model_dump()
+    await _save_profile_fact(conn, user, "parq_answers", answers, today)
+    yes = [q for q in PARQ_QUESTIONS if answers[q]]
+    types = (["parq_positive"] if yes or body.pregnant else []) + sorted(
+        {PARQ_ALSO[q] for q in yes if q in PARQ_ALSO} | ({"pregnancy"} if body.pregnant else set()))
+    for t in types:
+        await conn.execute(
+            "INSERT INTO health_constraints (user_id, constraint_type, description_enc, status, onset_date, "
+            "capture_method) VALUES ($1,$2,'\\x'::bytea,'active',NULL,'form')", user, t)
+    for i in body.injuries:
+        lineage = await conn.fetchval(
+            "INSERT INTO health_constraints (user_id, constraint_type, body_region, description_enc, "
+            "provoking_movements, status, onset_date, capture_method) VALUES ($1,$2,$3,'\\x'::bytea,$4,'active',$5,"
+            "'form') RETURNING lineage_id", user, i.kind, i.region, sorted(set(i.provoking_movements)), i.onset_date)
+        await conn.execute(
+            "INSERT INTO symptom_reports (user_id, constraint_id, reported_at, body_region, kind, intensity, "
+            "onset_date, capture_method) VALUES ($1,$2,now(),$3,'pain',$4,$5,'form')",
+            user, lineage, i.region, i.intensity, i.onset_date)
+    for attribute in ("sleep_typical_hours", "stress_typical"):
+        if getattr(body, attribute) is not None:
+            await _save_profile_fact(conn, user, attribute, getattr(body, attribute), today)
+    for consent, granted in (("progress_photos", body.progress_photos_consent),
+                             ("product_analytics", body.product_analytics_consent)):
+        if granted is not None:
+            await conn.execute("INSERT INTO user_consents (user_id, consent, granted, policy_version) "
+                               "VALUES ($1,$2,$3,$4)", user, consent, granted, policy_version)
+
+
+async def _current_supplements(conn, user: UUID) -> list[Any]:
+    """Every current supplement row, any status (taking, stopped, declined, considering), from any source."""
+    return await conn.fetch(
+        "SELECT id, product_name, compound, dose_amount, dose_unit, timing, status, capture_method FROM supplements "
+        "WHERE user_id = $1 AND voided_at IS NULL ORDER BY recorded_at, id", user)
+
+
+async def _taking_supplements(conn, user: UUID) -> list[Any]:
+    """Current supplements the user takes, from any source."""
+    return [r for r in await _current_supplements(conn, user) if r["status"] == "taking"]
+
+
+async def _save_supplements(conn, user: UUID, wanted: list[SupplementIn]) -> None:
+    """The form's answer for each product it names replaces every current row for that product, whoever wrote
+    it and whatever its status ("declined" in chat, then "taking" on the form: the form is the newer answer), and
+    supersedes the newest. Only one current form row with the same values counts as the same answer. A product
+    taken off the form is voided if the form wrote it; chat rows for it stay (taking one off needs chat)."""
+    current: dict[str, list[Any]] = {}
+    for r in await _current_supplements(conn, user):
+        current.setdefault(_product_key(r["product_name"]), []).append(r)
+    named = set()
+    for x in wanted:
+        v = _supplement_value(x)
+        key = _product_key(v["product_name"])
+        named.add(key)
+        rows = current.get(key, [])
+        if (len(rows) == 1 and rows[0]["capture_method"] == "form" and rows[0]["status"] == "taking"
+                and _supplement_row(rows[0]) == v):
+            continue                                          # same answer (a new spelling of the name is a change)
+        for r in rows:
+            await conn.execute("UPDATE supplements SET voided_at = now() WHERE id = $1 AND voided_at IS NULL", r["id"])
+        await conn.execute(
+            "INSERT INTO supplements (user_id, product_name, compound, dose_amount, dose_unit, timing, status, "
+            "capture_method, supersedes_id) VALUES ($1,$2,$3,$4::numeric,$5,$6,'taking','form',$7)",
+            user, v["product_name"], v["compound"], str(v["dose_amount"]), v["dose_unit"], v["how_often"],
+            rows[-1]["id"] if rows else None)
+    for key, rows in current.items():
+        if key not in named:
+            for r in rows:
+                if r["capture_method"] == "form" and r["status"] == "taking":
+                    await conn.execute("UPDATE supplements SET voided_at = now() WHERE id = $1 AND voided_at IS NULL",
+                                       r["id"])
+
+
+async def _form_diet_rules(conn, user: UUID) -> list[Any]:
+    """The food stage's own rules: active, current, entered on a form. Rules learned in chat
+    (chat_extraction) are never changed here; taking one off needs chat and its Confirm card."""
+    return await conn.fetch(
+        "SELECT id, rule_type, value, strictness FROM diet_rules WHERE user_id = $1 AND voided_at IS NULL AND active "
+        "AND capture_method = 'form' AND rule_type IN ('pattern','weekday_pattern','allergy','exclude_food') "
+        "ORDER BY recorded_at, id", user)
+
+
+async def _save_food_stage(conn, user: UUID, body: FoodStage, today: date) -> None:
+    """Same answer, nothing written. A rule the user took off the form is voided; a new one is added. A changed
+    pattern starts a new lineage rather than superseding the old one: a "remove this diet rule" card offered in
+    chat for the old pattern then fails (409) instead of removing the pattern just chosen. A rule chat already
+    holds is not added again, and a food that is an allergy is not also stored as excluded (the allergy covers
+    it), so one Confirm removes one rule. Values pass through diet.normalise_rule, the one writer of the stored
+    shape (0015's CHECK)."""
+    allergies = _food_names(body.allergies)
+    excluded = [f for f in _food_names(body.excluded_foods) if f not in allergies]
+    # "Laxatives" or "senna" as a supplement reads as chat's strong purging cue "I take laxatives"; brands,
+    # generics and diet pills are on supplements.WEIGHT_CONTROL (†), which no medical reason excuses here
+    taken = [f"I take {t}" for x in body.supplements for t in (x.product_name, x.compound)]
+    if _needs_chat(allergies + excluded + taken) or any(
+            supplements.weight_control(x.product_name, x.compound) for x in body.supplements):
+        raise HTTPException(422, {"code": "say_it_in_chat",
+                                  "message": "Tell the coach about this in chat, so it can help properly."})
+    wanted = [("pattern", {"pattern": body.diet_pattern})]
+    wanted += [("allergy", {"food": f}) for f in allergies] + [("exclude_food", {"food": f}) for f in excluded]
+    # a changed day list is a different value: the old row is voided and the new one starts its own lineage
+    wanted += [("weekday_pattern", {"pattern": p, "weekdays": d}) for p, d in body.weekday_days().items()]
+    current = await _form_diet_rules(conn, user)
+    have = {(r["rule_type"], json.dumps(r["value"], sort_keys=True)): r["id"] for r in current}
+    in_chat = {(r["rule_type"], json.dumps(r["value"], sort_keys=True)) for r in await conn.fetch(
+        "SELECT rule_type, value FROM diet_rules WHERE user_id = $1 AND voided_at IS NULL AND active "
+        "AND capture_method <> 'form'", user)}
+    keep = set()
+    for rule_type, value in wanted:
+        key = (rule_type, json.dumps(value, sort_keys=True))
+        if key in have:
+            keep.add(have[key])
+            continue
+        if key in in_chat and rule_type != "pattern":         # already guarding; a pattern is the form's answer
+            continue
+        rule = diet.normalise_rule({"rule_type": rule_type, "value": value})
+        if rule is None or rule["value"] != value:            # the form's choices are all readable shapes
+            raise HTTPException(422, f"could not read {rule_type}: {value}")
+        await conn.execute(
+            "INSERT INTO diet_rules (user_id, rule_type, value, strictness, capture_method) VALUES ($1,$2,$3,$4,'form')",
+            user, rule["rule_type"], rule["value"], rule["strictness"])
+    for r in current:                                         # taken off the form, or an old pattern
+        if r["id"] not in keep:
+            await conn.execute("UPDATE diet_rules SET voided_at = now() WHERE id = $1 AND voided_at IS NULL", r["id"])
+    await _save_supplements(conn, user, body.supplements)
+    for field, attribute in FOOD_FACTS.items():
+        if getattr(body, field) is not None:                 # skipped: leave what is there
+            await _save_profile_fact(conn, user, attribute, getattr(body, field), today)
+
+
+async def _save_training_stage(conn, user: UUID, body: TrainingStage, today: date) -> None:
+    kit = None                                               # gym: no home kit on record
+    if body.training_location != "gym":
+        library = {r["e"] for r in await conn.fetch("SELECT DISTINCT unnest(equipment) AS e FROM exercises")}
+        unknown = set(body.equipment) - library - {"none"}
+        if unknown:
+            raise HTTPException(422, f"unknown equipment: {sorted(unknown)}")
+        kit = set(body.equipment) - {"none"}
+        if "dumbbells" in kit:                               # a pair also serves one-dumbbell exercises
+            kit.add("dumbbell")
+        kit = sorted(kit) or ["none"]                        # "none" = bodyweight only, as the library marks it
+    for attribute, value in (("experience_level", body.experience), ("training_days", body.training_days),
+                             ("session_minutes", body.session_minutes),
+                             ("training_location", body.training_location), ("equipment", kit)):
+        await _save_profile_fact(conn, user, attribute, value, today)
+
+
+async def _save_goal_stage(conn, user: UUID, body: GoalStage, today: date) -> None:
+    if body.target_date is not None and body.target_date <= today:
+        raise HTTPException(422, "the target date must be after today")
+    current = await conn.fetch(
+        "SELECT id, goal_type, priority, target_date FROM goals WHERE user_id = $1 AND voided_at IS NULL "
+        "AND status = 'active' ORDER BY priority, recorded_at", user)
+    wanted = [(body.primary_goal, 1, body.target_date)] + [(g, i + 2, None) for i, g in enumerate(body.secondary_goals)]
+    for i, (goal_type, priority, target) in enumerate(wanted):
+        old = current[i] if i < len(current) else None
+        if old and (old["goal_type"], old["priority"], old["target_date"]) == (goal_type, priority, target):
+            continue
+        if old:
+            await conn.execute("UPDATE goals SET voided_at = now() WHERE id = $1", old["id"])
+        await conn.execute(
+            "INSERT INTO goals (user_id, goal_type, priority, target_date, started_on, capture_method, supersedes_id) "
+            "VALUES ($1,$2,$3,$4,$5,'form',$6)", user, goal_type, priority, target, today, old and old["id"])
+    for old in current[len(wanted):]:                    # secondary goals the user took off
+        await conn.execute("UPDATE goals SET voided_at = now() WHERE id = $1", old["id"])
+    await _save_profile_fact(conn, user, "success_definition", body.success or None, today)
 
 
 @router.post("/coach/chat", status_code=202)
@@ -134,6 +749,178 @@ async def stream(event_id: UUID, user: UUID = Depends(current_user), d: Deps = D
     return StreamingResponse(events(), media_type="text/event-stream")
 
 
+def _value(value: Any, kind: str, ref: UUID, as_of: Any) -> dict[str, Any]:
+    """The spec's dashboard value shape: every value says what it is (FACT, REC, EST) and where it came from."""
+    return {"value": value, "kind": kind, "ref": str(ref), "as_of": as_of.isoformat()}
+
+
+@router.get("/dashboard")
+async def dashboard(user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> dict[str, Any]:
+    """Spec §3 Screen 2, cards in their fixed order. Built so far: the safety banner (null when there is
+    no active safety hold), readiness, the coach note and progress. "Today" is the user's local date, taken from the
+    database clock so it agrees with the rows' own timestamps."""
+    async with user_tx(d.db.api, user) as conn:
+        u = await conn.fetchrow("SELECT timezone, (now() AT TIME ZONE timezone)::date AS today, "
+                                "nutrition_mode = 'supportive' AS supportive FROM users WHERE id = $1", user)
+        if u is None:
+            raise HTTPException(404)
+        holds = await conn.fetch(
+            "SELECT r.id, r.pattern, r.reason_code, e.occurred_at FROM movement_restrictions r "
+            "JOIN coaching_events e ON e.id = r.event_id "
+            "WHERE r.user_id = $1 AND r.status = 'active' AND r.restriction = 'safety_hold' "
+            "ORDER BY e.occurred_at, r.id", user)
+        est = await conn.fetchrow(
+            "SELECT id, value_json, computed_at FROM estimates WHERE user_id = $1 AND estimate_type = 'readiness' "
+            "AND superseded_by IS NULL AND (computed_at AT TIME ZONE $2)::date = $3 "
+            "ORDER BY computed_at DESC, id DESC LIMIT 1", user, u["timezone"], u["today"])
+        sleep = await conn.fetchrow(
+            "SELECT id, sleep_hours, local_date FROM recovery_logs WHERE user_id = $1 AND voided_at IS NULL "
+            "AND local_date = $2 AND sleep_hours IS NOT NULL ORDER BY recorded_at DESC, id DESC LIMIT 1",
+            user, u["today"])
+        # Coach note: the latest recommendation still open (proposed) or in force (active) and not past its
+        # end. Supportive nutrition mode shows no nutrition recommendation (no calorie figures, spec §1B).
+        rec = await conn.fetchrow(
+            "SELECT id, domain, rec_type, payload, rationale, based_on, status, valid_from FROM recommendations "
+            "WHERE user_id = $1 AND status IN ('proposed','active') AND (valid_until IS NULL OR valid_until > now()) "
+            "AND NOT ($2 AND domain = 'nutrition') ORDER BY valid_from DESC, id DESC LIMIT 1", user, u["supportive"])
+        series = {} if u["supportive"] else await weight_points(conn, user, u["today"])
+        waist = await conn.fetchrow(
+            "SELECT id, value, unit, local_date FROM measurements WHERE user_id = $1 AND voided_at IS NULL "
+            "AND metric = 'waist' ORDER BY local_date DESC, measured_at DESC, id DESC LIMIT 1", user)
+    safety = None
+    if holds:
+        safety = {"holds": [_value({"pattern": h["pattern"], "reason_code": h["reason_code"]}, "REC", h["id"],
+                                   h["occurred_at"]) for h in holds],
+                  "emergency_number": d.emergency_number}
+    readiness = {
+        "state": "ready" if est else "check_in",          # check_in: "How did you sleep?" quick inputs
+        "estimate": _value(est["value_json"], "EST", est["id"], est["computed_at"]) if est else None,
+        "sleep_hours": _value(float(sleep["sleep_hours"]), "FACT", sleep["id"], sleep["local_date"]) if sleep else None,
+    }
+    coach_note = {"state": "empty", "recommendation": None, "based_on": []}   # "Log your first session…"
+    if rec:
+        coach_note = {"state": "ready",
+                      "recommendation": _value({"domain": rec["domain"], "type": rec["rec_type"], "status": rec["status"],
+                                                "payload": rec["payload"], "rationale": rec["rationale"]},
+                                               "REC", rec["id"], rec["valid_from"]),
+                      "based_on": [str(b) for b in rec["based_on"]]}
+    return {"local_date": u["today"].isoformat(),
+            "cards": {"safety": safety, "readiness": readiness, "coach_note": coach_note,
+                      "progress": _progress_card(series, waist, u["today"], u["supportive"])}}
+
+
+def _progress_card(series: dict[str, list], waist: Any, today: Any, supportive: bool) -> dict[str, Any]:
+    """Weight trend for the series S5 follows (progress.pick_series), and the latest waist. The trend is
+    derived on the fly, never stored, so its kind is DERIVED and it has no ref. Supportive nutrition mode
+    withholds the weight trend (retrieve.py keeps it out of the packet too); waist still shows."""
+    weight: dict[str, Any]
+    if supportive:
+        weight = {"state": "withheld", "series": None, "trend": None, "readings": None, "readings_needed": None,
+                  "days_covered": None, "days_needed": None}
+    elif (pick := progress.pick_series(series)) is None:
+        weight = {"state": "no_readings", "series": None, "trend": None, "readings": 0,
+                  "readings_needed": progress.RULES["min_points"], "days_covered": 0,
+                  "days_needed": progress.RULES["min_span_days"]}
+    else:
+        points = series[pick]
+        t = progress.weight_trend([progress.WeightPoint(d, v, pick) for d, v in points], today)
+        weight = {"state": t.status, "series": pick, "readings": t.points,
+                  "readings_needed": progress.RULES["min_points"],         # "2 of 4 readings for a trend"
+                  "days_covered": t.span_days,                             # and they must span 10 days
+                  "days_needed": progress.RULES["min_span_days"],
+                  "trend": {"value": t.rate_pct_per_week, "unit": "%/week", "kind": "DERIVED", "ref": None,
+                            "as_of": max(d for d, _ in points).isoformat()} if t.status == "ok" else None}
+    return {"weight": weight,
+            "waist": {**_value(float(waist["value"]), "FACT", waist["id"], waist["local_date"]),
+                      "unit": waist["unit"]} if waist else None}
+
+
+# Columns a memory item never shows: ownership, provenance plumbing and ciphertext (*_enc).
+MEMORY_HIDDEN = {"id", "user_id", "idempotency_key", "source_message_id", "source_span", "lineage_id",
+                 "supersedes_id", "voided_at", "recorded_at"}
+# Supportive nutrition mode hides calorie figures (spec §1B; retrieve.py keeps them out of the packet).
+SUPPORTIVE_WITHHELD_ESTIMATES = {"bmr", "tdee_formula", "tdee_adaptive", "meal_nutrition", "exercise_kcal"}
+
+
+def _withheld_in_supportive(src_table: str, row: dict[str, Any]) -> bool:
+    return (src_table == "nutrition_targets"
+            or (src_table == "estimates" and row.get("estimate_type") in SUPPORTIVE_WITHHELD_ESTIMATES)
+            or (src_table == "recommendations" and row.get("domain") == "nutrition"))
+
+
+@router.get("/memory/items")
+async def memory_items(ids: str = Query(..., description="comma-separated item ids, at most 50"),
+                       user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> dict[str, Any]:
+    """Resolves "based on" ids (spec §3) through memory_index: each item's kind (FACT, REC, EST), source
+    table, when it was recorded, whether it has been voided, and its values. Ids that are unknown or belong
+    to someone else are listed in `missing`. In supportive nutrition mode calorie figures are withheld:
+    the item is returned with `values: null` and `withheld: true`."""
+    try:
+        wanted = list(dict.fromkeys(UUID(x.strip()) for x in ids.split(",") if x.strip()))
+    except ValueError:
+        raise HTTPException(422, "ids must be comma-separated UUIDs")
+    if not 1 <= len(wanted) <= 50:
+        raise HTTPException(422, "give between 1 and 50 ids")
+    async with user_tx(d.db.api, user) as conn:
+        supportive = await conn.fetchval("SELECT nutrition_mode = 'supportive' FROM users WHERE id = $1", user)
+        index = {r["id"]: r for r in await conn.fetch(
+            "SELECT id, kind, src_table, recorded_at, voided_at FROM memory_index "
+            "WHERE user_id = $1 AND id = ANY($2::uuid[])", user, wanted)}
+        rows: dict[UUID, dict[str, Any]] = {}
+        for table in {r["src_table"] for r in index.values()}:
+            if not table.replace("_", "").isalpha():           # written by a trigger from TG_TABLE_NAME
+                raise HTTPException(500, "bad memory index row")
+            for r in await conn.fetch(f'SELECT id, to_jsonb(t) AS row FROM "{table}" t WHERE id = ANY($1::uuid[])',
+                                      [i for i, m in index.items() if m["src_table"] == table]):
+                rows[r["id"]] = r["row"]
+    items = []
+    for i in wanted:
+        m = index.get(i)
+        if m is None or i not in rows:
+            continue
+        row = rows[i]
+        withheld = bool(supportive) and _withheld_in_supportive(m["src_table"], row)
+        items.append({
+            "id": str(i), "kind": m["kind"], "src_table": m["src_table"],
+            "recorded_at": m["recorded_at"].isoformat(), "voided": m["voided_at"] is not None,
+            "values": None if withheld else
+                      {k: v for k, v in row.items() if k not in MEMORY_HIDDEN and not k.endswith("_enc")},
+            "withheld": withheld,
+        })
+    found = {x["id"] for x in items}
+    return {"items": items, "missing": [str(i) for i in wanted if str(i) not in found]}
+
+
+@router.get("/confirmations")
+async def open_confirmations(user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> dict[str, Any]:
+    """Confirm cards that POST /confirmations/{id} would still accept, oldest first: unused, unexpired,
+    and not already overtaken. apply_confirmation() refuses two kinds after the fact, so the same tests
+    are applied here: a lift_hold whose hold is no longer active, a confirm_clearance whose PAR-Q+ yes is
+    already cleared, and an end_supportive_mode card when the
+    mode is off or a disordered-eating signal came after the card. The summary is the text the card was
+    shown with (kept only in the coach message that offered it)."""
+    async with user_tx(d.db.api, user) as conn:
+        rows = await conn.fetch(
+            "SELECT p.id, p.kind, p.event_id, p.created_at, p.expires_at, "
+            "  (SELECT c->>'summary' FROM coaching_messages m, jsonb_array_elements(m.structured->'confirmations') c "
+            "    WHERE m.user_id = p.user_id AND m.structured->>'event_id' = p.event_id::text "
+            "      AND c->>'confirm_id' = p.id::text LIMIT 1) AS summary "
+            "FROM pending_confirmations p JOIN users u ON u.id = p.user_id "
+            "WHERE p.user_id = $1 AND p.used_at IS NULL AND p.expires_at > now() "
+            "  AND (p.kind <> 'lift_hold' OR EXISTS (SELECT 1 FROM movement_restrictions r "
+            "       WHERE r.id = (p.payload->>'restriction_id')::uuid AND r.user_id = p.user_id AND r.status = 'active')) "
+            "  AND (p.kind <> 'confirm_clearance' OR EXISTS (SELECT 1 FROM health_constraints h "
+            "       WHERE h.lineage_id = (p.payload->>'constraint_lineage_id')::uuid AND h.user_id = p.user_id "
+            "         AND h.voided_at IS NULL AND h.constraint_type = 'parq_positive' AND h.status <> 'resolved')) "
+            "  AND (p.kind <> 'end_supportive_mode' OR (u.nutrition_mode = 'supportive' AND NOT EXISTS ("
+            "       SELECT 1 FROM coaching_events e WHERE e.user_id = p.user_id AND e.occurred_at >= p.created_at "
+            "         AND e.domain_decisions @> '[{\"reason_codes\": [\"DISORDERED_EATING_SIGNAL\"]}]'::jsonb))) "
+            "ORDER BY p.created_at, p.id", user)
+    return {"confirmations": [
+        {"confirm_id": str(r["id"]), "kind": r["kind"], "summary": r["summary"], "event_id": str(r["event_id"]),
+         "created_at": r["created_at"].isoformat(), "expires_at": r["expires_at"].isoformat()} for r in rows]}
+
+
 @router.post("/confirmations/{confirm_id}")
 async def confirm(confirm_id: UUID, user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> dict[str, Any]:
     """Commits the payload stored server-side when the card was created; the client sends none."""
@@ -144,7 +931,8 @@ async def confirm(confirm_id: UUID, user: UUID = Depends(current_user), d: Deps 
                                       confirm_id, s.engine_version, s.rules_version)
     except asyncpg.NoDataFoundError:
         raise HTTPException(410, "this confirmation is used or expired")
-    except asyncpg.RaiseError:      # e.g. a second card for a hold that another card already lifted
+    except (asyncpg.RaiseError,     # e.g. a second card for a hold that another card already lifted
+            asyncpg.InsufficientPrivilegeError):   # 0018: a card that would clear a PAR-Q+ yes other than its own
         raise HTTPException(409, "this confirmation no longer applies")
     out = {"kind": row["kind"], "event_id": str(row["event_id"])}
     if row["kind"] in ("change_goal", "change_equipment"):

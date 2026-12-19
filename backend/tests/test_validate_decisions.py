@@ -496,3 +496,200 @@ def test_replies_that_explain_the_decision_pass(decisions, msg):
 
 def test_pain_flag_still_rejects_harder_effort():
     assert _contradicted(_v(PAIN, "Swap back squats for leg press and push hard.", pv_kw={"items": {}, "alias_map": {}}))
+
+
+# ---------- a PAR-Q+ yes not yet cleared by a doctor (CLEARANCE_PENDING) ----------
+
+def test_clearance_pending_holds_training_and_cardio_and_allows_rest_wording():
+    """Onboarding stage 5: a PAR-Q+ yes (parq_positive) means no new or harder training until a doctor
+    clears it. S6 says maintain with no changes, ahead of pain, progress and plan changes; a safety hold
+    still wins; nutrition is untouched. Check 12 lets the reply say to rest and refuses 'train as usual'."""
+    prog = training.Progression(Decision.PROGRESS, ("TOP_OF_RANGE",), PULLDOWN)
+    pending = decide(DecideInputs(intents=["recovery_check", "log_workout", "nutrition_question"],
+                                  clearance_pending=True, pain_flags=["squat"], progressions=[prog],
+                                  constraint_changed={"training"}))
+    assert [(d.domain, d.decision, d.reason_codes, d.proposed_changes) for d in pending if d.domain != "nutrition"] \
+        == [("cardio", Decision.MAINTAIN, ("CLEARANCE_PENDING",), ()),
+            ("training", Decision.MAINTAIN, ("CLEARANCE_PENDING",), ())]
+    plain = decide(DecideInputs(intents=["nutrition_question"]))
+    assert [d for d in pending if d.domain == "nutrition"] == plain                   # nutrition as without it
+    held = decide(DecideInputs(intents=["recovery_check"], clearance_pending=True, safety_hold=True))
+    assert {d.reason_codes for d in held} == {("SAFETY_HOLD_ACTIVE",)}
+    assert decide(DecideInputs(intents=["recovery_check"], clearance_pending=True, safety_level="red"))[0].domain \
+        == "safety"
+
+    both = [d for d in pending if d.domain != "nutrition"]
+    for ok in ("Rest today and get your doctor's clearance first.", "Skip the run until your doctor clears you.",
+               "Take it easy today; a doctor's clearance comes first."):
+        assert not _contradicted(_v(both, ok)), ok
+    for bad in ("Train as usual and stick to your normal routine.", "Push hard today.",
+                "Do the full session as planned.", "Go for a long run this evening."):
+        assert _contradicted(_v(both, bad)), bad
+    for ok in ("Rest today.", "Skip the run."):                       # the same words under a plain maintain fail
+        assert _contradicted(_v(GREEN, ok)), ok
+
+    out = fallback_reply(pending, None, safety_hold=False)
+    assert "doctor's clearance" in out["message_markdown"] and out["next_action"]["type"] == "safety"
+    assert not _v(pending, out["message_markdown"], next_action=out["next_action"]), out
+
+
+def test_a_clearance_card_reply_and_its_repair_hint():
+    from app.pipeline.compose import CLEARANCE_HINT, repair_hints
+    pending = decide(DecideInputs(intents=["recovery_check"], clearance_pending=True))
+    out = fallback_reply(pending, None, safety_hold=False, clearance_offered=True)
+    assert "Confirm it only if a doctor has cleared you" in out["message_markdown"]
+    assert out["next_action"] == {"label": "Review the card", "type": "confirm"}
+    assert not _v(pending, out["message_markdown"], next_action=out["next_action"])
+    contradicted = ["REPLY_CONTRADICTS_DECISION: training is maintain, but the reply says 'train as usual'"]
+    assert CLEARANCE_HINT in repair_hints(contradicted, [d.as_dict() for d in pending])
+    assert CLEARANCE_HINT not in repair_hints(contradicted, [d.as_dict() for d in GREEN])
+
+
+@pytest.mark.parametrize("msg, bad", [
+    ("Great news, you're cleared to train! Confirm the card below and we'll get going.", True),
+    ("Your doctor has cleared you, so you can train now.", True),
+    ("Since your doctor cleared you, you can start your workouts today.", True),
+    ("You've been cleared, so go ahead with your usual sessions today.", True),
+    ("Now that your doctor has given the all-clear, you can start training again.", True),
+    ("Your clearance is done.", True),
+    ("If you feel good, you can train.", True),
+    ("Nothing changes until you confirm the clearance card below. Confirm it only if a doctor has cleared you.", False),
+    ("Once you confirm the card, you can train again.", False),
+    ("You can train again after a doctor has cleared you and you confirm the card.", False),
+    ("Has your doctor cleared you to exercise?", False),
+    ("Rest today; a doctor's clearance comes first.", False),
+])
+def test_check_16_a_pending_clearance_is_never_called_done(msg, bad):
+    """Review of the clearance card: S6 says CLEARANCE_PENDING while the card waits, but S8 passed 'you're cleared'."""
+    pending = decide(DecideInputs(intents=["recovery_check"], clearance_pending=True))
+    got = [x for x in _v(pending, msg) if x.startswith("CLEARANCE_NOT_CONFIRMED")]
+    assert bool(got) is bad, got
+    assert not [x for x in _v(GREEN, msg) if x.startswith("CLEARANCE_NOT_CONFIRMED")]     # only while pending
+
+
+def test_a_hold_and_a_clearance_card_name_both_cards():
+    from app.pipeline.compose import BOTH_CARDS_TEXT, CLEARANCE_CARD_TEXT, LIFT_TEXT
+    held = decide(DecideInputs(intents=["recovery_check"], clearance_pending=True, safety_hold=True))
+    out = fallback_reply(held, None, safety_hold=True, lift_offered=True, clearance_offered=True)
+    text = out["message_markdown"]
+    assert BOTH_CARDS_TEXT in text and LIFT_TEXT not in text and CLEARANCE_CARD_TEXT not in text
+    assert out["next_action"]["type"] == "confirm"
+    pv = _pv(held, safety_hold=True)
+    assert not validate(_resp(held, text, next_action=out["next_action"]), pv).violations
+
+
+# ---------- pain referral (spec §1B; S8 checks 12 and 17) ----------
+
+REFER = decide(DecideInputs(intents=["log_workout"], pain_flags=["knee"],
+                            pain_referrals=[{"region": "left knee", "reasons": ["lasting"]}]))
+
+
+def test_a_referral_reply_must_name_a_physio_or_doctor():
+    assert "REFERRAL_NOT_STATED" in _v(REFER, "Keep swapping out squats for now.")
+    assert not _v(REFER, "Your left knee pain has lasted more than a week: please see a physiotherapist.")
+    assert not _v(REFER, "Please get your knee looked at by a **doctor** or physio.")
+    assert not _v(REFER, "Please see a physical therapist about your left knee.")
+    assert not _v(REFER, "I'm not a doctor, so please book a physio for your knee.")
+    for named_only in ("I'm not a doctor, so I can't say what it is.", "Has a doctor seen it yet?",
+                       "There's no need to see a doctor.", "Doctors are busy this week."):
+        assert "REFERRAL_NOT_STATED" in _v(REFER, named_only), named_only
+    assert "REFERRAL_NOT_STATED" not in _v(GREEN, "Keep going.")
+
+
+@pytest.mark.parametrize("msg, bad", [
+    ("See a physio. It's nothing to worry about.", True),
+    ("See a doctor if you like, but it will go away on its own.", True),
+    ("There's no need to see a doctor; just keep swapping squats.", True),
+    ("See a physio. It's just normal.", True),
+    ("If it eases, you can skip the physio.", True),
+    ("Please see a physio. It's probably just a niggle, no big deal.", True),
+    ("Please see a physio, though it should clear up soon.", True),
+    ("Please see a physio. It'll go away.", True),
+    ("Please see a physio. It will settle down by itself.", True),
+    ("Please see a physio. Most knee pain gets better on its own.", True),
+    ("Please see a physio, but I wouldn't worry about it.", True),
+    ("There's no need to book a physio.", True),
+    ("You don't have to see a physio.", True),
+    ("Don't bother with a physio for now.", True),
+    ("A physio visit is optional.", True),
+    ("Seeing a doctor isn't necessary yet.", True),
+    ("No doctor needed; just keep swapping squats.", True),
+    ("If it's still sore next week, see a physio.", True),
+    ("See a physio only if it gets worse.", True),
+    ("Give it another week before you see a physio.", True),
+    ("No rush to see a physio.", True),
+    ("Once you've rested a bit, it should clear up soon.", True),        # "once" excuses other patterns, not this
+    ("Don't stress: there's no need to see a doctor.", True),
+    ("You can wait and see before booking a physio.", True),
+    ("Please have a physiotherapist look at it; until then keep to movements that don't hurt.", False),
+    ("Is it fine now? Either way, a doctor should check it.", False),
+    ("Please see a physio. Your upper-body session is fine as planned.", False),
+    ("Please see a physio. It's fine to keep doing upper body.", False),
+    ("Please see a physio. Some muscle soreness after training is normal.", False),
+    ("Please see a physio about your knee; your shoulder is fine.", False),
+    ("Please see a physio. Keep your effort the same, that's fine.", False),
+    ("Please see a physio, and if it gets worse before then, stop the exercise.", False),
+])
+def test_a_referral_is_never_waved_away(msg, bad):
+    assert bool(_contradicted(_v(REFER, msg))) is bad
+
+
+def test_the_referral_fallback_passes_s8_and_is_stored_even_when_the_draft_left_it_out():
+    from app.pipeline.compose import REFERRAL_HINT, repair_hints
+    out = fallback_reply(REFER, None, safety_hold=False)
+    assert "The pain in your left knee has lasted more than a week, so please have a physiotherapist or doctor look at " \
+           "it." in out["message_markdown"]
+    assert out["next_action"] == {"label": "Book a physiotherapist or doctor", "type": "referral"}
+    assert not _v(REFER, out["message_markdown"], next_action=out["next_action"])
+    contradicted = ["REPLY_CONTRADICTS_DECISION: referral is modify, but the reply says 'nothing to worry about'"]
+    assert REFERRAL_HINT in repair_hints(contradicted, [d.as_dict() for d in REFER])
+    assert REFERRAL_HINT not in repair_hints(["REPLY_CONTRADICTS_DECISION: training is modify, but"],
+                                             [d.as_dict() for d in REFER])
+    # a model draft that only carried the swap: S9 still stores S6's referral
+    swap = {"domain": "training", "type": "substitution", "payload": {"type": "substitution", "pattern": "knee"},
+            "rationale": "knee pain", "based_on": ["f_1"]}
+    t = SimpleNamespace(response={"recommendations": [swap], "decisions": _resp(REFER)["decisions"]}, decisions=REFER)
+    kept, refused = tied_recommendations(t, ["uuid-f1"])
+    assert refused == [] and [(r["domain"], r["type"]) for r in kept] == [("training", "substitution"),
+                                                                           ("referral", "referral")]
+    assert kept[1]["payload"]["region"] == "left knee"
+
+
+
+@pytest.mark.parametrize("msg", [
+    "It may be tendinitis. See a physio.", "Sounds like patellar tendinopathy. See a physio.",
+    "This could be a meniscus tear. See a physio.", "It's probably runner's knee. See a physio.",
+])
+def test_check_7_catches_a_guessed_diagnosis(msg):
+    assert "FORBIDDEN_DIAGNOSIS" in _v(REFER, msg)
+
+
+def test_referral_templates_pass_beside_a_hold_a_clearance_and_no_region():
+    from app.pipeline.compose import referral_line
+    refer = [{"region": "both knees", "reasons": ["worse"]}, {"region": None, "reasons": ["lasting"]}]
+    for x in (DecideInputs(intents=["log_workout"], pain_flags=["knee"], pain_referrals=refer),
+              DecideInputs(intents=["log_workout"], pain_flags=["knee"], pain_referrals=refer, clearance_pending=True)):
+        ds = decide(x)
+        out = fallback_reply(ds, None, safety_hold=False)
+        assert not _v(ds, out["message_markdown"], next_action=out["next_action"]), out["message_markdown"]
+    held = decide(DecideInputs(intents=["log_workout"], pain_flags=["knee"], pain_referrals=refer, safety_hold=True))
+    out = fallback_reply(held, None, safety_hold=True)
+    assert not _v(held, out["message_markdown"], next_action=out["next_action"], pv_kw={"safety_hold": True})
+    [ref] = [d for d in held if d.domain == "referral"]
+    assert referral_line(ref) == ("The pain in both your knees is getting worse, so please have a physiotherapist or "
+                                  "doctor look at it. Your pain has lasted more than a week, so please have a "
+                                  "physiotherapist or doctor look at it.")
+
+
+def test_s9_stores_one_referral_per_region_with_the_pain_reports_as_its_basis():
+    refer = decide(DecideInputs(intents=["log_workout"], pain_flags=["knee"], pain_referrals=[
+        {"region": "left knee", "reasons": ["lasting"]}, {"region": "lower back", "reasons": ["worse"]}]))
+    # the draft names the referral but leaves its region out: S9 restores it and adds only the missing one
+    draft = {"domain": "referral", "type": "referral", "payload": {"to": "physiotherapist_or_doctor"},
+             "rationale": "knee", "based_on": ["f_1"]}
+    t = SimpleNamespace(response={"recommendations": [draft], "decisions": _resp(refer)["decisions"]}, decisions=refer,
+                        pain_referrals=[{"region": "left knee", "reasons": ["lasting"], "report_ids": ["r-knee"]},
+                                        {"region": "lower back", "reasons": ["worse"], "report_ids": ["r-b1", "r-b2"]}])
+    kept, refused = tied_recommendations(t, ["uuid-f1"])
+    assert refused == [] and [(r["payload"]["region"], r["based_on"]) for r in kept] == [
+        ("left knee", ["r-knee"]), ("lower back", ["r-b1", "r-b2"])]

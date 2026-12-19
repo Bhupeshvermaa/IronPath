@@ -152,9 +152,45 @@ def test_settings_take_the_prompt_version_from_the_prompt(monkeypatch):
     from app.llm.prompts import PROMPT_VERSION
     monkeypatch.delenv("RULES_VERSION", raising=False)
     s = Settings()
-    assert PROMPT_VERSION == "1.5" and s.prompt_version == PROMPT_VERSION and s.rules_version == "1.4.0"
+    assert PROMPT_VERSION == "1.15" and s.prompt_version == PROMPT_VERSION and s.rules_version == "1.15.0"
     monkeypatch.setenv("RULES_VERSION", "9.9.9")                         # the rules version may still be set
     assert Settings().rules_version == "9.9.9"
+
+
+def test_meal_count_and_budget_never_push_restriction_or_prices():
+    """Prompt 1.7: rule 18 works within the usual meals and never names a price; rule 14 switches 15-18 off."""
+    from app.llm.prompts import COACH_SYSTEM_PROMPT as P
+    flat = " ".join(P.split())
+    rule18 = flat.split("18. Build on what the user already eats")[1].split("STYLE")[0]
+    assert "never suggest fewer meals or skipping one" in rule18 and "Never state prices or costs" in rule18
+    assert "Rules 15 to 18 do not apply in this mode" in flat
+
+
+def test_supplement_doses_are_repeated_as_stored_and_never_raised():
+    """Prompt 1.8: rule 19 (spec §1B supplements)."""
+    from app.llm.prompts import COACH_SYSTEM_PROMPT as P
+    flat = " ".join(P.split())
+    rule19 = flat.split("19. A supplement item")[1].split("STYLE")[0]
+    for words in ("label dose per time taken", "how often", "Repeat a dose only as stored", "Never suggest raising a dose",
+                  "recommend a supplement only when asked", "medication_flag"):
+        assert words in rule19, words
+
+
+def test_a_parq_yes_waits_for_a_doctors_clearance():
+    """Prompt 1.9: rule 20 (spec §3 stage 5: any PAR-Q+ yes adds a doctor-clearance step before the first plan)."""
+    from app.llm.prompts import COACH_SYSTEM_PROMPT as P
+    flat = " ".join(P.split())
+    rule20 = flat.split("20. A parq_positive constraint")[1].split("STYLE")[0]
+    for words in ("health_screen_yes", "a doctor has not cleared them yet", "no new, longer or harder training and no plan",
+                  "Never say they are fine to train hard"):
+        assert words in rule20, words
+    for words in ("If pending_confirmations has a confirm_clearance card",
+                  "confirm the card, and to confirm it only if a doctor has cleared them to exercise",
+                  "Never say they have been cleared"):
+        assert words in rule20, words
+    from app.llm.prompts import EXTRACT_SYSTEM_PROMPT as X
+    mc = " ".join(X.split()).split("4. medical_check:")[1].split("5. eating_concern")[0]
+    assert "or a health condition, or cleared them to exercise" in mc and "cleared them to exercise, or" in mc
 
 
 # ---------- every S8 violation code has a repair hint ----------
@@ -169,6 +205,7 @@ DECISIONS = [d.as_dict() for d in decide(CASES["yellow"])]
     ("READINESS_NOT_IN_PACKET: green", "readiness colour"),
     ("ADVICE_WITHOUT_DECISION: nutrition ('eat more')", "made no decision for"),
     ("FORBIDDEN_TRAIN_THROUGH_PAIN", "training-through-pain"),
+    ("CLEARANCE_NOT_CONFIRMED: 'you're cleared to train'", "only the user's confirmed card clears it"),
     ("REC_WITHOUT_DECISION: training/session_modification (x)", "not one of the rules engine's proposed_changes"),
     ("REC_WITHOUT_BASIS", "based_on"),
     ("REC_CONTRADICTS_DECISION: training/session_modification sets_change_pct=-50, the rules engine decided -40",

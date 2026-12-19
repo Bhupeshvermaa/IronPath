@@ -1,0 +1,1966 @@
+[
+ {
+  "name": "Masoor dal, boiled",
+  "aliases": [
+   "masoor",
+   "masur",
+   "red lentil",
+   "lentils"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 172421",
+  "category": "pulse",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "dal",
+   "pulse",
+   "legume",
+   "lentil"
+  ],
+  "per_100g": {
+   "kcal": 116.0,
+   "protein_g": 9.0,
+   "carbs_g": 20.1,
+   "fat_g": 0.4,
+   "fibre_g": 7.9
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 126
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Lentils, mature seeds, cooked, boiled, without salt"
+   ]
+  },
+  "note": "Boiled and drained, no oil. A thin, watery dal has less per katori."
+ },
+ {
+  "name": "Moong dal, boiled",
+  "aliases": [
+   "moong",
+   "mung",
+   "green gram"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 174257",
+  "category": "pulse",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "dal",
+   "pulse",
+   "legume",
+   "mung"
+  ],
+  "per_100g": {
+   "kcal": 105.0,
+   "protein_g": 7.0,
+   "carbs_g": 19.1,
+   "fat_g": 0.4,
+   "fibre_g": 7.6
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 128
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Mung beans, mature seeds, cooked, boiled, without salt"
+   ]
+  },
+  "note": "Boiled and drained, no oil. A thin, watery dal has less per katori."
+ },
+ {
+  "name": "Toor (arhar) dal, boiled",
+  "aliases": [
+   "toor",
+   "tur",
+   "tuvar",
+   "arhar",
+   "pigeon peas"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 172437",
+  "category": "pulse",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "dal",
+   "pulse",
+   "legume",
+   "pigeon pea"
+  ],
+  "per_100g": {
+   "kcal": 121.0,
+   "protein_g": 6.8,
+   "carbs_g": 23.2,
+   "fat_g": 0.4,
+   "fibre_g": 6.7
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 107
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Pigeon peas (red gram), mature seeds, cooked, boiled, without salt"
+   ]
+  },
+  "note": "Boiled and drained, no oil. A thin, watery dal has less per katori."
+ },
+ {
+  "name": "Urad dal, boiled",
+  "aliases": [
+   "urad",
+   "black gram"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 172427",
+  "category": "pulse",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "dal",
+   "pulse",
+   "legume"
+  ],
+  "per_100g": {
+   "kcal": 105.0,
+   "protein_g": 7.5,
+   "carbs_g": 18.3,
+   "fat_g": 0.6,
+   "fibre_g": 6.4
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 114
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Mungo beans, mature seeds, cooked, boiled, without salt"
+   ]
+  },
+  "note": "Boiled and drained, no oil. A thin, watery dal has less per katori."
+ },
+ {
+  "name": "Chickpeas (chole, chana), boiled",
+  "aliases": [
+   "chana",
+   "chole",
+   "chhole",
+   "kabuli chana",
+   "kala chana",
+   "chickpeas",
+   "chickpea"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 173757",
+  "category": "pulse",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "dal",
+   "pulse",
+   "legume",
+   "chickpea",
+   "gram"
+  ],
+  "per_100g": {
+   "kcal": 164.0,
+   "protein_g": 8.9,
+   "carbs_g": 27.4,
+   "fat_g": 2.6,
+   "fibre_g": 7.6
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 104
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Chickpeas (garbanzo beans, bengal gram), mature seeds, cooked, boiled, without salt"
+   ]
+  },
+  "note": "Boiled and drained, no oil. A thin, watery dal has less per katori."
+ },
+ {
+  "name": "Rajma, boiled",
+  "aliases": [
+   "rajma",
+   "kidney beans"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 173740",
+  "category": "pulse",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "dal",
+   "pulse",
+   "legume",
+   "kidney bean",
+   "beans"
+  ],
+  "per_100g": {
+   "kcal": 127.0,
+   "protein_g": 8.7,
+   "carbs_g": 22.8,
+   "fat_g": 0.5,
+   "fibre_g": 6.4
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 112
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Beans, kidney, all types, mature seeds, cooked, boiled, without salt"
+   ]
+  },
+  "note": "Boiled and drained, no oil. A thin, watery dal has less per katori."
+ },
+ {
+  "name": "Lobia (chawli), boiled",
+  "aliases": [
+   "lobia",
+   "chawli",
+   "black eyed peas",
+   "cowpeas"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 173759",
+  "category": "pulse",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "dal",
+   "pulse",
+   "legume",
+   "cowpea",
+   "beans"
+  ],
+  "per_100g": {
+   "kcal": 116.0,
+   "protein_g": 7.7,
+   "carbs_g": 20.8,
+   "fat_g": 0.5,
+   "fibre_g": 6.5
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 108
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Cowpeas, common (blackeyes, crowder, southern), mature seeds, cooked, boiled, without salt"
+   ]
+  },
+  "note": "Boiled and drained, no oil. A thin, watery dal has less per katori."
+ },
+ {
+  "name": "Matki (moth beans), boiled",
+  "aliases": [
+   "matki",
+   "moth",
+   "moth beans"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 172426",
+  "category": "pulse",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "dal",
+   "pulse",
+   "legume",
+   "beans"
+  ],
+  "per_100g": {
+   "kcal": 117.0,
+   "protein_g": 7.8,
+   "carbs_g": 21.0,
+   "fat_g": 0.6
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 112
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Mothbeans, mature seeds, cooked, boiled, without salt"
+   ]
+  },
+  "note": "Boiled and drained, no oil. A thin, watery dal has less per katori."
+ },
+ {
+  "name": "Matar dal (split peas), boiled",
+  "aliases": [
+   "matar dal",
+   "split peas"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 172429",
+  "category": "pulse",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "dal",
+   "pulse",
+   "legume",
+   "pea",
+   "peas"
+  ],
+  "per_100g": {
+   "kcal": 118.0,
+   "protein_g": 8.3,
+   "carbs_g": 21.1,
+   "fat_g": 0.4,
+   "fibre_g": 8.3
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 124
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Peas, split, mature seeds, cooked, boiled, without salt"
+   ]
+  },
+  "note": "Boiled and drained, no oil. A thin, watery dal has less per katori."
+ },
+ {
+  "name": "Val (hyacinth beans), boiled",
+  "aliases": [
+   "val",
+   "vaal",
+   "hyacinth beans"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 175211",
+  "category": "pulse",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "dal",
+   "pulse",
+   "legume",
+   "beans"
+  ],
+  "per_100g": {
+   "kcal": 117.0,
+   "protein_g": 8.1,
+   "carbs_g": 20.7,
+   "fat_g": 0.6
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 123
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Hyacinth beans, mature seeds, cooked, boiled, without salt"
+   ]
+  },
+  "note": "Boiled and drained, no oil. A thin, watery dal has less per katori."
+ },
+ {
+  "name": "Moong sprouts, boiled",
+  "aliases": [
+   "moong sprouts",
+   "sprouts",
+   "ankurit moong"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 169137",
+  "category": "vegetable",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "dal",
+   "pulse",
+   "legume",
+   "mung",
+   "sprouts"
+  ],
+  "per_100g": {
+   "kcal": 21.0,
+   "protein_g": 2.0,
+   "carbs_g": 4.2,
+   "fat_g": 0.1,
+   "fibre_g": 0.8
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 79
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Mung beans, mature seeds, sprouted, cooked, boiled, drained, without salt"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Dal with ghee",
+  "aliases": [
+   "dal",
+   "daal",
+   "dhal",
+   "dal tadka",
+   "dal fry"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 2707427",
+  "category": "pulse",
+  "kind": "dish",
+  "state": "cooked",
+  "food_groups": [
+   "dairy"
+  ],
+  "contains": [
+   "dal",
+   "pulse",
+   "legume",
+   "milk",
+   "dairy",
+   "lactose",
+   "doodh",
+   "lentil",
+   "ghee",
+   "butter"
+  ],
+  "per_100g": {
+   "kcal": 145.0,
+   "protein_g": 8.6,
+   "carbs_g": 19.2,
+   "fat_g": 4.3,
+   "fibre_g": 7.5
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 152
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Dal"
+   ]
+  },
+  "note": "USDA recipe: lentils, ghee and salt. Home recipes vary."
+ },
+ {
+  "name": "Chole cooked in oil",
+  "aliases": [
+   "chole masala",
+   "chana masala"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 2707415",
+  "category": "pulse",
+  "kind": "dish",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "dal",
+   "pulse",
+   "legume",
+   "chickpea",
+   "gram"
+  ],
+  "per_100g": {
+   "kcal": 211.0,
+   "protein_g": 8.2,
+   "carbs_g": 25.5,
+   "fat_g": 8.9,
+   "fibre_g": 7.1
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 117
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Chickpeas, from dried, fat added"
+   ]
+  },
+  "note": "USDA recipe: chickpeas, oil and salt, no gravy. Home recipes vary."
+ },
+ {
+  "name": "Masoor dal, dry",
+  "aliases": [
+   "dry masoor"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 172420",
+  "category": "pulse",
+  "kind": "ingredient",
+  "state": "dry",
+  "food_groups": [],
+  "contains": [
+   "dal",
+   "pulse",
+   "legume",
+   "lentil"
+  ],
+  "per_100g": {
+   "kcal": 352.0,
+   "protein_g": 24.6,
+   "carbs_g": 63.4,
+   "fat_g": 1.1,
+   "fibre_g": 10.7
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Lentils, raw"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Moong dal, dry",
+  "aliases": [
+   "dry moong"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 174256",
+  "category": "pulse",
+  "kind": "ingredient",
+  "state": "dry",
+  "food_groups": [],
+  "contains": [
+   "dal",
+   "pulse",
+   "legume",
+   "mung"
+  ],
+  "per_100g": {
+   "kcal": 347.0,
+   "protein_g": 23.9,
+   "carbs_g": 62.6,
+   "fat_g": 1.1,
+   "fibre_g": 16.3
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Mung beans, mature seeds, raw"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Toor (arhar) dal, dry",
+  "aliases": [
+   "dry toor"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 172436",
+  "category": "pulse",
+  "kind": "ingredient",
+  "state": "dry",
+  "food_groups": [],
+  "contains": [
+   "dal",
+   "pulse",
+   "legume",
+   "pigeon pea"
+  ],
+  "per_100g": {
+   "kcal": 343.0,
+   "protein_g": 21.7,
+   "carbs_g": 62.8,
+   "fat_g": 1.5,
+   "fibre_g": 15.0
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Pigeon peas (red gram), mature seeds, raw"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Chickpeas (chole, chana), dry",
+  "aliases": [
+   "dry chana"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 173756",
+  "category": "pulse",
+  "kind": "ingredient",
+  "state": "dry",
+  "food_groups": [],
+  "contains": [
+   "dal",
+   "pulse",
+   "legume",
+   "chickpea",
+   "gram"
+  ],
+  "per_100g": {
+   "kcal": 378.0,
+   "protein_g": 20.5,
+   "carbs_g": 63.0,
+   "fat_g": 6.0,
+   "fibre_g": 12.2
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Chickpeas (garbanzo beans, bengal gram), mature seeds, raw"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Besan",
+  "aliases": [
+   "besan",
+   "gram flour",
+   "chickpea flour"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 174288",
+  "category": "pulse",
+  "kind": "ingredient",
+  "state": "dry",
+  "food_groups": [],
+  "contains": [
+   "dal",
+   "pulse",
+   "legume",
+   "chickpea",
+   "gram"
+  ],
+  "per_100g": {
+   "kcal": 387.0,
+   "protein_g": 22.4,
+   "carbs_g": 57.8,
+   "fat_g": 6.7,
+   "fibre_g": 10.8
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Chickpea flour (besan)"
+   ]
+  },
+  "note": "Dry flour, before cooking."
+ },
+ {
+  "name": "Soya chunks, dry",
+  "aliases": [
+   "soya chunks",
+   "soy chunks",
+   "soya chunk",
+   "nutrela",
+   "meal maker",
+   "soya badi"
+  ],
+  "source": "label",
+  "source_ref": "FDC 2679315, 2105791, 2671857",
+  "category": "soy",
+  "kind": "ingredient",
+  "state": "dry",
+  "food_groups": [],
+  "contains": [
+   "soy",
+   "soya",
+   "soybean",
+   "legume"
+  ],
+  "per_100g": {
+   "kcal": 333.0,
+   "protein_g": 52.2,
+   "carbs_g": 29.2,
+   "fat_g": 0.0,
+   "fibre_g": 17.4
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "EL GUAPO, TEXTURED SOY PROTEIN",
+    "HIGH PROTEIN TEXTURED VEGETABLE PROTEIN",
+    "TEXTURED VEGETABLE PROTEIN"
+   ],
+   "method": "median of package labels",
+   "protein_g_range": [
+    50.0,
+    52.4
+   ]
+  },
+  "note": "Weigh before soaking: soaked chunks are mostly water."
+ },
+ {
+  "name": "Soybeans, boiled",
+  "aliases": [
+   "soybean",
+   "soybeans",
+   "soyabean",
+   "bhatmas"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 174271",
+  "category": "soy",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "soy",
+   "soya",
+   "legume",
+   "beans"
+  ],
+  "per_100g": {
+   "kcal": 172.0,
+   "protein_g": 18.2,
+   "carbs_g": 8.4,
+   "fat_g": 9.0,
+   "fibre_g": 6.0
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 109
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Soybeans, mature cooked, boiled, without salt"
+   ]
+  },
+  "note": "Boiled and drained, no oil. A thin, watery dal has less per katori."
+ },
+ {
+  "name": "Tofu, firm",
+  "aliases": [
+   "tofu",
+   "soya paneer",
+   "soy paneer"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 172448",
+  "category": "soy",
+  "kind": "ingredient",
+  "state": "as sold",
+  "food_groups": [],
+  "contains": [
+   "soy",
+   "soya",
+   "legume"
+  ],
+  "per_100g": {
+   "kcal": 78.0,
+   "protein_g": 9.0,
+   "carbs_g": 2.9,
+   "fat_g": 4.2,
+   "fibre_g": 0.9
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Tofu, firm, prepared with calcium sulfate and magnesium chloride (nigari)"
+   ]
+  },
+  "note": "Brands vary; check the pack."
+ },
+ {
+  "name": "Tempeh, cooked",
+  "aliases": [
+   "tempeh"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 172467",
+  "category": "soy",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "soy",
+   "soya",
+   "legume"
+  ],
+  "per_100g": {
+   "kcal": 195.0,
+   "protein_g": 19.9,
+   "carbs_g": 7.6,
+   "fat_g": 11.4
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Tempeh, cooked"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Soy milk, unsweetened",
+  "aliases": [
+   "soy milk",
+   "soya milk"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 2705405",
+  "category": "soy",
+  "kind": "ingredient",
+  "state": "as sold",
+  "food_groups": [],
+  "contains": [
+   "soy",
+   "soya",
+   "legume"
+  ],
+  "per_100g": {
+   "kcal": 38.0,
+   "protein_g": 3.5,
+   "carbs_g": 1.3,
+   "fat_g": 2.1,
+   "fibre_g": 0.0
+  },
+  "household_units": {
+   "label": "1 glass (250 ml)",
+   "grams": 258
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Soy milk, unsweetened"
+   ]
+  },
+  "note": "Brands vary; check the pack."
+ },
+ {
+  "name": "Paneer",
+  "aliases": [
+   "paneer",
+   "cottage cheese"
+  ],
+  "source": "label",
+  "source_ref": "FDC 2053888, 1958246, 2429587, 2597884, 2317191",
+  "category": "dairy",
+  "kind": "ingredient",
+  "state": "as sold",
+  "food_groups": [
+   "dairy"
+  ],
+  "contains": [
+   "milk",
+   "dairy",
+   "lactose",
+   "doodh",
+   "cheese",
+   "cottage cheese"
+  ],
+  "per_100g": {
+   "kcal": 321.0,
+   "protein_g": 21.4,
+   "carbs_g": 3.6,
+   "fat_g": 25.0,
+   "fibre_g": 0.0
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "DEEP, INDIAN GOURMET PANEER",
+    "HOME-STYLE CHEESE PANEER",
+    "PANEER",
+    "PANEER CHEESE",
+    "Spring Blue Paneer Cottage Cheese 250g"
+   ],
+   "method": "median of package labels",
+   "protein_g_range": [
+    16.4,
+    25.0
+   ]
+  },
+  "note": "Brands vary, and low-fat paneer has fewer calories; check the pack."
+ },
+ {
+  "name": "Curd (dahi), whole milk",
+  "aliases": [
+   "curd",
+   "dahi",
+   "yogurt",
+   "yoghurt"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 171284",
+  "category": "dairy",
+  "kind": "ingredient",
+  "state": "as sold",
+  "food_groups": [
+   "dairy"
+  ],
+  "contains": [
+   "milk",
+   "dairy",
+   "lactose",
+   "doodh",
+   "yogurt",
+   "curd"
+  ],
+  "per_100g": {
+   "kcal": 61.0,
+   "protein_g": 3.5,
+   "carbs_g": 4.7,
+   "fat_g": 3.2,
+   "fibre_g": 0.0
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 155
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Yogurt, plain, whole milk"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Curd (dahi), low fat",
+  "aliases": [
+   "low fat curd",
+   "low fat dahi"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 170886",
+  "category": "dairy",
+  "kind": "ingredient",
+  "state": "as sold",
+  "food_groups": [
+   "dairy"
+  ],
+  "contains": [
+   "milk",
+   "dairy",
+   "lactose",
+   "doodh",
+   "yogurt",
+   "curd"
+  ],
+  "per_100g": {
+   "kcal": 63.0,
+   "protein_g": 5.2,
+   "carbs_g": 7.0,
+   "fat_g": 1.6,
+   "fibre_g": 0.0
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 155
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Yogurt, plain, low fat"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Greek yogurt, plain, nonfat",
+  "aliases": [
+   "greek yogurt",
+   "greek yoghurt",
+   "greek curd"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 170894",
+  "category": "dairy",
+  "kind": "ingredient",
+  "state": "as sold",
+  "food_groups": [
+   "dairy"
+  ],
+  "contains": [
+   "milk",
+   "dairy",
+   "lactose",
+   "doodh",
+   "yogurt",
+   "curd"
+  ],
+  "per_100g": {
+   "kcal": 59.0,
+   "protein_g": 10.2,
+   "carbs_g": 3.6,
+   "fat_g": 0.4,
+   "fibre_g": 0.0
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Yogurt, Greek, plain, nonfat (Includes foods for USDA's Food Distribution Program)"
+   ]
+  },
+  "note": "Brands vary; check the pack."
+ },
+ {
+  "name": "Milk, whole",
+  "aliases": [
+   "milk",
+   "doodh",
+   "cow milk"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 171265",
+  "category": "dairy",
+  "kind": "ingredient",
+  "state": "as sold",
+  "food_groups": [
+   "dairy"
+  ],
+  "contains": [
+   "milk",
+   "dairy",
+   "lactose",
+   "doodh"
+  ],
+  "per_100g": {
+   "kcal": 61.0,
+   "protein_g": 3.1,
+   "carbs_g": 4.8,
+   "fat_g": 3.2,
+   "fibre_g": 0.0
+  },
+  "household_units": {
+   "label": "1 glass (250 ml)",
+   "grams": 258
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Milk, whole, 3.25% milkfat, with added vitamin D"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Buffalo milk",
+  "aliases": [
+   "buffalo milk"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 171280",
+  "category": "dairy",
+  "kind": "ingredient",
+  "state": "as sold",
+  "food_groups": [
+   "dairy"
+  ],
+  "contains": [
+   "milk",
+   "dairy",
+   "lactose",
+   "doodh"
+  ],
+  "per_100g": {
+   "kcal": 97.0,
+   "protein_g": 3.8,
+   "carbs_g": 5.2,
+   "fat_g": 6.9,
+   "fibre_g": 0.0
+  },
+  "household_units": {
+   "label": "1 glass (250 ml)",
+   "grams": 258
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Milk, indian buffalo, fluid"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Egg, whole, boiled",
+  "aliases": [
+   "egg",
+   "eggs",
+   "anda",
+   "ande",
+   "boiled egg",
+   "boiled eggs"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 173424",
+  "category": "egg",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [
+   "egg"
+  ],
+  "contains": [
+   "egg",
+   "eggs",
+   "anda"
+  ],
+  "per_100g": {
+   "kcal": 155.0,
+   "protein_g": 12.6,
+   "carbs_g": 1.1,
+   "fat_g": 10.6,
+   "fibre_g": 0.0
+  },
+  "household_units": {
+   "label": "1 large egg",
+   "grams": 50
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Egg, whole, cooked, hard-boiled"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Egg white",
+  "aliases": [
+   "egg white",
+   "egg whites"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 172183",
+  "category": "egg",
+  "kind": "ingredient",
+  "state": "raw",
+  "food_groups": [
+   "egg"
+  ],
+  "contains": [
+   "egg",
+   "eggs",
+   "anda"
+  ],
+  "per_100g": {
+   "kcal": 52.0,
+   "protein_g": 10.9,
+   "carbs_g": 0.7,
+   "fat_g": 0.2,
+   "fibre_g": 0.0
+  },
+  "household_units": {
+   "label": "1 large egg white",
+   "grams": 33
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Egg, white, raw, fresh"
+   ]
+  },
+  "note": "Weighed raw; cook before eating."
+ },
+ {
+  "name": "Chicken breast, skinless, roasted",
+  "aliases": [
+   "chicken",
+   "chicken breast",
+   "murgh"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 171477",
+  "category": "poultry",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [
+   "meat"
+  ],
+  "contains": [
+   "chicken",
+   "poultry",
+   "meat"
+  ],
+  "per_100g": {
+   "kcal": 165.0,
+   "protein_g": 31.0,
+   "carbs_g": 0.0,
+   "fat_g": 3.6,
+   "fibre_g": 0.0
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Chicken, broilers or fryers, breast, meat only, cooked, roasted"
+   ]
+  },
+  "note": "Plain, without gravy or added oil."
+ },
+ {
+  "name": "Goat meat (mutton), roasted",
+  "aliases": [
+   "mutton",
+   "goat",
+   "gosht"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 175304",
+  "category": "meat",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [
+   "meat"
+  ],
+  "contains": [
+   "mutton",
+   "goat",
+   "meat",
+   "red meat"
+  ],
+  "per_100g": {
+   "kcal": 143.0,
+   "protein_g": 27.1,
+   "carbs_g": 0.0,
+   "fat_g": 3.0,
+   "fibre_g": 0.0
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Game meat, goat, cooked, roasted"
+   ]
+  },
+  "note": "Plain, without bone, gravy or added oil."
+ },
+ {
+  "name": "Carp (rohu and catla are carps), cooked",
+  "aliases": [
+   "rohu",
+   "catla",
+   "katla",
+   "carp"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 174185",
+  "category": "fish",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [
+   "fish"
+  ],
+  "contains": [
+   "fish",
+   "seafood",
+   "machli"
+  ],
+  "per_100g": {
+   "kcal": 162.0,
+   "protein_g": 22.9,
+   "carbs_g": 0.0,
+   "fat_g": 7.2,
+   "fibre_g": 0.0
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Fish, carp, cooked, dry heat"
+   ]
+  },
+  "note": "USDA common carp, plain. Rohu and catla are related fish; their own values may differ."
+ },
+ {
+  "name": "Mackerel (bangda), cooked",
+  "aliases": [
+   "mackerel",
+   "bangda",
+   "ayala"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 171994",
+  "category": "fish",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [
+   "fish"
+  ],
+  "contains": [
+   "fish",
+   "seafood",
+   "machli"
+  ],
+  "per_100g": {
+   "kcal": 201.0,
+   "protein_g": 25.7,
+   "carbs_g": 0.0,
+   "fat_g": 10.1,
+   "fibre_g": 0.0
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Fish, mackerel, Pacific and jack, mixed species, cooked, dry heat"
+   ]
+  },
+  "note": "USDA Pacific mackerel, plain. Indian mackerel may differ."
+ },
+ {
+  "name": "Salmon, cooked",
+  "aliases": [
+   "salmon"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 175168",
+  "category": "fish",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [
+   "fish"
+  ],
+  "contains": [
+   "fish",
+   "seafood",
+   "machli"
+  ],
+  "per_100g": {
+   "kcal": 206.0,
+   "protein_g": 22.1,
+   "carbs_g": 0.0,
+   "fat_g": 12.3,
+   "fibre_g": 0.0
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Fish, salmon, Atlantic, farmed, cooked, dry heat"
+   ]
+  },
+  "note": "Plain, farmed Atlantic salmon."
+ },
+ {
+  "name": "Tuna, canned in water",
+  "aliases": [
+   "tuna"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 171986",
+  "category": "fish",
+  "kind": "ingredient",
+  "state": "as sold",
+  "food_groups": [
+   "fish"
+  ],
+  "contains": [
+   "fish",
+   "seafood",
+   "machli"
+  ],
+  "per_100g": {
+   "kcal": 116.0,
+   "protein_g": 25.5,
+   "carbs_g": 0.0,
+   "fat_g": 0.8,
+   "fibre_g": 0.0
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Fish, tuna, light, canned in water, without salt, drained solids"
+   ]
+  },
+  "note": "Drained weight."
+ },
+ {
+  "name": "Prawns, cooked",
+  "aliases": [
+   "prawn",
+   "prawns",
+   "shrimp",
+   "jhinga"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 171971",
+  "category": "fish",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [
+   "fish"
+  ],
+  "contains": [
+   "fish",
+   "seafood",
+   "machli",
+   "prawn",
+   "shrimp",
+   "shellfish",
+   "crustacean",
+   "jhinga"
+  ],
+  "per_100g": {
+   "kcal": 119.0,
+   "protein_g": 22.8,
+   "carbs_g": 1.5,
+   "fat_g": 1.7,
+   "fibre_g": 0.0
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Crustaceans, shrimp, mixed species, cooked, moist heat (may contain additives to retain moisture)"
+   ]
+  },
+  "note": "Plain, without gravy or added oil."
+ },
+ {
+  "name": "Roti (chapati), whole wheat",
+  "aliases": [
+   "roti",
+   "chapati",
+   "chapathi",
+   "phulka"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 2707713",
+  "category": "grain",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "wheat",
+   "gluten",
+   "atta",
+   "gehu"
+  ],
+  "per_100g": {
+   "kcal": 299.0,
+   "protein_g": 7.8,
+   "carbs_g": 46.1,
+   "fat_g": 9.2,
+   "fibre_g": 9.7
+  },
+  "household_units": {
+   "label": "1 medium roti, 7 inch",
+   "grams": 40
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Bread, chappatti or roti"
+   ]
+  },
+  "note": "Made with some oil. A dry phulka has fewer calories."
+ },
+ {
+  "name": "Rice, white, cooked",
+  "aliases": [
+   "rice",
+   "chawal",
+   "white rice"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 169757",
+  "category": "grain",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "rice",
+   "chawal"
+  ],
+  "per_100g": {
+   "kcal": 130.0,
+   "protein_g": 2.7,
+   "carbs_g": 28.2,
+   "fat_g": 0.3,
+   "fibre_g": 0.4
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 100
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Rice, white, long-grain, regular, unenriched, cooked without salt"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Rice, brown, cooked",
+  "aliases": [
+   "brown rice"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 169704",
+  "category": "grain",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "rice",
+   "chawal"
+  ],
+  "per_100g": {
+   "kcal": 123.0,
+   "protein_g": 2.7,
+   "carbs_g": 25.6,
+   "fat_g": 1.0,
+   "fibre_g": 1.6
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 128
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Rice, brown, long-grain, cooked (Includes foods for USDA's Food Distribution Program)"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Oats, dry",
+  "aliases": [
+   "oats"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 169705",
+  "category": "grain",
+  "kind": "ingredient",
+  "state": "dry",
+  "food_groups": [],
+  "contains": [
+   "oats",
+   "gluten"
+  ],
+  "per_100g": {
+   "kcal": 389.0,
+   "protein_g": 16.9,
+   "carbs_g": 66.3,
+   "fat_g": 6.9,
+   "fibre_g": 10.6
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Oats (Includes foods for USDA's Food Distribution Program)"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Jowar flour",
+  "aliases": [
+   "jowar",
+   "jowar atta",
+   "sorghum"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 168943",
+  "category": "grain",
+  "kind": "ingredient",
+  "state": "dry",
+  "food_groups": [],
+  "contains": [
+   "jowar",
+   "sorghum"
+  ],
+  "per_100g": {
+   "kcal": 359.0,
+   "protein_g": 8.4,
+   "carbs_g": 76.6,
+   "fat_g": 3.3,
+   "fibre_g": 6.6
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Sorghum flour, whole-grain"
+   ]
+  },
+  "note": "Dry flour, before cooking."
+ },
+ {
+  "name": "Rajgira (amaranth), cooked",
+  "aliases": [
+   "rajgira",
+   "ramdana",
+   "amaranth"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 170683",
+  "category": "grain",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "amaranth"
+  ],
+  "per_100g": {
+   "kcal": 102.0,
+   "protein_g": 3.8,
+   "carbs_g": 18.7,
+   "fat_g": 1.6,
+   "fibre_g": 2.1
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 156
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Amaranth grain, cooked"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Quinoa, cooked",
+  "aliases": [
+   "quinoa"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 168917",
+  "category": "grain",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "quinoa"
+  ],
+  "per_100g": {
+   "kcal": 120.0,
+   "protein_g": 4.4,
+   "carbs_g": 21.3,
+   "fat_g": 1.9,
+   "fibre_g": 2.8
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 117
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Quinoa, cooked"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Green peas, boiled",
+  "aliases": [
+   "green peas",
+   "matar",
+   "peas"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 170420",
+  "category": "vegetable",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "pea",
+   "peas",
+   "matar",
+   "legume"
+  ],
+  "per_100g": {
+   "kcal": 84.0,
+   "protein_g": 5.4,
+   "carbs_g": 15.6,
+   "fat_g": 0.2,
+   "fibre_g": 5.5
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 101
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Peas, green, cooked, boiled, drained, without salt"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Palak (spinach), boiled",
+  "aliases": [
+   "palak",
+   "spinach"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 168463",
+  "category": "vegetable",
+  "kind": "ingredient",
+  "state": "cooked",
+  "food_groups": [],
+  "contains": [
+   "spinach"
+  ],
+  "per_100g": {
+   "kcal": 23.0,
+   "protein_g": 3.0,
+   "carbs_g": 3.8,
+   "fat_g": 0.3,
+   "fibre_g": 2.4
+  },
+  "household_units": {
+   "label": "1 katori (150 ml)",
+   "grams": 114
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Spinach, cooked, boiled, drained, without salt"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Peanuts, roasted",
+  "aliases": [
+   "peanut",
+   "peanuts",
+   "moongphali",
+   "groundnut",
+   "groundnuts"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 173806",
+  "category": "nut_seed",
+  "kind": "ingredient",
+  "state": "as sold",
+  "food_groups": [],
+  "contains": [
+   "peanut",
+   "groundnut",
+   "moongphali",
+   "nut",
+   "nuts",
+   "legume"
+  ],
+  "per_100g": {
+   "kcal": 587.0,
+   "protein_g": 24.4,
+   "carbs_g": 21.3,
+   "fat_g": 49.7,
+   "fibre_g": 8.4
+  },
+  "household_units": {
+   "label": "1 small handful",
+   "grams": 28
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Peanuts, all types, dry-roasted, without salt"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Almonds",
+  "aliases": [
+   "almond",
+   "almonds",
+   "badam"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 170567",
+  "category": "nut_seed",
+  "kind": "ingredient",
+  "state": "raw",
+  "food_groups": [],
+  "contains": [
+   "almond",
+   "badam",
+   "nut",
+   "nuts",
+   "tree nut"
+  ],
+  "per_100g": {
+   "kcal": 579.0,
+   "protein_g": 21.1,
+   "carbs_g": 21.6,
+   "fat_g": 49.9,
+   "fibre_g": 12.5
+  },
+  "household_units": {
+   "label": "1 small handful",
+   "grams": 28
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Nuts, almonds"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Chia seeds",
+  "aliases": [
+   "chia"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 170554",
+  "category": "nut_seed",
+  "kind": "ingredient",
+  "state": "dry",
+  "food_groups": [],
+  "contains": [
+   "chia",
+   "seed",
+   "seeds"
+  ],
+  "per_100g": {
+   "kcal": 486.0,
+   "protein_g": 16.5,
+   "carbs_g": 42.1,
+   "fat_g": 30.7,
+   "fibre_g": 34.4
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Seeds, chia seeds, dried"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Flaxseed (alsi)",
+  "aliases": [
+   "flax",
+   "flaxseed",
+   "flaxseeds",
+   "alsi"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 169414",
+  "category": "nut_seed",
+  "kind": "ingredient",
+  "state": "dry",
+  "food_groups": [],
+  "contains": [
+   "flax",
+   "alsi",
+   "seed",
+   "seeds"
+  ],
+  "per_100g": {
+   "kcal": 534.0,
+   "protein_g": 18.3,
+   "carbs_g": 28.9,
+   "fat_g": 42.2,
+   "fibre_g": 27.3
+  },
+  "household_units": {
+   "label": "1 tablespoon, ground",
+   "grams": 7
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Seeds, flaxseed"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Sesame seeds (til)",
+  "aliases": [
+   "sesame",
+   "til"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 170150",
+  "category": "nut_seed",
+  "kind": "ingredient",
+  "state": "dry",
+  "food_groups": [],
+  "contains": [
+   "sesame",
+   "til",
+   "seed",
+   "seeds"
+  ],
+  "per_100g": {
+   "kcal": 573.0,
+   "protein_g": 17.7,
+   "carbs_g": 23.4,
+   "fat_g": 49.7,
+   "fibre_g": 11.8
+  },
+  "household_units": {
+   "label": "1 tablespoon",
+   "grams": 9
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Seeds, sesame seeds, whole, dried"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Guava",
+  "aliases": [
+   "guava",
+   "amrud"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 173044",
+  "category": "fruit",
+  "kind": "ingredient",
+  "state": "raw",
+  "food_groups": [],
+  "contains": [
+   "guava",
+   "amrud"
+  ],
+  "per_100g": {
+   "kcal": 68.0,
+   "protein_g": 2.5,
+   "carbs_g": 14.3,
+   "fat_g": 0.9,
+   "fibre_g": 5.4
+  },
+  "household_units": {
+   "label": "1 small guava",
+   "grams": 55
+  },
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Guavas, common, raw"
+   ]
+  },
+  "note": null
+ },
+ {
+  "name": "Papaya",
+  "aliases": [
+   "papaya",
+   "papita"
+  ],
+  "source": "usda_fdc",
+  "source_ref": "FDC 169926",
+  "category": "fruit",
+  "kind": "ingredient",
+  "state": "raw",
+  "food_groups": [],
+  "contains": [
+   "papaya",
+   "papita"
+  ],
+  "per_100g": {
+   "kcal": 43.0,
+   "protein_g": 0.5,
+   "carbs_g": 10.8,
+   "fat_g": 0.3,
+   "fibre_g": 1.7
+  },
+  "household_units": {},
+  "recipe_basis": {
+   "usda_descriptions": [
+    "Papayas, raw"
+   ]
+  },
+  "note": null
+ }
+]

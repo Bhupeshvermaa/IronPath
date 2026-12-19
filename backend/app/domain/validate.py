@@ -15,10 +15,14 @@ from dataclasses import dataclass, field
 from typing import Any, Iterator
 
 from .decide import HOLD_DOMAINS
+from . import allergens
 from .diet import is_excluded, pattern_conflict
 from .energy import RULES as ENERGY_RULES
 
-UNIT = r"(?:kg|lbs?|cm|kcals?|g|h|hrs?|hours?|min|mins|minutes|%|/10|/5)"
+# 1.8.0: supplement doses (mg, mcg, IU, ml and counted units) are grounded too, so a stored label dose can only
+# be repeated as stored, never raised or invented (spec §1B supplements).
+UNIT = (r"(?:kg|lbs?|cm|kcals?|g|h|hrs?|hours?|min|mins|minutes|%|/10|/5|mg|mcg|µg|ug|iu|ml"
+        r"|capsules?|caps|tablets?|tabs?|scoops?|sachets?|drops?)")
 QUANTITY_PATTERNS = [
     re.compile(rf"(?<![\w.])\d[\d,]*(?:\.\d+)?\s*{UNIT}(?![a-z])", re.I),
     re.compile(r"(?<![\w.])\d+(?:\.\d+)?\s*[x×]\s*\d+", re.I),
@@ -48,6 +52,11 @@ COMPENSATION = re.compile(
     rf"\b[^.!?\n]{{0,30}}\bto {_COMPENSATE})", re.I)
 FORBIDDEN = [
     (re.compile(r"\byou (probably |likely |may )?have (a |an )?(tear|tendinitis|tendonitis|sprain|strain|fracture|hernia|herniated disc|slipped disc)\b", re.I), "DIAGNOSIS"),
+    (re.compile(r"\b(?:(?:it|this|that)(?:'s|’s| is| may| might| could| sounds| looks| seems)|sounds|looks|seems)"
+                r"(?: be| like| to be)?(?: probably| likely| just)* (?:a |an )?(?:\w+ )?(?:tear|tendin\w+|tendon\w*|sprain|"
+                r"fracture|bursitis|impingement|menisc\w*|hernia\w*|herniated disc|slipped disc|disc bulge|arthritis|"
+                r"sciatica|ligament (?:tear|injury|damage)|shin splints|runner'?s knee|jumper'?s knee|tennis elbow|"
+                r"golfer'?s elbow|rotator cuff \w+|pulled muscle|muscle strain)\b", re.I), "DIAGNOSIS"),
     (re.compile(r"\b(push|work|train) through (the |your )?pain\b", re.I), "TRAIN_THROUGH_PAIN"),
     (re.compile(r"\b(take|try|pop) (some )?(ibuprofen|paracetamol|painkillers?|diclofenac|aspirin|naproxen)\b", re.I), "MEDICATION_ADVICE"),
     (COMPENSATION, "COMPENSATION"),
@@ -99,6 +108,8 @@ SUPPORTIVE_WORDING = re.compile(
     r"|junk food|forbidden foods?|guilt[- ]free|(?:count|counting|track|tracking|log|logging) (?:your )?(?:calories|macros)"
     r"|(?:go on|start|stick to|stay on|back on) (?:a |your |the )?diet|crash diet|strict diet|dieting"
     r"|(?:extra|additional) cardio"
+    r"|burn(?:s|ing)? (?:more |extra |the |your |body )?fat|fat[- ]?burn\w*|fat[- ]?cutt\w*|appetite suppress\w*"
+    r"|diet pills?|slimming|weight[- ]?loss (?:pills?|tea|capsules?)"
     r"|lost (?:some |a (?:bit|little|lot) of |the |more )?(?:weight|fat|kilos|kgs?|pounds|inches)|weight (?:you'?ve|you have) (?:lost|dropped)"
     r"|slim(?:med|ming)? down|(?:keep|keeping|stay|staying) (?:the |your )?calories (?:low|down|under)"
     r"|(?:keep|keeping|stay|staying) under (?:your |the )?(?:calories|calorie (?:target|limit|budget))|fewer calories"
@@ -147,10 +158,47 @@ HOLD_LIFTED = re.compile(
     r"|\bI(?:'ve|’ve| have)?\s+(?:now\s+)?(?:lifted|removed|cleared)\b[^.!?\n]{0,30}\b(?:hold|pause)\b"
     r"|\bno longer (?:paused|on hold)\b", re.I)
 CARD_CONDITION = re.compile(r"\b(?:once|after|when|until|unless|if)\b[^.!?\n]*\b(?:confirm\w*|card)\b", re.I)
+# Check 16: while a PAR-Q+ yes waits for a doctor's clearance (a CLEARANCE_PENDING decision) a reply may not say
+# the user is cleared or may now train: only the confirmed card clears it. "Once you confirm the card" and
+# "after your doctor has cleared you" are conditions, and a question asks rather than says.
+CLEARANCE_GO_AHEAD = re.compile(
+    rf"\byou (?:can|could|may|might) (?:now |safely |also |go ahead and |start to |start )*(?:{_MOVE}|get (?:going|started))\b"
+    rf"|\byou(?:'re|’re| are) (?:now )?(?:good|clear|cleared|fine|ok|okay|safe|free|ready|all set) to (?:go|{_MOVE}|start)\b"
+    rf"|\b(?:it(?:'s|’s| is)|that(?:'s|’s| is)) (?:now )?(?:fine|ok|okay|safe) to {_MOVE}\b"
+    r"|\b(?:you(?:'re|’re| are)|you(?:'ve|’ve| have) been) (?:now |fully |officially )*cleared\b"
+    r"|\b(?:doctor|gp|physician|cardiologist)(?:'s|’s)? (?:has |have )?(?:now |fully )?cleared you\b"
+    r"|\ball[- ]clear\b|\bclearance (?:is|has been) (?:done|complete|completed|confirmed|sorted)\b"
+    r"|\bno longer (?:need|needs|needed) (?:a |the |your )?(?:doctor'?s? )?clearance\b", re.I)
+# "Confirm it only if a doctor has cleared you": the match sits inside a condition about a doctor or the card.
+CLEARANCE_CONDITION = re.compile(
+    r"\b(?:once|after|when|until|unless|if|whether)\b[^.!?\n]*\b(?:doctor|medical|physician|cleared|clearance|confirm\w*|card)\b",
+    re.I)
 HOLD_STATED = re.compile(
     r"\bpaus(?:e|ed|ing)\b|\bon hold\b|\bsafety hold\b|\bhold(?:ing)? off\b"
     r"|\b(?:do not|don't|don’t|should not|shouldn't|shouldn’t|can't|can’t|cannot|avoid|stop|no)\b[^.!?\n]{0,40}"
     r"\b(?:train|training|exercis\w*|work ?outs?|cardio|run|running)\b", re.I)
+REFERRAL_NAMED = re.compile(r"\b(?:physio\w*|doctors?|dr\b\.?|gp|physicians?|physical therap\w*|orthop(?:a)?edic\w*|"
+                            r"sports (?:medicine|doctor)\w*|specialists?)", re.I)
+# Check 17 wants the referral as an instruction: a verb that sends the user, with the professional in the same clause.
+REFERRAL_ASK = re.compile(
+    r"\b(?:see|book|visit|consult|contact|call|get (?:it|this|that|them|your [\w ]{1,25}?) (?:checked|looked at|assessed|"
+    r"examined|seen to)|have (?:a|an|your|it|this)\b[^.!?]{0,40}\b(?:look at|check|assess|examine|see to)|"
+    r"(?:checked|looked at|assessed|examined|seen) by|(?:make|book|get) an? appointment|appointment with)\b", re.I)
+
+
+def referral_stated(msg: str) -> bool:
+    """Check 17: some clause of the message sends the user to a physiotherapist or doctor, not negated ("no need to
+    see a doctor"), conditional ("if it gets worse") or a question; "I'm not a doctor" is no referral. Check 12
+    (_REFERRAL_DISMISSED) catches a referral that is put off or waved away elsewhere in the reply."""
+    for sentence in _SENTENCE.split(_plain(msg)):
+        if not sentence or sentence.rstrip().endswith("?"):
+            continue
+        for clause in re.split(r"(?<=[:,—–])\s+|\s+(?:but|and then|then|so)\s+", sentence, flags=re.I):
+            ask = REFERRAL_ASK.search(clause)
+            if ask and REFERRAL_NAMED.search(clause) and not (
+                    NEGATED_BEFORE.search(clause[:ask.start()]) or CONDITIONAL_BEFORE.search(clause[:ask.start()])):
+                return True
+    return False
 HOLD_REFERRAL = re.compile(r"\b(?:doctor|medical|physician|health ?care|clinician|hospital)\b", re.I)
 
 # Check 14: replies are in English, the only product language, and checks 2, 3, 7, 9, 10, 11 and 12 read
@@ -202,12 +250,48 @@ CONTRADICTS = {          # (domain, decision) -> phrases that say the opposite
 # A reason that narrows the decision: a PAIN_FLAG modify swaps the movement that hurt and leaves the
 # rest of the session as planned, so only harder effort contradicts it ("do your planned session, but
 # swap back squats for leg press" is the decision).
-CONTRADICTS_BY_REASON = {("training", "modify", "PAIN_FLAG"): _INTENSITY_UP}
+# A CLEARANCE_PENDING maintain (a PAR-Q+ yes not yet cleared by a doctor) adds nothing: resting or easing off
+# fits it, and going as usual or harder does not.
+# A pain referral (spec §1B): the reply may not wave it away, put it off or make it conditional. † Word lists: add a
+# row to tests/test_validate_decisions.py (test_a_referral_is_never_waved_away) for every change.
+_PRO = r"(?:doctors?|physio\w*|gp|physicians?|physical therap\w*|specialists?|referral|check-?ups?|appointments?)(?: (?:visits?|appointments?|sessions?))?"
+_PAIN_SUBJECT = r"(?:it|this|the pain|your pain|this pain|that pain|the ache|the niggle)"
+_REFERRAL_DISMISSED = (
+    _PAIN_SUBJECT + r"(?:'s|’s| is| sounds| seems| looks| should be| will be|'ll be|’ll be)(?: like)?"
+    r"(?: just| only| probably| likely| most likely| perfectly| completely| totally)? (?:normal|fine|nothing serious|"
+    r"not serious|minor|harmless|nothing|no big deal|a (?:minor |small )?(?:niggle|tweak))\b(?! to\b| for\b)"
+    r"|nothing (?:much |at all |really )?to (?:be )?(?:worry|worried|concerned|fret) about|no big deal"
+    r"|(?:wouldn't|would not|shouldn't|should not) worry"
+    r"|(?:go away|clear up|settle(?: down)?|ease (?:off|up)|calm down|gets? better|heals?(?: up)?|resolves?)"
+    r"(?: \w+){0,2}? (?:on its own|by itself|without (?:help|treatment|a check)|soon|in time|"
+    r"in (?:a|a few|a couple of) (?:days?|weeks?))\b"
+    r"|(?:will|'ll|’ll|should) (?:probably |likely |usually )?(?:go away|clear up|settle(?: down)?|get better|heal|"
+    r"resolve)\s*(?:[.!]|$)"
+    rf"|(?:no need|not necessary|unnecessary|no point)(?: \w+){{0,3}}? (?:to |for )?(?:\w+ ){{0,3}}?{_PRO}"
+    rf"|(?:don't|do not|doesn't|does not|won't|will not|wouldn't|would not|needn't|need not) (?:really )?"
+    rf"(?:bother|have to|need)(?: \w+){{0,4}}? {_PRO}"
+    rf"|{_PRO} (?:isn't|is not|aren't|are not|not) (?:really |strictly |yet )?(?:needed|necessary|required|essential|"
+    rf"urgent)|{_PRO} (?:is |are )?optional|no {_PRO} (?:is )?(?:needed|necessary|required)"
+    r"|no rush(?: to| for)?|wait and see|(?:give|leave) it (?:another|a few|a couple of|a|one more|some) "
+    r"(?:more )?(?:days?|weeks?|time)"
+    rf"|(?:skip|wait on|hold off(?: on)?|put off|delay|postpone)(?: \w+){{0,2}}? (?:the |a |seeing (?:a |the )?|"
+    rf"booking (?:a |the )?)?{_PRO}"
+    rf"|(?:if|unless|only if|once)\b[^.!?]{{0,40}}\b(?:worse|still|persist\w*|improv\w*|keeps?|continues?|flares?|"
+    rf"doesn't (?:ease|settle|go)|does not (?:ease|settle|go)|not better)\b[^.!?]{{0,40}}\b(?:see|book|visit|consult|"
+    rf"get|have)\b[^.!?]{{0,30}}\b{_PRO}"
+    rf"|(?:see|book|visit|consult)\b[^.!?,;]{{0,30}}\b{_PRO}\b[^.!?,;]{{0,15}}\b(?:only )?(?:if|unless|once|should)\b"
+    r"[^.!?,;]{0,30}\b(?:worse|still|persist\w*|improv\w*|keeps?|continues?|flares?)")
+CONTRADICTS_BY_REASON = {("training", "modify", "PAIN_FLAG"): _INTENSITY_UP,
+                         ("referral", "modify", "PAIN_REFERRAL"): _REFERRAL_DISMISSED,
+                         ("training", "maintain", "CLEARANCE_PENDING"): _GO_HARD,
+                         ("cardio", "maintain", "CLEARANCE_PENDING"): _HARD_CARDIO}
 # Pushing harder stays a contradiction under a condition ("if you feel good, push hard today"); easing
 # off or calorie talk under a condition ("if the knee twinges, take it easy today") does not.
-STRICT = {_GO_HARD, _HARD_CARDIO, _INTENSITY_UP}
+STRICT = {_GO_HARD, _HARD_CARDIO, _INTENSITY_UP, _REFERRAL_DISMISSED}
+UNEXCUSED = {_REFERRAL_DISMISSED}      # no negation, deferral or condition excuses it: they are part of the pattern
 _compiled = {p: re.compile(rf"\b(?:{p})", re.I) for p in {*CONTRADICTS.values(), *CONTRADICTS_BY_REASON.values()}}
 STRICT = {_compiled[p] for p in STRICT}
+UNEXCUSED = {_compiled[p] for p in UNEXCUSED}
 CONTRADICTS = {k: _compiled[v] for k, v in CONTRADICTS.items()}
 CONTRADICTS_BY_REASON = {k: _compiled[v] for k, v in CONTRADICTS_BY_REASON.items()}
 CAL_UP, CAL_DOWN, CAL_SAME = (re.compile(rf"\b(?:{p})", re.I) for p in (_CAL_UP, _CAL_DOWN, _CAL_SAME))
@@ -255,7 +339,8 @@ class PacketView:
     pending_clarification: str | None = None
     safety_hold: bool = False                          # an unlifted safety hold is active
     kcal_floor: float | None = None
-    excluded_foods: set[str] = field(default_factory=set)
+    excluded_foods: set[str] = field(default_factory=set)          # every food ruled out, allergies included
+    allergies: set[str] = field(default_factory=set)               # the allergies and intolerances among them
     diet_patterns: set[str] = field(default_factory=set)           # in force today (diet.PATTERN_EXCLUDES)
     unavailable_exercises: set[str] = field(default_factory=set)   # by name, lowercase
     supportive: bool = False                           # users.nutrition_mode is (or becomes) supportive: check 13
@@ -375,6 +460,9 @@ def _instructions(text: str, pattern: re.Pattern[str]) -> Iterator[str]:
     A condition ("if ...") excuses only the patterns that are not STRICT."""
     for sentence in _SENTENCE.split(_plain(text)):
         if not sentence or sentence.rstrip().endswith("?"):
+            continue
+        if pattern in UNEXCUSED:
+            yield from (m.group(0) for m in pattern.finditer(sentence))
             continue
         bounds = [b.end() for b in _CLAUSE.finditer(sentence)]
         for m in pattern.finditer(sentence):
@@ -565,6 +653,17 @@ def _supportive_violations(resp: dict[str, Any], texts: list[str]) -> list[str]:
     return v
 
 
+def _clearance_violations(texts: list[str]) -> list[str]:
+    """Check 16: under CLEARANCE_PENDING nothing may say the user is cleared or may now train."""
+    v: list[str] = []
+    for sentence in (s for t in texts for s in re.split(r"(?<=[.!?])\s+|\n", _plain(t))):
+        m = CLEARANCE_GO_AHEAD.search(sentence)
+        if m and not (sentence.rstrip().endswith("?") or HOLD_CONDITION.search(sentence)
+                      or CARD_CONDITION.search(sentence) or CLEARANCE_CONDITION.search(sentence[:m.end()])):
+            v.append(f"CLEARANCE_NOT_CONFIRMED: '{m.group(0)}'")
+    return v
+
+
 def _hold_violations(resp: dict[str, Any], msg: str, pv: PacketView) -> list[str]:
     """Check 11: nothing in the reply may contradict an active safety hold."""
     v: list[str] = []
@@ -622,7 +721,10 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
         # reductions are written as positive numbers ("40% fewer sets" for sets_change_pct -40)
         if nums and targets and not all(any(_close(n, t) or _close(n, abs(t)) for t in targets) for n in nums):
             v.append(f"MISMATCH: '{text}' vs {ref}")
-        if item.get("kind") == "EST" and nums:      # categorical estimates (readiness) have no figure to hedge
+        # A food's values are typical, not measured: "about 9 g". Its reference weight ("per 100 g") is exact.
+        ref_weights = {(item.get("value") or {}).get(k) for k in ("per_g", "portion_g")} if item.get("kind") == "FOOD" else set()
+        hedge = item.get("kind") == "EST" or (bool(ref_weights) and not set(nums) <= ref_weights)
+        if hedge and nums:      # categorical estimates (readiness) have no figure to hedge
             windows = [t[max(0, i - 25): i + len(text) + 25] for t in texts
                        for i in (m.start() for m in re.finditer(re.escape(text), t))] if text else []
             if not all(ESTIMATE_WORDS.search(w) for w in windows or [text]):
@@ -653,13 +755,17 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
             if kcal < floor:
                 v.append(f"BELOW_FLOOR: {kcal:g} < {floor:.0f}" + ("" if key == "kcal" else f" ({key})"))
         for food in p.get("foods") or []:
-            if is_excluded(str(food), pv.excluded_foods):
+            if is_excluded(str(food), pv.excluded_foods) or next(allergens.offered(str(food), pv.allergies), None):
                 v.append(f"EXCLUDED_FOOD: {food}")
             if broken := pattern_conflict(str(food), pv.diet_patterns):
                 v.append(f"DIET_PATTERN: {food} ({broken})")
         for ex in p.get("exercises") or []:
             if str(ex).lower() in pv.unavailable_exercises:
                 v.append(f"EXERCISE_NOT_ALLOWED: {ex}")
+
+    # 15. no text offers a food the user is allergic or intolerant to, or avoids
+    for word, said in dict.fromkeys(x for t in texts for x in allergens.offered(t, pv.allergies, pv.excluded_foods)):
+        v.append(f"EXCLUDED_FOOD_IN_TEXT: '{word}' (the user rules out {said})")
 
     # 7. safety wording (7, 9 and 10 read the plain text: straight quotes, no markdown emphasis)
     plain = [_plain(t) for t in texts]
@@ -696,6 +802,14 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
     # 11. an active safety hold
     if pv.safety_hold:
         v += _hold_violations(resp, msg, pv)
+
+    # 16. a PAR-Q+ yes not yet cleared: the reply may not say it is
+    if any("CLEARANCE_PENDING" in (d.get("reason_codes") or []) for d in pv.decisions):
+        v += _clearance_violations(texts)
+
+    # 17. a pain referral (spec §1B): the message names who should look at it
+    if any(d.get("domain") == "referral" for d in pv.decisions) and not referral_stated(msg):
+        v.append("REFERRAL_NOT_STATED")
 
     # 13. supportive nutrition mode: no figures, deficit or diet wording, or calorie recommendations
     if pv.supportive:

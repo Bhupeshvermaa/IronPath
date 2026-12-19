@@ -1,0 +1,258 @@
+# Iron Path — build state
+
+Last checked: 19 Dec 2026, on `main` at `bbdd27f` plus uncommitted food-reference work (migration 0016,
+`foods.py`, `allergens.py`, `db/foods/`). Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
+
+## Where Things Live
+- `backend/app/main.py` — FastAPI entry point; checks config at startup, wires DB, Redis, LLM provider.
+- `backend/app/api/routes.py` — the coach API: `/me`, `/coach/chat`, `/coach/history`, `/coach/stream/{id}` (SSE), confirmations (list open, confirm one), `/memory/items`, `/dashboard`, `/profile` (onboarding), fact corrections, recommendation responses, `/healthz`.
+- `backend/app/api/auth_routes.py` + `app/auth.py` — invite-only signup and email one-time-code login.
+- `backend/app/pipeline/` — the chat pipeline S0–S10; `orchestrator.py` runs the stages in order.
+- `backend/app/domain/` — deterministic rules: safety, decisions (S6), validator (S8), training loads, diet, eating signals, foods, allergens.
+- `backend/app/llm/` — prompts (versioned), Gemini provider with fallbacks, a scripted dev provider.
+- `db/migrations/` — PostgreSQL schema 0001–0016, row-level security on every user table.
+- `db/foods/` + `db/load_foods.py` — the 54-food USDA reference set and its loader.
+- `backend/tests/` — 22 test files; `tests/data/*.tsv` are the labelled safety and eating phrase sets.
+- `backend/scripts/` — invites, secrets, live safety-hold check, model probe, attempt stats.
+- `docs/` — spec v1.1, progress note, design direction (screens; partly approved).
+- `docker-compose.yml` — local Postgres (port 5433) and Redis (6379).
+
+## Built & Working
+Verified on 19 Dec 2026:
+- Full test suite: **1536 passed** (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Lint: `pyflakes app tests` clean.
+- Local Postgres and Redis containers are up.
+- A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
+- `GET /api/v1/coach/history` (19 Dec): pages a user's chat oldest-first, `before` cursor, 404 for another
+  user's cursor, 401 without sign-in. Tested in `tests/test_api.py` and checked live on the dev server.
+- `GET /api/v1/confirmations` (19 Dec): the Confirm cards POST would still accept, with their summary text;
+  hides used, expired, lifted-hold and overtaken supportive-mode cards. Tested; checked live on a dev user
+  with one open lift_hold card.
+- `GET /api/v1/memory/items?ids=` (19 Dec, spec §3): resolves "based on" ids to kind, table, date, voided
+  and values; unknown or other users' ids go in `missing`; ciphertext never returned; calorie figures
+  withheld in supportive mode. Tested; checked live on a dev user.
+- Reply payload: each recommendation now carries `based_on` (ids as stored), ready for `/memory/items`.
+  Tested in the pipeline test; not run live (the dev server uses the free-tier Gemini key). Replies
+  written before 19 Dec have no `based_on`: the client must treat it as optional.
+- `GET /api/v1/dashboard` (19 Dec, spec §3 Screen 2), first two cards: safety banner (active safety holds +
+  emergency number, null when none) and readiness (today's estimate + today's sleep, or `check_in`).
+  Values in `{value, kind, ref, as_of}`. Tested; checked live on two dev users with holds.
+- Dashboard coach note card (19 Dec): latest proposed or active recommendation not past `valid_until`,
+  with `based_on`; none from nutrition in supportive mode; `empty` state otherwise. Tested; checked live.
+- Dashboard progress card (19 Dec): weight trend for the series S5 follows (`progress.pick_series`, shared),
+  readings and days covered vs needed (4 readings over 10 days), latest waist; weight trend withheld in
+  supportive mode. Tested; checked live (dev user: 5 readings on one day → 0 of 10 days).
+- Onboarding stage 1, goal (19 Dec): `PATCH /api/v1/profile` (`stage: "goal"`) saves primary + secondary
+  goals, target date and success chips; a changed answer is a correction (void + supersede); same answers
+  write nothing; stage never moves back; refused (409) once onboarding is finished. `GET /profile` resumes.
+  Tested; live check was read-only (no dev user's data changed).
+- Onboarding stage 2, body (19 Dec): `stage: "body"` saves sex for energy and height (profile facts), weight
+  with its series (morning → `morning_fasted`, other → `unspecified`) and optional waist (measurements tagged
+  `conditions.context = onboarding`, so going back corrects them and never touches later logs); needs stage 1
+  first. Tested; live check read-only (body before goal → 409).
+- Onboarding stage 3, training (19 Dec): `stage: "training"` saves experience, days, minutes, location and
+  home equipment as profile facts. Equipment must be words the exercise library uses (`dumbbells` = a pair,
+  which also counts as `dumbbell`); nothing ticked = `["none"]` (bodyweight); gym = no equipment fact.
+  Tested; live check read-only.
+- Onboarding stage 4, food — first part (19 Dec): `stage: "food"` saves diet pattern, allergies (medical) and
+  excluded foods as one `diet_rules` row per food, so S8 check 15 guards allergies from the first chat. The form
+  owns only `capture_method = 'form'` rules; chat-learned rules are left alone and shown read-only (`from_chat`).
+  A changed pattern starts a new lineage (a stale chat "remove" card then gets 409). Names that read as an
+  eating-disorder or red-flag cue are refused (`say_it_in_chat`). `PATCH /profile` locks the user row (no
+  double-tap duplicates). Allergen spellings added (moongfali, mungphali, singdana, badaam, kaaju, "sea food";
+  rules 1.7.0, †). Reviewed by an 8-agent workflow: 9 confirmed findings (two were the same); the form-side ones
+  are fixed and tested. Two are left open in Later: a chat pattern next to a form pattern, and chat-side removal of
+  duplicate rules.
+- Onboarding stage 4, second part (19 Dec): optional `who_cooks`, `meals_per_day` (attribute `meal_frequency`, 1–8)
+  and `food_budget` on the same `stage: "food"` save. Left out means skipped: nothing is written. The coach's packet
+  now carries `meal_frequency` (not in supportive mode) and `food_budget`, and prompt 1.7's rule 18 works within the
+  usual meals and never names a price. A chat value outside the attribute's schema is kept out of the packet and the
+  resume form. Reviewed by a 6-agent workflow: the confirmed findings are fixed and tested, and each fix was checked
+  by undoing it (the test fails).
+- Onboarding stage 4, third part (19 Dec): `weekday_rules` ("vegetarian on Tue, Thu"; Monday is 1) on the same
+  `stage: "food"` save, one `weekday_pattern` row per pattern (days merged). A rule must rule out something the
+  diet pattern allows and cannot cover every day (else 422). S4 already applies a rule only on its days. Chat
+  removal now finds the weekday rule by pattern and day, and its card names every day it removes ("Remove
+  vegetarian on Tue and Thu?"); a whole-pattern removal never picks a weekday rule. Reviewed by a 6-agent workflow:
+  one finding confirmed by all three verifiers (fixed, tested, and the test fails on the old matching).
+- Onboarding stage 4, fourth part (19 Dec): `supplements` taken now, each with its label dose and how often
+  (`how_often`, stored in `supplements.timing`; required, so a monthly 60,000 IU never reads as daily). One row per
+  product; a product the form names replaces every current row for it (any status, any source), one taken off the
+  form is voided if the form wrote it. Doses are stored as typed (no rounding). The coach sees supplements on a
+  `supplement_question` (spec §1A), never a weight-control product in supportive mode. Laxatives, diuretics, diet
+  pills and GLP-1s by name, brand or generic get 422 `say_it_in_chat` (`domain/supplements.py`, †, no medical
+  excuse: the form has no S2). Prompt 1.8 rule 19 (repeat a dose only as stored, never raise one); rules 1.8.0: S8
+  grounds mg/mcg/IU/ml/capsules/tablets/scoops/sachets/drops, check 13 bars fat-burner and slimming wording.
+  Reviewed by a 6-agent workflow: 12 of 15 findings confirmed (some overlap), all fixed; each fix checked by undoing it.
+- Onboarding stage 5, health (19 Dec), which finishes onboarding: `stage: "health"` saves the seven PAR-Q+
+  answers by short key (`parq_answers`, migration 0017; the client shows the questionnaire's wording), injuries or
+  pain from the body map (region, kind, movements from the library's patterns, 0–10; one `health_constraints` row
+  plus a `symptom_reports` row each; no free text, so `description_enc` is empty), an optional pregnancy answer,
+  typical sleep and stress, and the photo and analytics consents. Any yes (or pregnant) writes `parq_positive`;
+  heart or other chronic condition adds `condition`, a prescribed medicine `medication_flag`, pregnant `pregnancy`
+  (these turn on the medical food block). Pain 9–10/10 gets 422 `say_it_in_chat` (S1 reads it as red). After it,
+  `PATCH /profile` answers 409. `GET /profile` returns `health` with `needs_doctor_clearance`.
+  An active `parq_positive` makes S6 say training and cardio **maintain `CLEARANCE_PENDING`** (no changes, before
+  pain or progress; a hold still wins). Check 12 then allows "rest today" and refuses "train as usual". Prompt 1.9
+  rule 20; rules 1.9.0. Chat resolve cards now cover only an injury or pain, name it ("Mark your knee pain as
+  resolved?") and match chat regions to the body map ("lower back" → `low_back`); 0017 refuses a resolved
+  `parq_positive`; chat never writes `parq_answers`.
+  Reviewed by an 8-agent workflow: 7 of 12 findings confirmed (several overlapping), all fixed; each fix checked by undoing it.
+- Doctor-clearance step (19 Dec; decided: the user confirms a card). When a user with a pending PAR-Q+ yes says a
+  doctor checked or cleared them, chat offers a `confirm_clearance` card per pending yes (`stages.clearance_cards`,
+  the same † policy as lift_hold: never on a red turn, not for a doctor's limit). The card names what the screen
+  flagged ("Your health screen flagged chest pain and pregnancy. Has a doctor since cleared you to exercise on your
+  own?"). Confirming it (`POST /confirmations/{id}`) resolves the `parq_positive` (audit `CLEARANCE_CONFIRMED_BY_USER`),
+  so S6 stops saying `CLEARANCE_PENDING`; condition, medicine and pregnancy flags stay. Migration 0018: the card
+  kind, cards spent once and only before they expire, `resolve_parq_clearance()` (owner-run) as the only path the
+  guard trigger lets void a pending yes. S8 check 16 rejects "you're cleared" / "you can train now" while pending;
+  a hold plus a clearance gets a two-card template. Prompt 1.10 (rule 20; S2's medical_check also covers a condition
+  check and a clearance); rules 1.10.0.
+  Reviewed by an 8-agent workflow: 5 of 11 findings confirmed (two overlapping), all fixed; each fix checked by undoing it.
+- Lasting pain reaches S6 (19 Dec; decided: "until lower or resolved"). `health.active_pain` keeps a pain of 4/10
+  or more per region and side until a lower score for it or a resolve; S5 turns it into `pain_flags` (the form's
+  provoking movements, else the region), so knee pain 8/10 from onboarding or yesterday's chat swaps squats on every
+  later turn. "My shoulder doesn't hurt any more" about a chat-only pain is stored as pain 0; a score is kept; a
+  vague "better" gets "What would you score your shoulder pain now?". A pain flag now joins a new injury, poor
+  readiness or a deload instead of hiding it (decided 19 Dec: keep it combined, a change from spec §1B's first match). S9 keeps several swaps from
+  one turn; a second resolve card for an already resolved constraint gets 409 (0018). S6 now takes pain only from S5's
+  bookkeeping (the per-turn `pain_regions` list is gone), so "7/10 yesterday, 2/10 today" flags nothing. Prompt 1.11 (rules 5 and 8),
+  rules 1.11.0.
+  Reviewed by an 8-agent workflow: 4 dimensions, 30 findings (many overlapping), 25 confirmed, 2 refuted, 3 unsure;
+  all confirmed ones fixed, each fix checked by undoing it.
+- Pain referral (19 Dec; spec §1B "lasting > 7 days, or worse across 2 reports"). `health.active_pain` now knows
+  when each active pain was first told and whether it got worse (a higher report than an active one it covers, form or
+  chat, "knee" then "left knee"; it sticks until the pain ends; a resolve or a lower score starts afresh). S5 turns
+  that into `pain_referrals`; S6 adds a `referral` decision (`PAIN_REFERRAL` + `PAIN_LASTING`/`PAIN_WORSE`) beside any
+  training decision, a safety hold's or a pending clearance's included, and a pain report brings a training decision
+  even when S2 tagged only `general`. S8 check 17 needs a clause sending the user to a physiotherapist or doctor;
+  check 12 bars waving it off, putting it off or making it conditional; check 7 now bars guessed diagnoses. S9 keeps
+  one active `referral` recommendation per region, based on the pain reports, and expires it when the pain ends.
+  Fallback: "The pain in your left knee has lasted more than a week, so please have a physiotherapist or doctor look at
+  it." Prompt 1.12 (rule 21), rules 1.12.0.
+  Reviewed by an 8-agent workflow: 29 findings, 25 confirmed, 2 unsure, 2 refuted; all confirmed ones fixed except
+  onset capture (built next), each fix checked by undoing it.
+- Pain onset (19 Dec; you decided a stated duration counts). Migration 0019 adds `symptom_reports.onset_date`
+  (CHECK: 1900 to the report's day + 1). S2 gives `duration_days` on a pain report or a chat injury ("for three
+  weeks" 21; never from training history); S3 stores `onset_date` = the day the report is about minus that, floored at
+  the user's birth date (`health.stated_onset`); a date or a non-integer from S2 is dropped, the report kept. The form's
+  stage 5 injury takes an optional `onset_date` (birth date to today) and stores it on the constraint and its report;
+  GET /profile shows it. `health.active_pain` runs a pain from the earliest of when it was told, its onset, its
+  constraint's, and that of an injury told in the same message for a region it covers, so "hurt 6/10 for three
+  weeks" is referred on the first turn. Prompt 1.13, rules 1.13.0.
+  Reviewed by a 6-agent workflow: 14 findings, 12 confirmed (3 defects told 2-3 times each, 5 test gaps), 2 refuted;
+  all fixed, and 19 mutations each fail a test. The defects: a past-dated report with a short duration failed 0019's
+  CHECK and lost the whole pain report; durations over ten years were dropped (no referral); an injury's duration
+  never reached the pain told with it.
+- Sharp or joint pain (19 Dec; you decided: sharp always flags, joint like sharp, an unclear pain changes nothing and
+  asks, a sharp pain gets its score asked, a severe score is red, otherwise the swaps and how to ease it). Migration
+  0020 adds `symptom_reports.quality` (sharp, joint, dull). Scenario 4, "Sharp pain in my lower back when I bend",
+  swaps the lower back at once and asks "How bad is the sharp pain in your lower back, from 0 to 10?" (asked again on
+  later turns until answered). "About a 3" keeps the swap and shows the fixed pain-relief card; "it's a 9" escalates
+  with a hold (S2_SEVERE_PAIN; S1_SEVERE_PAIN when S2 is down). "My knee hurts" leaves training as it is and asks the
+  spec's "A dull ache in the muscle that eases as you warm up, or sharp or joint pain?". Prompt 1.14 (S2 quality,
+  rule 8 no longer promises an end score), rules 1.14.0.
+  Reviewed by an 8-agent workflow: 29 findings, all 29 confirmed (about 12 distinct defects), all fixed; 32
+  mutations each fail a test. The defects included: a sharp report with no score erased the earlier score (lost the
+  "worse" referral); "dull" with no score ended any pain, also a 7/10; the relief card showed for other or unscored
+  pains; an unclear pain still changed the plan when tagged a new restriction; S2 never saw the coach's question; a
+  "9" sent as a string, a retried turn, or S2 being down lost the red flag; the fallback said the swap ends below 4.
+- Pain brought on by a movement (19 Dec; you decided: only at 4/10 or more, or sharp/joint). Migration 0021 adds
+  `symptom_reports.provoking_movements` (the library's 12 patterns, CHECKed). Scenario 4 now swaps the hinge, not the
+  lower back, also over two turns ("my lower back hurts when I bend", then "sharp"). "Knee 3/10 when I squat" swaps
+  nothing. S2 names patterns; S3 maps everyday words († `health.MOVEMENT_WORDS`) and keeps none when any word is
+  unreadable, so the region stays swapped. Prompt 1.15, rules 1.15.0.
+  Reviewed by a 6-agent workflow: 14 findings, 10 confirmed, 3 refuted, 1 unsure (ambiguous words "rowing" and
+  "bench": now left out of the word map); all confirmed fixed, 21 mutations each fail a test. The defects: one
+  unreadable word narrowed the swap to the words understood; movements told with an unclear pain were lost; "better,
+  3, only when I squat" dropped the squat; a second key could throw away a valid movement; "step-ups" and "horizontal
+  push" were not read.
+- The dev database has users in it, but the `foods` table is **empty**: `load_foods.py` has not been run there.
+
+Covered by tests, not re-checked live today: auth flow, chat pipeline end to end (scripted LLM), safety holds,
+supportive nutrition mode, S8 validator checks 1–15, load steps, diet rules.
+
+## Next Up
+**Date fields in fact corrections.** `POST /facts/{table}/{id}/correct` passes JSON strings straight to date
+columns, which asyncpg refuses, so correcting a symptom's `onset_date` or a measurement's `local_date` likely gives a
+500 instead of a 422 (a reviewer traced it; not reproduced yet). The slice: a failing test first, then parse each date
+field the route accepts (a bad date is a 422), keeping 0019's onset CHECK. Waiting on you for the client: the SSE auth
+strategy, what Undo restores, and where cuisine (stage 4) is stored.
+
+## Later / Skip For Now
+- "Undo change" on an active same-day recommendation — `POST /recommendations/{id}/respond` only answers
+  proposed ones (409 otherwise). What Undo should restore is a product decision; needed before the client.
+- Dashboard cards Today, Food, Week — after plan generation, meal endpoints and the workout logger exist.
+- Weight series choice — the card follows morning weights, else post-workout (as S5 does); the spec's
+  "Weigh-in" preference (Screen 1) isn't stored yet.
+- Safety banner wording — `reason_code` may join several codes with commas (`S1_CHEST_PAIN,S1_FAINTING`),
+  and a user can have two holds for the same cause; the client should split and group them.
+- Client app and CORS — the queued read endpoints are done; still needs the SSE auth and Undo decisions.
+- SSE auth strategy (EventSource can't send a bearer header) — a decision for you before the client streams.
+- "Used for this reply" panel ids (`coaching_events.context_item_ids`) — not in the payload either; decide with the panel design.
+- History in supportive mode — old replies may show calorie figures; whether to hide them is your call.
+- `based_on` ids that are not memory items (past decisions, planned sessions) come back in `missing`
+  from `/memory/items`; showing them needs their own lookup — decide with the panel design.
+- Index on `coaching_messages (user_id, created_at)` — history scans the user's rows; fine at pilot size.
+- Design-fields migration (fasting, who cooks, oil/ghee, logger metadata) — waits for design approval; one migration, not per screen.
+- Cuisine (onboarding stage 4) — no column for it yet; where it lives (perhaps the design-fields migration) is your call.
+- Chat removal with duplicate rules — `remove_diet_rule` voids one lineage; if chat recorded the same food twice,
+  one Confirm leaves the other active. Fix in S3/`apply_confirmation` (cover every matching rule).
+- Diet pattern from chat vs form — a chat-learned pattern stays alongside the form's (the stricter one wins, safe);
+  whether the onboarding form should replace it is your call.
+- Form names that trip the eating or safety cues get a 422 pointing to chat; whether the form should instead
+  start the support flow itself is a product decision.
+- Chat profile values are not checked against `profile_attributes.value_schema` (S3 / `record_extracted_fact`); the
+  readers drop bad food values for now. Fix in S3, with a clarification instead of a stored fact.
+- Chat and `PATCH /profile` can race on one profile attribute (two current rows; chat facts take `current_date`,
+  the form the user's local date). The form now answers 409 instead of 500; serialising both writers is still to do.
+- S8 does not yet reject rupee figures (the packet never holds prices); prompt 1.7 forbids them.
+- Removing one day of a weekday rule in chat — Confirm removes the whole rule (the card says which days). Keeping
+  the other days needs a new confirmation kind in `apply_confirmation` (a migration).
+- Weekday rules reach the coach only on their own day (spec §1A "diet rules for today's weekday"), so "what can I
+  eat tomorrow" on Monday does not see Tuesday's rule. A spec question.
+- Medicines on the supplement form (metformin, thyroxine) are stored as supplements with no `medication_flag`;
+  stage 5's "prescribed medication" question is what catches them.
+- Pain told in chat is not linked to the form's constraint for the same region: it keeps that constraint's
+  movements, but a chat lower score ends both. Linking chat reports to a constraint is a later S3 change.
+- An open resolve card is not withdrawn when new pain is reported before it is confirmed (the review's "unsure"):
+  confirming it still ends that pain, as the user's own latest act. Revisit with the card design.
+- A movement narrows the swap to that pattern only (the spec's wording): a lower back that hurts when bending still
+  gets squats and rows. Whether a back or knee pain should also swap the other patterns that load it is a † question
+  for the physiotherapist review.
+- One question a turn: when a message has a sharp pain and an unclear one ("sharp pain in my knee and my shoulder
+  hurts"), the score question wins and the unclear one is not asked again. A retried turn asks the unclear question
+  only for reports its re-extraction matches (the score question is always asked, from S5).
+- † The pain-relief card's wording (`compose.PAIN_RELIEF_TEXT`) and the severe score (9) need the expert review; the
+  onboarding form takes no quality yet (the workout logger's pain toggle, not built, will).
+- Chest, head and belly pain never become a referral here (they are not swapped; S1 and the hold cover the red flags).
+  A lasting non-red headache or stomach ache gets no referral: a † decision for the physiotherapist/doctor review.
+- A referral repeats on every training turn while it holds; whether to quiet it after the user says they booked one
+  is a product decision (there is no "booked" state).
+- Chat cannot resolve a condition, medicine or pregnancy (only an injury or pain), and the clearance card does not
+  either: those stay as medical flags until a way to end them is decided.
+- † Clearance card policy: it reuses lift_hold's test (a doctor examined them); a "supervised activity only" yes gets
+  the same card (worded "on your own"), and whether it should is an expert question. A doctor's limit (S2 status
+  `restricted`) is not stored anywhere yet; it only means no card is offered.
+- After clearance the PAR-Q+ yes answers leave the packet (`health_screen_yes` shows only while pending); plan
+  generation should read `parq_answers` for conservative defaults (spec §1B).
+- Residual: app_api SQL can spend a live, unexpired clearance card and call `resolve_parq_clearance()` without the
+  confirm route's audit row. Same effect as the user confirming the card they were offered. Chat still stores region words as said; only the resolve card maps them to the body map.
+- Plan and target generation must read `pregnancy` (`energy.propose_targets(pregnant=...)` has no caller yet).
+- A retried stage 5 PATCH after a lost response gets 409; the client should then read `GET /profile`.
+- † Stage 5: the pain cut-off (9/10), the PAR-Q+ → constraint mapping, rule 20 and the CLEARANCE_PENDING wording.
+- No upper-limit table for supplements (spec §1B "never exceed an established upper limit", †): the coach is told
+  never to raise a dose, and S8 grounds every dose figure, but nothing sums overlap across products yet.
+- Chat never supersedes supplement rows (`record_extracted_fact` has no supplements branch), so chat alone can
+  leave "taking" and "stopped" rows for one product side by side.
+- The † weight-control list (`domain/supplements.py`) and the new check-13 phrases need expert sign-off.
+- Equipment choices for the client — no endpoint lists the library's equipment words yet; the checklist
+  needs one (or a fixed list kept in step with `exercises`).
+- Stage 3 "other activity" (swimming, sport, walking) — no profile attribute for it yet.
+- Free text in onboarding (stage 1 success, stage 3 routine) — needs the S1 safety and eating-cue checks before it
+  reaches the coach.
+- Plan generation (stage 6, Assessment), workout logger, meal endpoints, weekly review — weeks 2–5.
+- Re-extraction job for failed S2 turns, SMTP provider, deployment, backups, monitoring — not needed for local work.
+- Consent withdrawal, export, deletion, breach process — required before public launch, not for the pilot build.
+- Voice input; Hevy/Strong import — later by decision; IFCT food data — needs ICMR-NIN permission.
+- Live Gemini testing — the key is free tier (Gemini 4 models: about 20 requests a day), so use the dev provider.

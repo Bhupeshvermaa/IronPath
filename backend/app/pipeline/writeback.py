@@ -24,10 +24,12 @@ from .packet import Packet
 
 log = logging.getLogger("ironpath")
 
-SAME_DAY_TYPES = {"session_modification", "substitution", "cardio_cap", "recovery_session"}
+SAME_DAY_TYPES = {"session_modification", "substitution", "cardio_cap", "recovery_session",
+                  "referral"}                  # spec §1C: a referral is stored active
 DOMAIN_OF_CHANGE = {"session_modification": "training", "substitution": "training", "plan_change": "training",
                     "next_targets": "training", "deload_week": "training", "cardio_cap": "cardio",
-                    "target_change": "nutrition", "meal_guidance_update": "nutrition", "safety_hold": "safety"}
+                    "target_change": "nutrition", "meal_guidance_update": "nutrition", "safety_hold": "safety",
+                    "referral": "referral"}
 
 
 class ConcurrencyConflict(RuntimeError):
@@ -62,6 +64,10 @@ class TurnRecord:
     s2_status: str = "ok"
     enter_supportive: bool = False    # a disordered-eating signal this turn: enter_supportive_mode() (0014)
     support: dict[str, Any] | None = None   # the support-resources card shown with the reply
+    relief: dict[str, Any] | None = None    # the pain-relief card (compose.relief_card)
+    # S5's pain referrals ({"region", "reasons", "report_ids"}); None when S5 did not run (S2 failed). Open referral
+    # recommendations for regions not in it are closed: the pain behind them has ended.
+    pain_referrals: list[dict[str, Any]] | None = None
 
 
 def _uuids(values: list[str]) -> list[UUID]:
@@ -105,6 +111,15 @@ def tied_recommendations(t: TurnRecord, evidence: list[UUID]) -> tuple[list[dict
             if any((r.get("payload") or {}).get(k) != v for k, v in decided_values.items()):
                 r = {**r, "payload": {**(r.get("payload") or {}), **decided_values}}
         kept.append(r)
+    # S6's referral is stored whatever the draft carries (spec §1C write-back), once per region; S8 made the reply
+    # name it. Its basis is the pain reports behind it, not whatever this turn's evidence was.
+    have = {(r.get("payload") or {}).get("region") for r in kept if r.get("type") == "referral"}
+    kept += [{"domain": "referral", "type": "referral", "payload": c, "rationale": ", ".join(d.reason_codes),
+              "based_on": [str(e) for e in evidence]}
+             for d in t.decisions for c in d.proposed_changes if c.get("type") == "referral" and c["region"] not in have]
+    reports = {p["region"]: p.get("report_ids") or [] for p in getattr(t, "pain_referrals", None) or []}
+    kept = [{**r, "based_on": [str(i) for i in reports[r["payload"].get("region")]]}
+            if r.get("type") == "referral" and reports.get(r["payload"].get("region")) else r for r in kept]
     return kept, refused
 
 
@@ -157,21 +172,37 @@ async def s9_write(conn: asyncpg.Connection, t: TurnRecord, lock_still_held) -> 
             "VALUES ($1, NULL, 'safety_hold', $2, $3, 'active')",
             t.user_id, ",".join(t.gate.reasons) or "SAFETY_RED", t.event_id)
 
+    if t.pain_referrals is not None:      # a referral whose pain has ended (lower score, resolve) is closed
+        await conn.execute(
+            "UPDATE recommendations SET status = 'expired', valid_until = now() WHERE user_id = $1 "
+            "AND domain = 'referral' AND rec_type = 'referral' AND status IN ('active','proposed') AND event_id <> $2 "
+            "AND NOT (COALESCE((payload->>'region') = ANY($3::text[]), false) "
+            "OR ((payload->>'region') IS NULL AND $4))",
+            t.user_id, t.event_id, [p["region"] for p in t.pain_referrals if p["region"] is not None],
+            any(p["region"] is None for p in t.pain_referrals))
+
     recs_out: list[dict[str, Any]] = []
     for r in recs:
+        # never one this turn stored (several swaps at once); a referral replaces the open one for its region only
+        region = (r.get("payload") or {}).get("region") if r["type"] == "referral" else None
         old = await conn.fetchval(
             "SELECT id FROM recommendations WHERE user_id = $1 AND domain = $2 AND rec_type = $3 "
-            "AND status IN ('active','proposed') ORDER BY valid_from DESC LIMIT 1", t.user_id, r["domain"], r["type"])
+            "AND status IN ('active','proposed') AND event_id <> $4 "
+            "AND ($3 <> 'referral' OR (payload->>'region') IS NOT DISTINCT FROM $5) "
+            "ORDER BY valid_from DESC, id DESC LIMIT 1",
+            t.user_id, r["domain"], r["type"], t.event_id, region)
         if old is not None:
             await supersede(conn, "recommendations", old)
         status = "active" if r["type"] in SAME_DAY_TYPES else "proposed"
-        rec_id = await conn.fetchval(
+        stored = await conn.fetchrow(
             "INSERT INTO recommendations (user_id, event_id, domain, rec_type, payload, rationale, based_on, status, "
-            "supersedes_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
+            "supersedes_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, based_on",
             t.user_id, t.event_id, r["domain"], r["type"], r["payload"], r["rationale"],
             _uuids(r["based_on"]) or evidence, status, old)
-        recs_out.append({"id": str(rec_id), "domain": r["domain"], "type": r["type"], "status": status,
-                         "payload": r["payload"], "rationale": r["rationale"]})
+        # based_on as stored, for the "Based on" expander (GET /memory/items?ids=)
+        recs_out.append({"id": str(stored["id"]), "domain": r["domain"], "type": r["type"], "status": status,
+                         "payload": r["payload"], "rationale": r["rationale"],
+                         "based_on": [str(b) for b in stored["based_on"]]})
 
     cards = []
     for c in t.confirmations:
@@ -195,6 +226,8 @@ async def s9_write(conn: asyncpg.Connection, t: TurnRecord, lock_still_held) -> 
         client["degraded"] = t.response["degraded"]
     if t.support:
         client["support"] = t.support
+    if t.relief:
+        client["relief"] = t.relief
     if t.conversation_id is not None:
         await conn.execute(
             "INSERT INTO coaching_messages (conversation_id, user_id, role, content, structured) "

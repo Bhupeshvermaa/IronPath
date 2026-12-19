@@ -38,7 +38,7 @@ TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test \
 TEST_REDIS_URL=redis://localhost:6379/15 pytest        # recreates ironpath_test, flushes Redis db 15
 ```
 
-1227 tests with both services set. They cover the rules, pickable loads, diet patterns, the S1 lexicon against a labelled
+1328 tests with both services set. They cover the rules, pickable loads, diet patterns, the S1 lexicon against a labelled
 phrase set (`tests/data/s1_labelled.tsv`), the disordered-eating cues against theirs
 (`tests/data/ed_labelled.tsv`), the safety gate, S6, the S8 validator, database integrity and
 RLS, the end-to-end pipeline (scenario 14 and supportive mode included), retried and concurrent
@@ -52,6 +52,7 @@ turns, and auth. Tests never call a real model.
 | `db/migrations/0010–0013` | §1A, §2 | `s2_status` on chat turns; invite and login-code auth (owner-only tables behind `SECURITY DEFINER` `auth_*` functions) and its hardening; `source_message_id` indexes so a retried turn never records a fact twice |
 | `db/migrations/0014` | §1B | Supportive nutrition mode: `enter_supportive_mode()` (the engine may only enter it) and the `end_supportive_mode` Confirm card in `apply_confirmation()` |
 | `db/migrations/0015` | §1B, §2 | `load_kg` as the total weight, dumbbell count per exercise, slab numbers for unmarked stacks, pickable increments, four exercises, diet rules in one shape, `who_cooks` |
+| `db/migrations/0016`, `db/load_foods.py`, `db/foods/` | §1B, §2 | Diet groups, allergen words and cooked/dry state on `foods`; 54 Indian foods from USDA FoodData Central and package labels, and their loader |
 | `backend/app/domain/` | §1B, §1C | Deterministic services: energy and targets, trends, double progression, readiness, safety pre-flag and gate, disordered-eating cues and gate (`eating.py`), per-domain S6, the S8 validator |
 | `backend/app/pipeline/` | §1A, §1C | S0 ingest, S2 extract, S3 record, S4 retrieval recipes and alias map, S5 compute, S7 compose, S9 write-back, orchestrator |
 | `backend/app/lock.py` | §1A | Redis per-user lock: owner token, 45 s TTL, Lua renew and compare-and-delete |
@@ -82,7 +83,7 @@ turns, and auth. Tests never call a real model.
 
 - Onboarding endpoints, plan generation (the plan-request pipeline), and the user-authored plan path.
 - Workout logger endpoints (sessions and sets; the progression service already reads them).
-- Meal sheet: food search, saved meals, copy-yesterday, meal estimates. `foods` is empty — load USDA FoodData Central and reviewed cooked-staples rows; no IFCT 2017 rows until ICMR-NIN permission is in writing.
+- Meal sheet: food search, saved meals, copy-yesterday, meal estimates. `foods` has 54 foods once `db/load_foods.py` has run; mixed dishes still need reviewed cooked-staples recipes; no IFCT 2017 rows until ICMR-NIN permission is in writing.
 - Weekly review job and dashboard endpoints.
 - The client app (spec §0: Next.js); browser access also needs CORS and a stream that works without an `Authorization` header.
 - Privacy: consent withdrawal, privacy requests, data export, the account-deletion job, privacy notice and breach runbook.

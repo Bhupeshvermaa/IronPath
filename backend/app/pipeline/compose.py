@@ -33,6 +33,15 @@ REPAIR_HINTS = {
                     "and return no training or cardio recommendations. If pending_confirmations has a lift_hold "
                     "card, say instead that both stay paused until they confirm the card, and to confirm it only if "
                     "a doctor has checked the symptom. Never say the hold has been lifted."),
+    "REFERRAL_NOT_STATED": ("The rules engine made a referral decision: in its own sentence, ask the user to have a "
+                            "physiotherapist or doctor look at this pain now (\"please have a physiotherapist or doctor "
+                            "look at your knee\"), naming the body part from the referral change if it has one, with "
+                            "no condition such as \"if it gets worse\". Add that referral as a recommendation. Do not "
+                            "diagnose it."),
+    "CLEARANCE_NOT_CONFIRMED": ("A health-screen yes is waiting for a doctor's clearance, and only the user's confirmed "
+                                "card clears it. Do not say they are cleared or can now train or exercise; say instead "
+                                "that nothing changes until they confirm the clearance card, and to confirm it only if a "
+                                "doctor has cleared them. Conditions are fine: 'once you confirm the card'."),
     "UNGROUNDED": (f"Every quantity the user reads ({VISIBLE}) needs a claim: add {{\"text\": <the quantity as "
                    "written>, \"ref\": <the id of the packet item it comes from>}} to claims, citing RULE items "
                    "(p_1, p_2, ...) for the rules engine's prescriptions. If no packet item holds that number, "
@@ -42,7 +51,7 @@ REPAIR_HINTS = {
                       "(f_1, r_1, e_1, d_1, p_1, ...). Card kinds such as lift_hold, reason codes, flags and field "
                       "names such as user_message are not ids. If no item holds a claimed number, remove the claim "
                       "and that number from every field; leave next_action.ref out when no item fits."),
-    "ESTIMATE_AS_FACT": ("An estimate (EST item) is stated as a measured fact. Wherever that figure appears, write "
+    "ESTIMATE_AS_FACT": ("An estimate (EST item) or a food value (FOOD item) is stated as a measured fact. Wherever that figure appears, write "
                          "\"about\" or \"estimated\" next to it, with its range when the item has one."),
     "READINESS_": ("Name a readiness colour only if it is the packet's readiness value, in every field; if the "
                    "packet has no readiness item, do not name a colour at all."),
@@ -68,6 +77,9 @@ REPAIR_HINTS = {
                              "alternative."),
     "REPLY_NOT_ENGLISH": (f"Write everything the user reads ({VISIBLE}) in plain English, even when they wrote in "
                           "Hinglish or Hindi. Names of foods may stay as they wrote them."),
+    "EXCLUDED_FOOD": ("A food the user is allergic to, cannot tolerate or avoids (named in "
+                      f"previous_reply_failed_validation) is offered. Remove it everywhere ({VISIBLE}), along with any dish "
+                      "that contains it, and suggest a food from the FOOD items instead."),
     "DIET_PATTERN": ("A recommended food breaks the user's diet pattern for today (named in "
                      "previous_reply_failed_validation). Replace it. Vegetarian excludes eggs; eggetarian allows them."),
     "REC_WITHOUT_BASIS": "Give every recommendation the ids it rests on in based_on (never empty).",
@@ -89,6 +101,13 @@ REPAIR_HINTS = {
 HOLD_TEXT = ("Training and cardio are paused because of a symptom flagged earlier. Please get it checked by a doctor "
              "before you exercise again. Once that is done, tell me \"a doctor has checked me\" and I'll show you a "
              "card to lift the pause. If you have symptoms now or they get worse, get urgent medical help.")
+CLEARANCE_CARD_TEXT = ("Nothing changes until you confirm the clearance card below. Confirm it only if a doctor has "
+                       "cleared you to exercise.")
+# A hold and a pending clearance at once: two cards, and training changes only after both.
+BOTH_CARDS_TEXT = ("There are two cards below: one lifts the pause for the symptom it names, the other confirms a "
+                   "doctor's clearance for your health screen. Confirm each only if a doctor has checked that. Training "
+                   "and cardio stay paused until the pause card is confirmed, and nothing is added or increased until "
+                   "the clearance card is too. If you have symptoms now or they get worse, get urgent medical help.")
 LIFT_TEXT = ("Training and cardio stay paused until you confirm the card below. Confirm it only if a doctor has checked "
              "the symptom it names. If you have symptoms now or they get worse, get urgent medical help.")
 # What a reply must not tell the user to do once it has been refused a given decision.
@@ -116,9 +135,25 @@ def _allowed_recommendations(decisions: list[dict[str, Any]]) -> str:
             "payload: " + (" | ".join(parts) if parts else "none (the rules engine proposed no changes)") + ".")
 
 
+CLEARANCE_HINT = ("A health-screen yes is waiting for a doctor's clearance (CLEARANCE_PENDING). Do not say to train "
+                  "as usual, do the full session or push harder, and do not say they are cleared; holding off is "
+                  "fine. If pending_confirmations has a confirm_clearance card, say nothing changes until they "
+                  "confirm it, and to confirm it only if a doctor has cleared them to exercise.")
+
+
+REFERRAL_HINT = ("A referral decision means this pain needs a physiotherapist or doctor now. Do not say it is "
+                 "nothing to worry about, normal or fine, that it will go away on its own, that no check is needed, "
+                 "or to wait or see someone only if it gets worse; ask them plainly to have it looked at.")
+
+
 def repair_hints(violations: list[str], decisions: list[dict[str, Any]]) -> list[str]:
     """Plain instructions for the repair request, built from the S8 violations and S6's decisions."""
     hints = [hint for code, hint in REPAIR_HINTS.items() if any(v.startswith(code) for v in violations)]
+    if any(v.startswith(("REPLY_CONTRADICTS_DECISION", "CLEARANCE_NOT_CONFIRMED")) for v in violations) and any(
+            "CLEARANCE_PENDING" in (d.get("reason_codes") or []) for d in decisions):
+        hints.append(CLEARANCE_HINT)
+    if any(v.startswith("REPLY_CONTRADICTS_DECISION: referral") for v in violations):
+        hints.append(REFERRAL_HINT)
     if any(v.startswith("REC_") and not v.startswith("REC_WITHOUT_BASIS") for v in violations):
         hints.append(_allowed_recommendations(decisions))
     by_domain = {d["domain"]: d for d in decisions}
@@ -193,13 +228,59 @@ def extraction_unavailable_reply() -> dict[str, Any]:
 
 LINES = {
     ("training", "modify", "READINESS_YELLOW"): "Today's session is lighter: fewer sets, easier effort and no new loads.",
-    ("training", "modify", "PAIN_FLAG"): "Skip the movement that hurt today; I've swapped in one that doesn't load that area.",
+    ("training", "modify", "PAIN_FLAG"): ("Pain you've reported rules out the movements that load it, so swap them for "
+                                         "ones that don't until you tell me it has eased or the issue is resolved."),
     ("training", "modify", "CONSTRAINT_CHANGED"): "I'm adjusting your plan to fit the change you told me about.",
     ("training", "recover", "DELOAD_WEEK"): "This week is a lighter deload week so you can recover.",
     ("training", "progress", None): "You hit the top of your rep range, so next session's targets go up a step.",
     ("cardio", "modify", "READINESS_YELLOW"): "Keep any cardio easy and short today.",
+    ("training", "maintain", "CLEARANCE_PENDING"): ("Your health screen needs a doctor's clearance first, so I'm not "
+                                                    "adding or increasing any training until then."),
+    ("cardio", "maintain", "CLEARANCE_PENDING"): "No new or harder cardio until your doctor has cleared you either.",
     ("nutrition", "maintain", "RECOMP_GUARD"): "Your calories stay the same: your waist and strength are moving the right way.",
 }
+
+
+# † Referral wording (spec §1B). No figures: "a week", never "7 days" (check 2 would want a claim).
+# † Awaiting the physiotherapist/doctor review (decided 19 Dec 2026: a pain that is not severe gets the swaps and how
+# to ease it). Fixed text, shown as a card beside the reply on the turn a pain is told and flagged: never written by
+# the model, so it can name no treatment, medicine or diagnosis.
+PAIN_RELIEF_TEXT = ("While it settles: rest it from whatever brings the pain on, keep moving gently in ways that "
+                    "don't hurt, and stop any exercise that makes it sharper or spreads it.")
+
+
+def relief_card(gate_level: str, told: set[Any], active: list[dict[str, Any]],
+                decisions: list[DomainDecision]) -> dict[str, str] | None:
+    """The pain-relief card: a pain told this turn (told: its report ids) that is active with a known score (not
+    severe: that is red) and that S6 swaps for (PAIN_FLAG). Never on a red turn, nor before a sharp pain's score
+    is known (decided 19 Dec 2026: ask the score first, then the swaps and how to ease it)."""
+    if gate_level == "red" or not told:
+        return None
+    if not any(p["intensity"] is not None and told & set(p["report_ids"]) for p in active):
+        return None
+    if not any(d.domain == "training" and "PAIN_FLAG" in d.reason_codes for d in decisions):
+        return None
+    return {"kind": "pain_relief", "text": PAIN_RELIEF_TEXT}
+
+
+REFERRAL_WHY = {("lasting",): "has lasted more than a week", ("worse",): "is getting worse",
+                ("lasting", "worse"): "has lasted more than a week and is getting worse"}
+
+
+def _pain_in(region: str | None) -> str:
+    if not region:
+        return "Your pain"
+    if region.startswith("both "):
+        return f"The pain in both your {region.removeprefix('both ')}"
+    return f"The pain in your {region}"
+
+
+def referral_line(d: DomainDecision) -> str:
+    """One sentence per region: "The pain in your left knee has lasted more than a week, so please have a
+    physiotherapist or doctor look at it." Nothing about swaps: under a hold or a pending clearance there are none."""
+    return " ".join(
+        f"{_pain_in(c.get('region'))} {REFERRAL_WHY.get(tuple(c.get('reasons') or ()), 'needs a closer look')}, so "
+        "please have a physiotherapist or doctor look at it." for c in d.proposed_changes)
 
 
 # Supportive nutrition mode (spec §1B, scenario 14). † Template wording awaits expert sign-off. No
@@ -220,14 +301,17 @@ EXIT_TEXT = {
 
 
 def fallback_reply(decisions: list[DomainDecision], question: str | None, *,
-                   safety_hold: bool, lift_offered: bool = False, supportive: bool = False,
+                   safety_hold: bool, lift_offered: bool = False, clearance_offered: bool = False,
+                   supportive: bool = False,
                    signal: bool = False, exit_status: str | None = None) -> dict[str, Any]:
     """safety_hold: say so in every fallback; "your plan stays as it is" would contradict the hold.
     lift_offered: this turn carries a lift_hold card, so point at it instead of at a doctor.
+    clearance_offered: this turn carries a confirm_clearance card (a PAR-Q+ yes); point at it.
     supportive: nutrition_mode is (or becomes) supportive; signal: this turn carries a disordered-eating
     signal (the support card is shown); exit_status: stages.end_supportive_cards' answer to a request
     to see calorie targets again."""
-    lines = [LIFT_TEXT if lift_offered else HOLD_TEXT] if safety_hold else []
+    both = safety_hold and lift_offered and clearance_offered
+    lines = [BOTH_CARDS_TEXT if both else LIFT_TEXT if lift_offered else HOLD_TEXT] if safety_hold else []
     if signal:
         lines.append(SIGNAL_TEXT)
     elif supportive:
@@ -237,9 +321,17 @@ def fallback_reply(decisions: list[DomainDecision], question: str | None, *,
         line = LINES.get((d.domain, d.decision.value, code)) or LINES.get((d.domain, d.decision.value, None))
         if line and not (supportive and d.domain == "nutrition"):
             lines.append(line)
+        if "PAIN_FLAG" in d.reason_codes[1:]:                # lasting pain joined another training decision
+            lines.append(LINES[("training", "modify", "PAIN_FLAG")])
+        if d.domain == "referral":
+            lines.append(referral_line(d))
     if supportive and exit_status in EXIT_TEXT:
         lines.append(EXIT_TEXT[exit_status])
+    if clearance_offered and not both:
+        lines.append(CLEARANCE_CARD_TEXT)
     text = " ".join(lines) or "Got it. Your plan stays as it is for now."
+    clearance = any(d.reason_codes[:1] == ("CLEARANCE_PENDING",) for d in decisions)
+    referral = any(d.domain == "referral" for d in decisions)
     return {"message_markdown": text,
             "decisions": [{"domain": d.domain, "decision": d.decision.value, "reason_codes": list(d.reason_codes)}
                           for d in decisions],
@@ -248,4 +340,7 @@ def fallback_reply(decisions: list[DomainDecision], question: str | None, *,
             else {"label": "Arrange a medical check", "type": "safety"} if safety_hold
             else {"label": "See the support options", "type": "support"} if signal
             else {"label": "Review the card", "type": "confirm"} if supportive and exit_status == "card_offered"
+            else {"label": "Review the card", "type": "confirm"} if clearance_offered
+            else {"label": "Arrange a medical check", "type": "safety"} if clearance
+            else {"label": "Book a physiotherapist or doctor", "type": "referral"} if referral
             else {"label": "Open today's plan", "type": "open_dashboard"}}

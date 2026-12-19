@@ -151,6 +151,23 @@ async def test_a_retry_takes_the_pain_flag_from_the_stored_row(db, make_deps, mo
 
 
 @needs_db
+async def test_a_retry_never_flags_pain_the_stored_row_does_not_have(db, make_deps, monkeypatch):
+    """The other direction (review TQ6): the first run stored 2/10, the retry reads 6/10. S6 takes pain from the
+    stored rows (S5), so no PAIN_FLAG appears."""
+    uid = await make_user(db, TZ)
+    _fail_s9_once(monkeypatch)
+    deps = make_deps(ScriptedProvider(fast=[extraction(["log_workout"], [_pain("knee hurts 2/10", intensity=2)]),
+                                            extraction(["log_workout"], [_pain("knee hurts 2/10", intensity=6)])],
+                                      reasoning=grounded_composer))
+    text = "Did squats, my knee hurts 2/10"
+    with pytest.raises(RuntimeError):
+        await run_chat_turn(deps, uid, text, "key-retry-pain-low")
+    out = await run_chat_turn(deps, uid, text, "key-retry-pain-low")
+    await assert_validated(db, uid, out)
+    assert [c for _, codes in await _training_decisions(db, uid) for c in codes if c == "PAIN_FLAG"] == []
+
+
+@needs_db
 async def test_a_retry_takes_a_new_constraint_from_the_stored_row(db, make_deps, monkeypatch):
     uid = await make_user(db, TZ)
     _fail_s9_once(monkeypatch)
@@ -374,3 +391,27 @@ async def test_lifespan_logs_startup_warnings_and_drains_turns(monkeypatch, capl
             pass
     assert any("test warning one" in r.getMessage() and r.levelno == logging.WARNING for r in caplog.records)
     assert drained == [main.SHUTDOWN_GRACE_S]
+
+
+@needs_db
+async def test_a_retried_pain_gone_turn_reuses_its_pain_score_and_asks_nothing(db, make_deps, monkeypatch):
+    """stages._pain_gone records "doesn't hurt any more" as pain 0; its retry finds the pain already ended and must
+    reuse that row, not ask which item the user meant (review fix, 19 Dec)."""
+    uid = await make_user(db, TZ)
+    hurt = extraction(["log_workout"], [fact("symptom_reports", {"kind": "pain", "body_region": "wrist", "intensity": 6},
+                                              "wrist hurts, 6/10")])
+    await run_chat_turn(make_deps(ScriptedProvider(fast=[hurt], reasoning=grounded_composer)), uid,
+                        "My wrist hurts, 6/10", "key-gone-0")
+    _fail_s9_once(monkeypatch)
+    gone = extraction(["log_workout"], [fact("health_constraints", {"constraint_type": "pain", "body_region": "wrist",
+                                                                    "status": "resolved"},
+                                             "doesn't hurt any more", change="relax_or_reset")])
+    deps = make_deps(ScriptedProvider(fast=[gone, gone], reasoning=grounded_composer))
+    with pytest.raises(RuntimeError):
+        await run_chat_turn(deps, uid, "My wrist doesn't hurt any more", "key-gone-1")
+    out = await run_chat_turn(deps, uid, "My wrist doesn't hurt any more", "key-gone-1")
+    await assert_validated(db, uid, out)
+    async with user_tx(db.engine, uid) as c:
+        zero = await c.fetchval("SELECT id FROM symptom_reports WHERE intensity = 0")
+        assert await c.fetchval("SELECT count(*) FROM symptom_reports") == 2
+    assert out["question"] is None and [r["id"] for r in out["receipts"]] == [str(zero)]

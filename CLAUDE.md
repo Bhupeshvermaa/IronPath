@@ -8,7 +8,7 @@ prompt wording or provider details, the code is newer. README.md covers layout a
 guarantees; its test count and env-loading steps are out of date.
 
 ## Architecture in one breath
-- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.5).
+- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.15).
 - Layer B: PostgreSQL structured memory (`db/migrations/`), RLS on every user table.
 - Layer C: chat pipeline S0–S10 in `backend/app/pipeline/orchestrator.py`:
   S0 ingest → S1 safety pre-flag → S2 extract (LLM fast tier) → safety gate → S3 record
@@ -27,6 +27,55 @@ guarantees; its test count and env-loading steps are out of date.
   only confirming lifts it. † Policy in `safety.may_offer_lift`, awaiting expert sign-off.
   A red from S2 alone while a hold is active still escalates but adds no second hold
   († `safety.adds_hold`): S2 reads the earlier symptom into harmless follow-ups.
+- **A PAR-Q+ yes waits for a doctor** (onboarding stage 5, `app/domain/health.py`). Any yes or a pregnancy writes
+  `parq_positive`; while it is active S6 gives training and cardio maintain `CLEARANCE_PENDING` (prompt rule 20).
+  Only a confirmed `confirm_clearance` card clears it (decided 19 Dec: the user confirms a card). Chat offers one per
+  pending yes when the user says a doctor checked or cleared them (`stages.clearance_cards`, lift_hold's † policy);
+  0018's `resolve_parq_clearance()` is the only path the guard lets void it, and a card is spent once. S8 check 16
+  rejects "you're cleared" or "you can train now" while it is pending.
+- **Pain lasts until a lower score or a resolve** (decided 19 Dec; `health.active_pain`, S5 → `pain_flags`). A report
+  of † 4/10 or more keeps its PAIN_FLAG on later days, per region and side ("right knee 1/10" never ends the left knee).
+  It ends with a lower score for that region, or when its constraint (form pain/injury) is resolved by card; a chat
+  pain also ends when a pain/injury constraint there is resolved after it was told. Flags are the constraint's provoking
+  movements, else the region; chest and other non-movement regions are never a swap. "Doesn't hurt any more" about a
+  chat-only pain is stored as pain 0 (`stages._pain_gone`), a given score is kept, a vague "better" is asked about.
+  A pain flag joins CONSTRAINT_CHANGED, READINESS_YELLOW and DELOAD_WEEK (both reason codes, both changes)
+  instead of replacing them (`decide.JOINS_PAIN`; decided 19 Dec: keep it combined, a deliberate change from
+  spec §1B's first-match table).
+- **Sharp or joint pain flags whatever its score** (decided 19 Dec; 0020 `symptom_reports.quality`, `health.FLAGGING_QUALITIES`).
+  S2 gives `quality` (sharp, joint, dull; S3 maps its words with `health.pain_quality`, drops others). A sharp or joint
+  report flags with any score or none; the coach then asks "How bad is the sharp pain in your knee, from 0 to 10?"
+  (`stages.score_questions`, from S5, first among the turn's questions and again each turn until answered). A low
+  answer that does not restate the quality keeps the pain (a higher one makes it worse); 0/10, "dull" or a resolve
+  ends it, and "dull" with no score never ends a 4/10-or-more pain. "My knee hurts" (no score, no quality) changes
+  nothing, not even as a new restriction, and asks the spec's "A dull ache in the muscle … or sharp or joint pain?".
+  † A pain score of 9 or more is red (`safety.SEVERE_PAIN_FROM`): S1's lexicon, S2's score in the user's own words
+  (`stages.severe_pain_told`, reason `S2_SEVERE_PAIN`, always its own hold), a 9/10 S3 stored on an earlier run of the
+  message, and with S2 down a bare "9" answering the score question (`safety.severe_answer_flags`). S2 sees the
+  coach's last question (`_recent_turns`). † A pain told this turn with a known, non-severe score that S6 swaps for gets
+  the fixed `pain_relief` card (`compose.PAIN_RELIEF_TEXT`, `relief_card`): never written by the model, never on red.
+- **A flagging pain swaps the movements that bring it on** (decided 19 Dec; 0021 `symptom_reports.provoking_movements`,
+  spec §1B "reproduced by a movement"). A movement never makes a pain flag (it still needs † 4/10 or more, or sharp or
+  joint); it says what to swap: "Sharp pain in my lower back when I bend" swaps the hinge, not the lower back. S2 gives
+  exercise patterns; S3 reads them (`stages.pain_payload`, `health.pain_movements`, † `MOVEMENT_WORDS`) and fails
+  closed: any word it cannot read keeps none, so the whole region stays swapped. A pain's run keeps every movement told
+  while it lasts, plus the constraint's provoking movements; movements told with an unclear pain carry to its answer
+  within † 2 days (`ANSWER_WITHIN`).
+- **Pain referral** (spec §1B; `health.referral_reasons`, `decide._referral`). An active pain that was first told
+  † more than 7 days ago (lasting), or that rose while active (worse: a higher report than an active one it covers,
+  from any source; it sticks until the pain ends), adds a `referral` decision beside any training decision (a hold's
+  and a pending clearance's too, never on a red turn); a pain report makes S6 decide training even when S2 tagged
+  only `general`. S8 check 17 wants a clause that sends the user to a physiotherapist or doctor (`referral_stated`);
+  check 12 (`_REFERRAL_DISMISSED`, nothing excuses it) bars "nothing to worry about", "no need to see a doctor",
+  "wait and see" and "see a physio if it gets worse"; check 7 bars guessed diagnoses ("sounds like tendinitis").
+  S9 stores one active `referral` recommendation per region (based on the pain reports), replaces only that region's,
+  and expires it when the pain ends. Chest, head and belly pain are not referred here (S1 and the hold handle them).
+- **A stated duration counts toward "lasting"** (decided 19 Dec; 0019 `symptom_reports.onset_date`). S2 gives
+  `duration_days` (never a date); S3 turns it into `onset_date` counted back from the day the report is about
+  (`health.stated_onset`, `stages._local_day`), floored at the birth date, never dropped. The form's stage 5 takes an
+  optional `onset_date` (birth date to today). A pain runs from the earliest of when it was told, its own onset, its
+  constraint's, and an injury's told in the same message; an onset date counts from the start of the next local day,
+  so "for a week" is not yet "more than 7 days".
 - Thresholds marked † in the spec live in `RULES` dicts and still need expert sign-off.
 - **The S1 lexicon is a † item too.** `tests/data/s1_labelled.tsv` is its labelled phrase set:
   add a row for every lexicon change. Ordinary mentions are fixed only by tightening the
@@ -56,6 +105,18 @@ guarantees; its test count and env-loading steps are out of date.
   at or above it, the next load steps up from the lightest working set.
 - **Diet rules have one stored shape** (`domain/diet.py`, enforced by a CHECK in 0015): vegetarian excludes
   eggs, eggetarian allows them. S3 asks again when it cannot read a rule; it never stores it as it came.
+- **Food values come from the `foods` table, never from the model.** `db/load_foods.py` loads
+  `db/foods/indian_protein_foods.json` (54 foods; `db/build_foods.py` rebuilds it from USDA downloads; do not
+  edit its numbers by hand). `app/domain/foods.py` picks the foods the user named plus, for a nutrition
+  question, high-protein ones; all must fit today's diet rules. They reach the packet as FOOD items (`n_`
+  ids, resolved to `food:<uuid>`, never stored as evidence), and S8 wants "about" beside their values.
+  None in supportive mode; no suggestions while a `condition`, `pregnancy` or `medication_flag` constraint is
+  active (†).
+- **No text may offer a food the user is allergic to** (S8 check 15, `app/domain/allergens.py`, every visible
+  field). An allergy or intolerance covers its family ("milk" also means paneer and lassi); a food merely avoided
+  covers only its own name. "Avoid paneer" passes, "swap rice for paneer" does not. † Word lists: add a case to
+  `tests/test_allergens.py` for every change. It cannot see hidden ingredients (cashew in a korma), and foods that
+  break a diet pattern (eggs for a vegetarian) are checked only in recommendation payloads.
 - **Chat turns:** S0 stores the message before the per-user lock. A retry with the same key never
   records a fact twice: S3 reuses the facts an earlier run stored. Failures send an `error` status
   with `action: resend_same_key`.
@@ -63,9 +124,10 @@ guarantees; its test count and env-loading steps are out of date.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 1227 passing when both are set.
+  Expect 1536 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
+- Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
 - Lint: `.venv/bin/python -m pyflakes app tests` (install pyflakes into .venv if missing).
 - Server: `.venv/bin/uvicorn app.main:app --reload`. `app/config.py` loads `backend/.env`
   itself; variables exported in the shell override it. If a .env change doesn't show up in
@@ -111,9 +173,27 @@ guarantees; its test count and env-loading steps are out of date.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The client app (and CORS), re-extraction job for `s2_status='failed'` turns, onboarding with
-PAR-Q+ and plan generation, workout
+The client app (and CORS), re-extraction job for `s2_status='failed'` turns, plan generation, workout
 logger and meal endpoints, weekly review job, dashboard endpoint, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until
 ICMR-NIN permission is in writing.
+Decided 19 Dec: the workout logger supports offline set logging from the start (the client makes
+ids and idempotency keys, the queue syncs in order, chat stays online); voice input comes later;
+history import (Hevy and Strong first) comes after the pilot and before public launch.
+
+## Product context (India)
+- Market: India only in year one. Users are 18+. Prices in INR, weights in kg.
+- Users may write Hinglish; the app always replies in English.
+- Planned prices: free, ₹249/month, ₹599 for 3 months (no auto-renewal), ₹1,499/year.
+- Trials never ask for a card or UPI mandate.
+- Cancelling must be as easy as subscribing. No fake urgency, guilt wording or
+  repeated offers after a decline.
+- Never send health, workout or diet data to ad or analytics tools.
+- Before public launch: consent withdrawal, export, deletion and a 72-hour breach
+  process (main DPDP duties apply from 13 May 2027).
+
+## Hard stops
+- No real user data on a free-tier LLM key.
+- Never point TEST_DATABASE_URL or TEST_REDIS_URL at pilot or production.
+- Simple set logs should not call the reasoning model. (Target, not built yet.)

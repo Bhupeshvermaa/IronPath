@@ -22,6 +22,9 @@ RULES = {"min_days_between_calorie_changes": 14, "kcal_step": 150, "steps_step":
 
 HOLD_DOMAINS = {"training", "cardio"}     # blocked while a safety hold is active
 HOLD_REASON = "SAFETY_HOLD_ACTIVE"
+# A PAR-Q+ yes at onboarding (an active parq_positive constraint): no new, longer or harder training or cardio
+# until a doctor clears it (spec §3 stage 5). MAINTAIN with no changes; check 12 lets the reply say to rest.
+CLEARANCE_REASON = "CLEARANCE_PENDING"
 
 INTENT_DOMAINS = {
     "log_workout": {"training"}, "review_workout": {"training"}, "recovery_check": {"training", "cardio"},
@@ -36,6 +39,7 @@ class DecideInputs:
     intents: list[str]
     safety_level: str = "none"
     safety_hold: bool = False                                    # an unlifted hold from an earlier turn
+    clearance_pending: bool = False                              # an active parq_positive constraint
     readiness: Readiness = Readiness.GREEN
     pain_flags: list[str] = field(default_factory=list)          # movement patterns with pain today
     constraint_changed: set[str] = field(default_factory=set)    # {"training"} / {"nutrition"}
@@ -50,6 +54,8 @@ class DecideInputs:
     nutrition_mode: str = "standard"                             # users.nutrition_mode: standard | supportive
     eating_signal: bool = False                                  # eating.ed_gate(...).signal this turn
     compensatory_exercise: bool = False                          # exercise offered to offset food this turn
+    pain_referrals: list[dict] = field(default_factory=list)     # {"region", "reasons"}: pain that needs a professional
+    symptom_reported: bool = False                               # this message recorded a pain or symptom report
 
 
 def domains_for(intents: list[str]) -> list[str]:
@@ -69,6 +75,8 @@ def _domains(x: DecideInputs) -> list[str]:
         out.add("nutrition")
     if x.compensatory_exercise:
         out.add("cardio")
+    if x.symptom_reported:      # "my knee is 8/10 now" tagged only `general`: the swap and any referral still follow
+        out.add("training")
     return sorted(out)
 
 
@@ -80,19 +88,50 @@ def decide(x: DecideInputs) -> list[DomainDecision]:
     for d in _domains(x):
         if x.safety_hold and d in HOLD_DOMAINS:
             out.append(DomainDecision(d, Decision.ESCALATE, (HOLD_REASON,)))
+        elif x.clearance_pending and d in HOLD_DOMAINS:       # before pain, progress and plan changes
+            out.append(DomainDecision(d, Decision.MAINTAIN, (CLEARANCE_REASON,)))
         elif d == "training":
             out.append(_training(x))
         elif d == "nutrition":
             out.append(_nutrition(x))
         elif d == "cardio":
             out.append(_cardio(x))
+    if x.pain_referrals and any(d.domain == "training" for d in out):
+        out.append(_referral(x))
     return out
 
 
+REFERRAL_CODES = {"lasting": "PAIN_LASTING", "worse": "PAIN_WORSE"}
+
+
+def _referral(x: DecideInputs) -> DomainDecision:
+    """Spec §1B: pain lasting over a week or getting worse gets a physiotherapist or doctor referral, stored as a
+    `referral` recommendation (spec §1C write-back). Beside every training decision, a safety hold's or a pending
+    clearance's too (that doctor's visit is for another reason; the pain needs naming), never on a red turn."""
+    why = sorted({REFERRAL_CODES[r] for p in x.pain_referrals for r in p["reasons"]})
+    return DomainDecision("referral", Decision.MODIFY, ("PAIN_REFERRAL", *why), proposed_changes=tuple(
+        {"type": "referral", "to": "physiotherapist_or_doctor", "region": p["region"], "reasons": list(p["reasons"])}
+        for p in x.pain_referrals))
+
+
+# Decisions a lasting pain flag joins rather than replaces: pain can last for days (until a lower score or a
+# resolve), and it must not hide a new injury, a poor-readiness day or a deload. Spec §1B's table stops at the
+# first match (pain first); decided 19 Dec to keep both instead, the other reason first so check 12 reads that decision.
+JOINS_PAIN = {"CONSTRAINT_CHANGED", "READINESS_YELLOW", "DELOAD_WEEK"}
+
+
 def _training(x: DecideInputs) -> DomainDecision:
-    if x.pain_flags:
-        return DomainDecision("training", Decision.MODIFY, ("PAIN_FLAG",),
-                              proposed_changes=tuple({"type": "substitution", "pattern": p} for p in x.pain_flags))
+    rest = _training_without_pain(x)
+    if not x.pain_flags:
+        return rest
+    swaps = tuple({"type": "substitution", "pattern": p} for p in x.pain_flags)
+    if rest.reason_codes[:1] and rest.reason_codes[0] in JOINS_PAIN:
+        return DomainDecision("training", rest.decision, (*rest.reason_codes, "PAIN_FLAG"), rest.allowed_alternatives,
+                              swaps + rest.proposed_changes)
+    return DomainDecision("training", Decision.MODIFY, ("PAIN_FLAG",), proposed_changes=swaps)
+
+
+def _training_without_pain(x: DecideInputs) -> DomainDecision:
     if "training" in x.constraint_changed:
         return DomainDecision("training", Decision.MODIFY, ("CONSTRAINT_CHANGED",),
                               proposed_changes=({"type": "plan_change", "keep_goal": True},))

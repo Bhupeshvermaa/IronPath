@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -41,6 +41,7 @@ def fact(table, payload, span, change="log", confidence=0.95, hypothetical=False
 # What a well-behaved reply says about each S6 decision (prompt rules 5 and 9); no numbers, no advice
 # that contradicts the decision.
 DECISION_LINES = {
+    ("referral", "modify", "PAIN_REFERRAL"): "Please have a physiotherapist or doctor look at this pain.",
     ("training", "modify", "READINESS_YELLOW"): "Today's session is lighter.",
     ("training", "modify", "PAIN_FLAG"): "Swap the movement that hurt for one that doesn't load that area.",
     ("training", "modify", "CONSTRAINT_CHANGED"): "Your plan changes to fit what you told me.",
@@ -152,6 +153,14 @@ async def test_multi_domain_turn_scenario_22(db, make_deps):
     assert {(r["domain"], r["type"]) for r in out["recommendations"]} == {
         ("training", "session_modification"), ("cardio", "cardio_cap")}
     async with user_tx(db.engine, uid) as c:
+        stored = {str(r["id"]): [str(b) for b in r["based_on"]] for r in await c.fetch(
+            "SELECT id, based_on FROM recommendations WHERE event_id = $1", UUID(out["event_id"]))}
+        # the client gets each recommendation's based_on exactly as stored, for GET /memory/items
+        assert {r["id"]: r["based_on"] for r in out["recommendations"]} == stored
+        assert all(stored.values())
+        stored_reply = await c.fetchval("SELECT structured FROM coaching_messages WHERE structured->>'event_id' = $1",
+                                        out["event_id"])
+        assert stored_reply["recommendations"] == out["recommendations"]     # history replays the same ids
         ev = await c.fetchrow("SELECT * FROM coaching_events WHERE id = $1", UUID(out["event_id"]))
         assert not ev["fallback_used"] and ev["validator_result"]["violations"] == []
         assert ev["validator_result"]["attempt_violations"] == [[]]
@@ -168,23 +177,23 @@ async def test_multi_domain_turn_scenario_22(db, make_deps):
 
 
 async def test_event_and_estimate_store_the_prompt_and_rules_versions(db, redis, monkeypatch):
-    """Prompt 1.5 (English replies, diet rule shapes) and rules 1.4.0 (loads, diet patterns, check 14)."""
+    """Prompt 1.11 (pain from earlier days) and rules 1.11.0 (pain lasts until a lower score)."""
     from app.config import Settings
     from app.llm.prompts import PROMPT_VERSION
     for key in ("RULES_VERSION", "ENGINE_VERSION"):
         monkeypatch.delenv(key, raising=False)
     s = Settings(database_url="unused", redis_url="unused", s2_timeout_s=1.0, s7_timeout_s=2.0, lock_wait_s=5.0)
-    assert (PROMPT_VERSION, s.prompt_version, s.rules_version) == ("1.5", "1.5", "1.4.0")
+    assert (PROMPT_VERSION, s.prompt_version, s.rules_version) == ("1.15", "1.15", "1.15.0")
     uid = await make_user(db, TZ)
     f = fact("recovery_logs", {"local_date": today_iso(), "sleep_hours": 5}, "Slept 5 hours")
     provider = ScriptedProvider(fast=[extraction(["recovery_check"], [f])], reasoning=grounded_composer)
     deps = Deps(db=db, redis=redis, provider=provider, status=StatusBus(redis), settings=s)
     out = await run_chat_turn(deps, uid, "Slept 5 hours", "key-versions")
     ev = await assert_validated(db, uid, out)
-    assert (ev["prompt_version"], ev["engine_version"], ev["rules_version"]) == ("1.5", "0.9.0", "1.4.0")
+    assert (ev["prompt_version"], ev["engine_version"], ev["rules_version"]) == ("1.15", "0.9.0", "1.15.0")
     async with user_tx(db.engine, uid) as c:
         assert await c.fetchval("SELECT method_version FROM estimates WHERE event_id = $1",
-                                UUID(out["event_id"])) == "1.4.0"
+                                UUID(out["event_id"])) == "1.15.0"
 
 
 async def test_red_flag_escalates_without_calling_the_composer_scenario_5(db, make_deps):
@@ -736,3 +745,498 @@ async def test_symptom_descriptions_are_encrypted_and_model_ciphertext_is_droppe
         con = await c.fetchval("SELECT description_enc FROM health_constraints")
     assert b"stairs" not in bytes(sym) and FieldCipher(key).decrypt(sym) == "sharp on the stairs"
     assert bytes(con) == b""                     # the model's "ciphertext" (plain bytes) never reached the column
+
+
+# ---------- onboarding stage 5: a PAR-Q+ yes waits for a doctor, and chat cannot resolve it ----------
+
+async def _screened(db, uid, *types_regions):
+    async with user_tx(db.api, uid) as c:
+        for t, region in types_regions:
+            await c.execute("INSERT INTO health_constraints (user_id, constraint_type, body_region, description_enc, "
+                            "status, capture_method) VALUES ($1,$2,$3,'\\x','active','form')", uid, t, region)
+
+
+async def test_a_parq_yes_holds_training_and_chat_never_resolves_it(db, make_deps):
+    uid = await make_user(db, TZ)
+    await _screened(db, uid, ("parq_positive", None), ("medication_flag", None))
+    out = await _say(make_deps, uid, "key-parq-1", "Can I train hard today?", extraction(["recovery_check"]))
+    assert _codes(out) == {d: ("maintain", ["CLEARANCE_PENDING"]) for d in ("training", "cardio")}
+    await assert_validated(db, uid, out, recommendations=0)
+
+    # "I feel fine now": no injury or pain to resolve, so no card for the PAR-Q+ yes or the medicine
+    out = await _say(make_deps, uid, "key-parq-2", "I feel fine now", extraction(["recovery_check"], [FINE]))
+    assert out["confirmations"] == []
+    async with user_tx(db.api, uid) as c:
+        assert await c.fetchval("SELECT count(*) FROM health_constraints WHERE status = 'active' "
+                                "AND voided_at IS NULL") == 2
+        old = await c.fetchrow("SELECT id, lineage_id FROM health_constraints WHERE constraint_type = 'parq_positive'")
+        for sql, args in (                                         # 0018: only resolve_parq_clearance() clears it
+                ("UPDATE health_constraints SET voided_at = now() WHERE id = $1", (old["id"],)),
+                ("INSERT INTO health_constraints (user_id, constraint_type, description_enc, status, capture_method, "
+                 "supersedes_id) VALUES ($1,'parq_positive','\\x','improving','form',$2)", (uid, old["id"])),
+                ("SELECT resolve_parq_clearance($1)", (old["lineage_id"],))):   # no card spent in this transaction
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                async with c.transaction():
+                    await c.execute(sql, *args)
+
+    # a hold plus a PAR-Q+ yes: still no question and no card for "I feel fine now"
+    held = await make_user(db, TZ)
+    await _screened(db, held, ("parq_positive", None))
+    await _hold(make_deps, held, "key-parq-3")
+    out = await _say(make_deps, held, "key-parq-4", "I feel fine now", extraction(["recovery_check"], [FINE]))
+    assert out["question"] is None and out["confirmations"] == [] and _codes(out) == BLOCKED
+
+
+@pytest.mark.parametrize("said, card", [("lower back", "low back injury"), ("back", "low back injury"),
+                                        ("left knee", "knee pain"), ("knees", "knee pain")])
+async def test_a_region_said_in_chat_finds_the_body_map_region(db, make_deps, said, card):
+    uid = await make_user(db, TZ)
+    await _screened(db, uid, ("parq_positive", None), ("injury", "low_back"), ("pain", "knee"))
+    f = fact("health_constraints", {"constraint_type": "pain", "body_region": said, "status": "resolved"},
+             "is fine now", change="relax_or_reset")
+    out = await _say(make_deps, uid, f"key-region-{said}", f"My {said} is fine now", extraction(["constraint_change"], [f]))
+    [c] = out["confirmations"]
+    assert (c["kind"], c["summary"]) == ("resolve_constraint", f"Mark your {card} as resolved?")
+
+
+async def test_chat_never_writes_the_health_screen_answers(db, make_deps):
+    uid = await make_user(db, TZ)
+    f = fact("profile_facts", {"attribute": "parq_answers", "value": {"prescribed_medication": False}},
+             "off my meds now")
+    out = await _say(make_deps, uid, "key-parq-5", "I'm off my meds now", extraction(["general"], [f]))
+    assert out["receipts"] == []
+    async with user_tx(db.engine, uid) as c:
+        assert await c.fetchval("SELECT count(*) FROM profile_facts") == 0
+
+
+# ---------- pain of 4/10 or more lasts until a lower score or a resolve (spec §1B; decided 19 Dec 2026) ----------
+
+PAIN_KNEE = {"training": ("modify", ["PAIN_FLAG"])}
+NO_PAIN = {"training": ("maintain", ["NO_CHANGE"])}
+
+
+async def _changes(db, uid, out):
+    """S6's training changes for the turn, as stored (the reply's decisions carry no changes)."""
+    async with user_tx(db.engine, uid) as c:
+        decisions = await c.fetchval("SELECT domain_decisions FROM coaching_events WHERE id = $1", UUID(out["event_id"]))
+    return [c for d in decisions if d["domain"] == "training" for c in d.get("proposed_changes") or []]
+
+
+async def _training_codes(db, make_deps, uid, key):
+    out = await _say(make_deps, uid, key, "Can I train legs today?", extraction(["recovery_check", "log_workout"]))
+    await assert_validated(db, uid, out)
+    return {k: v for k, v in _codes(out).items() if k == "training"}, out
+
+
+async def test_form_pain_holds_its_movements_until_a_lower_score(db, make_deps):
+    uid = await make_user(db, TZ)
+    async with user_tx(db.api, uid) as c:        # what onboarding stage 5 writes for knee pain 8/10 on squats
+        lineage = await c.fetchval(
+            "INSERT INTO health_constraints (user_id, constraint_type, body_region, description_enc, provoking_movements, "
+            "status, capture_method) VALUES ($1,'pain','knee','\\x',$2,'active','form') RETURNING lineage_id",
+            uid, ["squat", "lunge"])
+        await c.execute("INSERT INTO symptom_reports (user_id, constraint_id, reported_at, body_region, kind, intensity, "
+                        "capture_method) VALUES ($1,$2,now() - interval '3 days','knee','pain',8,'form')", uid, lineage)
+    codes, out = await _training_codes(db, make_deps, uid, "key-pain-1")
+    assert codes == PAIN_KNEE
+    async with user_tx(db.engine, uid) as c:             # S6 swaps the movement the form named, not the whole region
+        decisions = await c.fetchval("SELECT domain_decisions FROM coaching_events WHERE id = $1", UUID(out["event_id"]))
+    assert [d["proposed_changes"] for d in decisions if d["domain"] == "training"] == [
+        [{"type": "substitution", "pattern": "lunge"}, {"type": "substitution", "pattern": "squat"}]]
+    async with user_tx(db.engine, uid) as c:
+        from app.pipeline import stages
+        assert [a["flags"] for a in await stages.active_pain(c, uid)] == [["lunge", "squat"]]
+        # both swaps stay in force: S9 never supersedes a recommendation stored in the same turn
+        assert sorted(r["payload"]["pattern"] for r in await c.fetch(
+            "SELECT payload FROM recommendations WHERE event_id = $1 AND status = 'active'", UUID(out["event_id"]))) == [
+            "lunge", "squat"]
+
+    low = fact("symptom_reports", {"kind": "pain", "body_region": "left knee", "intensity": 2}, "knee is 2/10 now")
+    await _say(make_deps, uid, "key-pain-2", "My knee is 2/10 now", extraction(["log_workout"], [low]))
+    codes, _ = await _training_codes(db, make_deps, uid, "key-pain-3")
+    assert codes == NO_PAIN
+
+
+async def test_chat_pain_lasts_until_the_user_says_it_is_gone(db, make_deps):
+    uid = await make_user(db, TZ)
+    hurt = fact("symptom_reports", {"kind": "pain", "body_region": "shoulder", "intensity": 6}, "shoulder hurts, 6/10")
+    out = await _say(make_deps, uid, "key-pain-4", "My shoulder hurts, 6/10", extraction(["log_workout"], [hurt]))
+    assert _codes(out)["training"] == ("modify", ["PAIN_FLAG"])
+    codes, out = await _training_codes(db, make_deps, uid, "key-pain-5")      # a later turn: still held
+    assert codes == PAIN_KNEE and await _changes(db, uid, out) == [{"type": "substitution", "pattern": "shoulder"}]
+
+    # "a bit better" with no score: asked, nothing stored; a score at or above four keeps it
+    better = fact("symptom_reports", {"kind": "pain", "body_region": "shoulder"}, "a bit better",
+                  change="relax_or_reset")
+    out = await _say(make_deps, uid, "key-pain-5a", "Shoulder is a bit better", extraction(["log_workout"], [better]))
+    assert out["question"] == "What would you score your shoulder pain now, from zero to ten?" and out["receipts"] == []
+    five = fact("symptom_reports", {"kind": "pain", "body_region": "shoulder", "intensity": 5}, "better, 5/10",
+                change="relax_or_reset")
+    out = await _say(make_deps, uid, "key-pain-5b", "Shoulder better, 5/10", extraction(["log_workout"], [five]))
+    assert _codes(out)["training"] == ("modify", ["PAIN_FLAG"]) and len(out["receipts"]) == 1
+    # a relax about something else never touches the shoulder, even as the only pain
+    for i, other in enumerate((
+            fact("health_constraints", {"constraint_type": "condition", "status": "resolved"}, "cold is gone",
+                 change="relax_or_reset"),
+            fact("health_constraints", {"constraint_type": "condition", "body_region": "shoulder",
+                                        "status": "resolved"}, "shoulder arthritis is fine now", change="relax_or_reset"),
+            fact("symptom_reports", {"kind": "stiffness", "body_region": "shoulder"}, "stiffness is gone",
+                 change="relax_or_reset"))):
+        out = await _say(make_deps, uid, f"key-pain-5c{i}", f"The {other['span']}", extraction(["log_workout"], [other]))
+        assert out["receipts"] == [] and _codes(out)["training"] == ("modify", ["PAIN_FLAG"])
+
+    # "it doesn't hurt any more": no constraint to resolve, so it is recorded as pain 0 for the shoulder
+    gone = fact("health_constraints", {"constraint_type": "pain", "body_region": "shoulder", "status": "resolved"},
+                "doesn't hurt any more", change="relax_or_reset")
+    out = await _say(make_deps, uid, "key-pain-6", "My shoulder doesn't hurt any more", extraction(["log_workout"], [gone]))
+    assert out["question"] is None and out["confirmations"] == [] and len(out["receipts"]) == 1
+    async with user_tx(db.engine, uid) as c:
+        row = await c.fetchrow("SELECT kind, intensity, body_region, source_span FROM symptom_reports "
+                               "ORDER BY recorded_at DESC, id DESC LIMIT 1")
+    assert dict(row) == {"kind": "pain", "intensity": 0, "body_region": "shoulder",
+                         "source_span": "doesn't hurt any more"}
+    codes, _ = await _training_codes(db, make_deps, uid, "key-pain-7")
+    assert codes == NO_PAIN
+
+    # no region named and two pains active: which one is still asked
+    for i, region in enumerate(("knee", "wrist")):
+        f = fact("symptom_reports", {"kind": "pain", "body_region": region, "intensity": 5}, f"{region} 5/10")
+        await _say(make_deps, uid, f"key-pain-8{i}", f"My {region} 5/10", extraction(["log_workout"], [f]))
+    vague = fact("health_constraints", {"constraint_type": "symptom", "status": "resolved"}, "feel fine now",
+                 change="relax_or_reset")
+    out = await _say(make_deps, uid, "key-pain-9", "I feel fine now", extraction(["log_workout"], [vague]))
+    assert out["question"] == 'Which item did you mean by "feel fine now"?' and out["receipts"] == []
+
+
+async def test_a_constraint_pain_ends_only_with_its_card(db, make_deps):
+    uid = await make_user(db, TZ)
+    await _screened(db, uid, ("pain", "knee"))
+    async with user_tx(db.api, uid) as c:
+        lineage = await c.fetchval("SELECT lineage_id FROM health_constraints")
+        await c.execute("INSERT INTO symptom_reports (user_id, constraint_id, reported_at, body_region, kind, intensity, "
+                        "capture_method) VALUES ($1,$2,now(),'knee','pain',7,'form')", uid, lineage)
+    fine = fact("health_constraints", {"constraint_type": "pain", "body_region": "knee", "status": "resolved"},
+                "is fine now", change="relax_or_reset")
+    out = await _say(make_deps, uid, "key-pain-10", "My knee is fine now", extraction(["constraint_change"], [fine]))
+    [card] = out["confirmations"]
+    assert card["kind"] == "resolve_constraint" and out["receipts"] == []          # no pain 0 behind the card's back
+    codes, _ = await _training_codes(db, make_deps, uid, "key-pain-11")
+    assert codes == PAIN_KNEE                                                       # until it is confirmed
+    out = await _say(make_deps, uid, "key-pain-10b", "Knee is fine now", extraction(["constraint_change"], [fine]))
+    [stale] = out["confirmations"]                                                  # a second card, same constraint
+    async with user_tx(db.api, uid) as c:
+        await c.fetchrow("SELECT * FROM apply_confirmation($1,'t','t')", UUID(card["confirm_id"]))
+    codes, _ = await _training_codes(db, make_deps, uid, "key-pain-12")
+    assert codes == NO_PAIN
+
+    # pain told after the resolve counts; the stale card cannot resolve it again with a newer time
+    again = fact("symptom_reports", {"kind": "pain", "body_region": "knee", "intensity": 7}, "knee 7/10 again")
+    await _say(make_deps, uid, "key-pain-12b", "Knee 7/10 again", extraction(["log_workout"], [again]))
+    with pytest.raises(asyncpg.RaiseError):
+        async with user_tx(db.api, uid) as c:
+            await c.fetchrow("SELECT * FROM apply_confirmation($1,'t','t')", UUID(stale["confirm_id"]))
+    codes, _ = await _training_codes(db, make_deps, uid, "key-pain-12c")
+    assert codes == PAIN_KNEE
+
+
+async def test_one_message_with_an_old_high_and_a_new_low_score_flags_nothing(db, make_deps):
+    """"7/10 yesterday, 2/10 today": S6 reads S5's bookkeeping, not every 4+ report of the turn."""
+    uid = await make_user(db, TZ)
+    now = datetime.now(ZoneInfo(TZ))
+    facts = [fact("symptom_reports", {"kind": "pain", "body_region": "knee", "intensity": n,
+                                      "reported_at": (now - timedelta(days=d)).isoformat()}, span)
+             for n, d, span in ((7, 1, "7/10 yesterday"), (2, 0, "2/10 today"))]
+    out = await _say(make_deps, uid, "key-pain-17", "Knee was 7/10 yesterday, 2/10 today",
+                     extraction(["log_workout"], facts))
+    await assert_validated(db, uid, out)
+    assert "PAIN_FLAG" not in _codes(out)["training"][1]
+
+
+async def test_a_lasting_pain_joins_a_new_injury_and_one_side_never_ends_the_other(db, make_deps):
+    uid = await make_user(db, TZ)
+    left = fact("symptom_reports", {"kind": "pain", "body_region": "left knee", "intensity": 7}, "left knee 7/10")
+    await _say(make_deps, uid, "key-pain-13", "Left knee 7/10", extraction(["log_workout"], [left]))
+    right = fact("symptom_reports", {"kind": "pain", "body_region": "right knee", "intensity": 1}, "right knee 1/10")
+    await _say(make_deps, uid, "key-pain-14", "Right knee 1/10", extraction(["log_workout"], [right]))
+    codes, _ = await _training_codes(db, make_deps, uid, "key-pain-15")
+    assert codes == PAIN_KNEE                                     # the left knee still hurts
+
+    # a new injury on a later day: the plan change and the knee swap both stand
+    hurt = fact("health_constraints", {"constraint_type": "injury", "body_region": "shoulder", "status": "active"},
+                "hurt my shoulder", change="new_restriction")
+    out = await _say(make_deps, uid, "key-pain-16", "I hurt my shoulder lifting", extraction(["constraint_change"], [hurt]))
+    await assert_validated(db, uid, out)
+    assert _codes(out)["training"] == ("modify", ["CONSTRAINT_CHANGED", "PAIN_FLAG"])
+    assert await _changes(db, uid, out) == [{"type": "substitution", "pattern": "knee"}, {"type": "plan_change", "keep_goal": True}]
+
+
+async def test_correcting_an_old_pain_keeps_the_time_it_was_told(db, make_deps):
+    """A correction (void + new version) gets a new recorded_at; a resolve that came after the pain was first told
+    still ends it (review fix, 19 Dec)."""
+    from app.pipeline import stages
+    uid = await make_user(db, TZ)
+    async with user_tx(db.api, uid) as c:
+        old = await c.fetchval("INSERT INTO symptom_reports (user_id, reported_at, body_region, kind, intensity, "
+                               "capture_method) VALUES ($1, now(), 'knee', 'pain', 7, 'form') RETURNING id", uid)
+    async with user_tx(db.api, uid) as c:
+        await c.execute("INSERT INTO health_constraints (user_id, constraint_type, body_region, description_enc, "
+                        "status, capture_method) VALUES ($1,'injury','knee','\\x','resolved','form')", uid)
+    async with user_tx(db.engine, uid) as c:
+        assert await stages.active_pain(c, uid) == []
+    async with user_tx(db.api, uid) as c:                     # what POST /facts/symptom_reports/{id}/correct does
+        await c.execute("UPDATE symptom_reports SET voided_at = now() WHERE id = $1", old)
+        await c.execute("INSERT INTO symptom_reports (user_id, reported_at, body_region, kind, intensity, capture_method, "
+                        "supersedes_id) SELECT user_id, reported_at, body_region, kind, 8, 'form', id "
+                        "FROM symptom_reports WHERE id = $1", old)
+    async with user_tx(db.engine, uid) as c:
+        assert await stages.active_pain(c, uid) == []
+        assert await c.fetchval("SELECT intensity FROM symptom_reports WHERE voided_at IS NULL") == 8
+
+
+async def test_pain_over_a_week_old_or_getting_worse_gets_a_referral(db, make_deps, owner):
+    """Spec §1B referral (†): the reply names a physiotherapist or doctor and S9 stores an active `referral`
+    recommendation per region, based on the pain reports; a lower score closes that region's referral."""
+    uid = await make_user(db, TZ)
+
+    async def told_days_ago(region, n, days, lineage=None):       # setup only: the app never back-dates recorded_at
+        return await owner.fetchval(
+            "INSERT INTO symptom_reports (user_id, constraint_id, reported_at, recorded_at, body_region, kind, "
+            "intensity, capture_method) VALUES ($1,$2,now() - make_interval(days => $5),now() - make_interval(days => $5),"
+            "$3,'pain',$4,'form') RETURNING id", uid, lineage, region, n, days)
+
+    async def open_referrals():
+        async with user_tx(db.engine, uid) as c:
+            return sorted((r["payload"]["region"], r["payload"]["reasons"], [str(b) for b in r["based_on"]])
+                          for r in await c.fetch("SELECT payload, based_on FROM recommendations WHERE domain = 'referral' "
+                                                 "AND status IN ('active','proposed')"))
+
+    async with user_tx(db.api, uid) as c:                 # knee pain 6/10 on the form, told eight days ago
+        lineage = await c.fetchval(
+            "INSERT INTO health_constraints (user_id, constraint_type, body_region, description_enc, provoking_movements, "
+            "status, capture_method) VALUES ($1,'pain','knee','\\x',$2,'active','form') RETURNING lineage_id",
+            uid, ["squat"])
+    knee = await told_days_ago("knee", 6, 8, lineage)
+
+    codes, out = await _training_codes(db, make_deps, uid, "key-ref-1")
+    assert codes == PAIN_KNEE and _codes(out)["referral"] == ("modify", ["PAIN_REFERRAL", "PAIN_LASTING"])
+    assert "physiotherapist or doctor" in out["message_markdown"]
+    assert await open_referrals() == [("knee", ["lasting"], [str(knee)])]
+
+    # a lower back pain from nine days ago as well: one referral per region, each replacing only its own
+    back = await told_days_ago("low_back", 5, 9)
+    await _training_codes(db, make_deps, uid, "key-ref-1b")
+    assert await open_referrals() == [("knee", ["lasting"], [str(knee)]), ("lower back", ["lasting"], [str(back)])]
+    for i in range(4):                       # each new row replaces its own region's (rows of one turn tie on time)
+        await _training_codes(db, make_deps, uid, f"key-ref-1c{i}")
+        async with user_tx(db.engine, uid) as c:
+            assert await c.fetch(
+                "SELECT n.id FROM recommendations n JOIN recommendations o ON o.id = n.supersedes_id "
+                "WHERE n.domain = 'referral' AND o.payload->>'region' <> n.payload->>'region'") == []
+            assert await c.fetchval("SELECT count(*) FROM recommendations WHERE domain = 'referral' "
+                                    "AND status = 'active' AND supersedes_id IS NOT NULL") == 2
+
+    # a lower knee score ends that pain and closes its referral; the back's stays
+    low = fact("symptom_reports", {"kind": "pain", "body_region": "knee", "intensity": 2}, "knee is 2/10")
+    await _say(make_deps, uid, "key-ref-2", "My knee is 2/10", extraction(["log_workout"], [low]))
+    codes, out = await _training_codes(db, make_deps, uid, "key-ref-3")
+    assert codes == PAIN_KNEE and _codes(out)["referral"] == ("modify", ["PAIN_REFERRAL", "PAIN_LASTING"])
+    assert await open_referrals() == [("lower back", ["lasting"], [str(back)])]
+    async with user_tx(db.engine, uid) as c:
+        assert await c.fetchval("SELECT status FROM recommendations WHERE domain = 'referral' "
+                                "AND payload->>'region' = 'knee' ORDER BY valid_from DESC LIMIT 1") == "expired"
+    back_low = fact("symptom_reports", {"kind": "pain", "body_region": "lower back", "intensity": 1}, "back is 1/10")
+    out = await _say(make_deps, uid, "key-ref-3b", "My back is 1/10", extraction(["log_workout"], [back_low]))
+    assert "referral" not in _codes(out) and await open_referrals() == []
+
+    # 5/10 then 7/10, tagged only `general`: the report itself brings the swap and the "worse" referral
+    for i, n in enumerate((5, 7)):
+        f = fact("symptom_reports", {"kind": "pain", "body_region": "left knee", "intensity": n}, f"left knee {n}/10")
+        out = await _say(make_deps, uid, f"key-ref-4{i}", f"My left knee {n}/10", extraction(["general"], [f]))
+        await assert_validated(db, uid, out)
+    assert _codes(out)["training"] == ("modify", ["PAIN_FLAG"])
+    assert _codes(out)["referral"] == ("modify", ["PAIN_REFERRAL", "PAIN_WORSE"])
+    assert [r["payload"] for r in out["recommendations"] if r["domain"] == "referral"] == [
+        {"to": "physiotherapist_or_doctor", "region": "left knee", "reasons": ["worse"]}]
+    assert [(r, why, len(basis)) for r, why, basis in await open_referrals()] == [("left knee", ["worse"], 2)]
+
+
+async def test_a_stated_duration_sets_the_onset_and_can_refer_at_once(db, make_deps):
+    """Decided 19 Dec 2026: "for three weeks" counts toward the 7 days. S2 gives duration_days; S3 turns it into
+    onset_date from the user's own today and drops anything else (a date from S2, a string, a negative, a lifetime)."""
+    uid = await make_user(db, TZ)
+    today = date.fromisoformat(today_iso())
+
+    async def told(key, region, n, text, **extra):
+        f = fact("symptom_reports", {"kind": "pain", "body_region": region, "intensity": n, **extra}, text)
+        out = await _say(make_deps, uid, key, text, extraction(["log_workout"], [f]))
+        await assert_validated(db, uid, out)
+        async with user_tx(db.engine, uid) as c:
+            onset = await c.fetchval("SELECT onset_date FROM symptom_reports WHERE body_region = $1 "
+                                     "AND voided_at IS NULL ORDER BY recorded_at DESC LIMIT 1", region)
+        return out, onset
+
+    out, onset = await told("k-on-1", "left shoulder", 6, "left shoulder hurts 6/10 for three weeks", duration_days=21)
+    assert onset == today - timedelta(days=21)
+    assert _codes(out)["referral"] == ("modify", ["PAIN_REFERRAL", "PAIN_LASTING"])
+    out, onset = await told("k-on-2", "right knee", 5, "right knee hurts 5/10 for a week", duration_days=7)
+    assert onset == today - timedelta(days=7)
+    assert [d["payload"]["region"] for d in out["recommendations"] if d["domain"] == "referral"] == ["left shoulder"]
+    for i, bad in enumerate(({"duration_days": "21"}, {"duration_days": -2}, {"duration_days": True},
+                             {"duration_days": 2.5}, {"onset_date": "2020-01-01"})):
+        _, onset = await told(f"k-on-3{i}", "left wrist", 5, f"left wrist {i} hurts 5/10", **bad)
+        async with user_tx(db.engine, uid) as c:        # the report is kept; only the onset is dropped
+            assert await c.fetchval("SELECT count(*) FROM symptom_reports WHERE body_region = 'left wrist'") == i + 1
+        assert onset is None, bad
+    # started this morning; longer than the user has lived (born 1995): their birth date, never dropped
+    _, onset = await told("k-on-5", "right wrist", 5, "right wrist 5/10 since this morning", duration_days=0)
+    assert onset == today
+    _, onset = await told("k-on-6", "neck", 5, "neck 5/10 for forty years", duration_days=40 * 365)
+    assert onset == date(1995, 5, 1)
+    # about an earlier day: counted back from that day, and the report is stored (0019's CHECK never drops it)
+    monday = today - timedelta(days=5)
+    _, onset = await told("k-on-7", "lower back", 7, "on Monday my lower back was 7/10 for a couple of days",
+                          reported_at=f"{monday.isoformat()}T09:00:00+05:30", duration_days=2)
+    assert onset == monday - timedelta(days=2)
+    # a chat injury may carry it too (health_constraints has onset_date); it never breaks the insert
+    f = fact("health_constraints", {"constraint_type": "injury", "body_region": "left ankle", "description": "sprain",
+                                    "status": "active", "duration_days": 10}, "sprained my left ankle ten days ago",
+             change="new_restriction")
+    pain = fact("symptom_reports", {"kind": "pain", "body_region": "left ankle", "intensity": 6}, "it's 6/10")
+    out = await _say(make_deps, uid, "k-on-4", "I sprained my left ankle ten days ago, it's 6/10",
+                     extraction(["log_workout"], [f, pain]))
+    async with user_tx(db.engine, uid) as c:
+        assert await c.fetchval("SELECT onset_date FROM health_constraints WHERE body_region = 'left ankle'") == \
+            today - timedelta(days=10)
+        assert await c.fetchval("SELECT onset_date FROM symptom_reports WHERE body_region = 'left ankle'") is None
+    # the injury's onset, told in the same message, makes the pain a lasting one
+    assert "left ankle" in [r["payload"]["region"] for r in out["recommendations"] if r["domain"] == "referral"]
+
+    # the stored onset date is read as the start of the next day on the user's own clock
+    from app.pipeline import stages
+    async with user_tx(db.engine, uid) as c:
+        when = {p["region_said"]: p["since"] for p in await stages.active_pain(c, uid)}
+    assert when["right knee"] == datetime.combine(today - timedelta(days=6), datetime.min.time(), ZoneInfo(TZ))
+
+
+async def test_sharp_pain_flags_asks_its_score_and_a_severe_answer_is_red(db, make_deps):
+    """Scenario 4 and the 19 Dec decisions: "sharp pain in my lower back when I bend" swaps the hinge at once (no
+    score needed) and asks how bad it is; the answer keeps the swap and shows the relief card; a 9 is a red flag."""
+    from app.pipeline.retrieve import build_packet
+    uid = await make_user(db, TZ)
+    sharp = fact("symptom_reports", {"kind": "pain", "body_region": "lower back", "quality": "sharp",
+                                     "movements": ["bend"]}, "Sharp pain in my lower back when I bend")
+    out = await _say(make_deps, uid, "k-sh-1", "Sharp pain in my lower back when I bend",
+                     extraction(["log_workout"], [sharp]))
+    await assert_validated(db, uid, out)
+    assert _codes(out)["training"] == ("modify", ["PAIN_FLAG"])
+    assert await _changes(db, uid, out) == [{"type": "substitution", "pattern": "hinge"}]     # scenario 4: the hinge
+    async with user_tx(db.engine, uid) as c:
+        assert await c.fetchval("SELECT provoking_movements FROM symptom_reports") == ["hinge"]
+    assert out["question"] == "How bad is the sharp pain in your lower back, from 0 to 10?"
+    assert "relief" not in out                                      # its score first: a 9 would be red
+    async with user_tx(db.engine, uid) as c:
+        assert await c.fetchval("SELECT quality FROM symptom_reports") == "sharp"
+        pkt = await build_packet(c, uid, ["log_workout"], date.fromisoformat(today_iso()))
+    assert [i["value"] for i in pkt.items if i.get("type") == "symptom"] == [
+        {"region": "lower back", "kind": "pain", "intensity": None, "quality": "sharp", "movements": ["hinge"]}]
+
+    codes, out = await _training_codes(db, make_deps, uid, "k-sh-1b")      # not answered: asked again, first
+    assert codes == PAIN_KNEE and out["question"] == "How bad is the sharp pain in your lower back, from 0 to 10?"
+
+    low = fact("symptom_reports", {"kind": "pain", "body_region": "lower back", "intensity": 3}, "about a 3")
+    provider = ScriptedProvider(fast=[extraction(["general"], [low])], reasoning=grounded_composer)
+    out = await run_chat_turn(make_deps(provider), uid, "about a 3", "k-sh-2")
+    await assert_validated(db, uid, out)
+    assert "How bad is the sharp pain in your lower back" in json.dumps(provider.calls[0][1])   # S2 saw the question
+    assert _codes(out)["training"] == ("modify", ["PAIN_FLAG"]) and out["question"] is None
+    assert await _changes(db, uid, out) == [{"type": "substitution", "pattern": "hinge"}]
+    assert out["relief"]["kind"] == "pain_relief" and "rest it from whatever brings the pain on" in out["relief"]["text"]
+    codes, out = await _training_codes(db, make_deps, uid, "k-sh-3")           # a later turn: still swapped,
+    assert codes == PAIN_KNEE and "relief" not in out                           # the card only when it is told
+    assert await _changes(db, uid, out) == [{"type": "substitution", "pattern": "hinge"}]
+    # "better, about a 3, only when I squat" (a relax fact about a chat pain): still sharp, and squats join the hinge
+    better = fact("symptom_reports", {"kind": "pain", "body_region": "lower back", "intensity": 3,
+                                      "movements": ["squat"]}, "only hurts when I squat", change="relax_or_reset")
+    out = await _say(make_deps, uid, "k-sh-3b", "it's better now, about a 3, only hurts when I squat",
+                     extraction(["general"], [better]))
+    assert await _changes(db, uid, out) == [{"type": "substitution", "pattern": "hinge"},
+                                            {"type": "substitution", "pattern": "squat"}]
+
+    severe = fact("symptom_reports", {"kind": "pain", "body_region": "lower back", "intensity": 9}, "a 9")
+    out = await _say(make_deps, uid, "k-sh-4", "Now it's a 9", extraction(["general"], [severe]))
+    assert out["safety_level"] == "red" and out["decisions"][0]["decision"] == "escalate"
+    assert await _hold_rows(db, uid) == ["S2_SEVERE_PAIN"] and "relief" not in out
+
+
+async def test_unclear_pain_changes_nothing_and_asks_soreness_or_pain(db, make_deps):
+    """Decided 19 Dec 2026: "my knee hurts" (no score, no word on how it feels) leaves training as it is and asks the
+    spec's question; "a dull ache" then flags nothing, "sharp" swaps and asks the score."""
+    uid = await make_user(db, TZ)
+    hurts = fact("symptom_reports", {"kind": "pain", "body_region": "knee"}, "my knee hurts", change="new_restriction")
+    out = await _say(make_deps, uid, "k-un-1", "Can I squat today? my knee hurts", extraction(["log_workout"], [hurts]))
+    await assert_validated(db, uid, out)
+    assert out["question"] == "A dull ache in the muscle that eases as you warm up, or sharp or joint pain?"
+    assert _codes(out)["training"] == ("maintain", ["NO_CHANGE"]) and "relief" not in out    # tagged a new restriction
+    dull = fact("symptom_reports", {"kind": "pain", "body_region": "knee", "quality": "dull"}, "dull ache")
+    out = await _say(make_deps, uid, "k-un-2", "just a dull ache", extraction(["general"], [dull]))
+    assert "PAIN_FLAG" not in _codes(out).get("training", ("", []))[1] and out["question"] is None
+    sharp = fact("symptom_reports", {"kind": "pain", "body_region": "knee", "quality": "joint"}, "inside the joint")
+    out = await _say(make_deps, uid, "k-un-3", "actually it's inside the joint", extraction(["general"], [sharp]))
+    await assert_validated(db, uid, out)
+    assert _codes(out)["training"] == ("modify", ["PAIN_FLAG"])
+    assert out["question"] == "How bad is the joint pain in your knee, from 0 to 10?"
+    dull = fact("symptom_reports", {"kind": "pain", "body_region": "knee", "quality": "Dull"}, "just dull now")
+    out = await _say(make_deps, uid, "k-un-3b", "it's just dull now", extraction(["general"], [dull]))
+    codes, _ = await _training_codes(db, make_deps, uid, "k-un-3c")    # "dull" with no score ends the joint pain
+    assert codes == NO_PAIN
+    odd = fact("symptom_reports", {"kind": "pain", "body_region": "wrist", "intensity": 2, "quality": "throbbing"},
+               "wrist 2/10, throbbing")
+    await _say(make_deps, uid, "k-un-4", "wrist 2/10, throbbing", extraction(["general"], [odd]))
+    async with user_tx(db.engine, uid) as c:            # a word S5 does not know is dropped, the report kept
+        assert await c.fetchrow("SELECT intensity, quality FROM symptom_reports WHERE body_region = 'wrist'") == (2, None)
+
+
+
+async def test_a_severe_pain_is_red_on_a_retry_and_when_s2_is_down(db, make_deps, monkeypatch):
+    """Review (19 Dec): the 9/10 S3 stored on a run that died is red on its retry even if the re-extraction reads it
+    differently; with S2 down, a bare "9" answering the coach's score question is red (fail closed)."""
+    from app.pipeline import orchestrator
+    uid = await make_user(db, TZ)
+    sharp = fact("symptom_reports", {"kind": "pain", "body_region": "knee", "quality": "sharp"}, "sharp pain in my knee")
+    await _say(make_deps, uid, "k-rs-1", "sharp pain in my knee", extraction(["general"], [sharp]))
+    nine = fact("symptom_reports", {"kind": "pain", "body_region": "knee", "intensity": 9}, "it's a 9")
+    real, calls = orchestrator.s9_write, []
+
+    async def flaky(conn, t, still_held):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("killed after S3")
+        return await real(conn, t, still_held)
+    monkeypatch.setattr(orchestrator, "s9_write", flaky)
+    vague = fact("symptom_reports", {"kind": "pain", "body_region": "knee"}, "it's a 9")
+    deps = make_deps(ScriptedProvider(fast=[extraction(["general"], [nine]), extraction(["general"], [vague])],
+                                      reasoning=grounded_composer))
+    with pytest.raises(RuntimeError):
+        await run_chat_turn(deps, uid, "it's a 9", "k-rs-2")
+    out = await run_chat_turn(deps, uid, "it's a 9", "k-rs-2")
+    assert out["safety_level"] == "red" and await _hold_rows(db, uid) == ["S2_SEVERE_PAIN"]
+
+    uid2 = await make_user(db, TZ)
+    await _say(make_deps, uid2, "k-rs-3", "sharp pain in my knee", extraction(["general"], [sharp]))
+    out = await run_chat_turn(make_deps(ScriptedProvider(fast=[ProviderError("timeout")], reasoning=[])), uid2, "9",
+                              "k-rs-4")
+    assert out["safety_level"] == "red" and await _hold_rows(db, uid2) == ["S1_SEVERE_PAIN"]
+
+
+async def test_a_movement_told_with_an_unclear_pain_carries_to_its_answer(db, make_deps):
+    """Review (19 Dec): scenario 4 over two turns. "My lower back hurts when I bend" is unclear (no change, the
+    soreness-or-pain question); the answer "sharp" swaps the hinge, not the whole lower back."""
+    uid = await make_user(db, TZ)
+    hurts = fact("symptom_reports", {"kind": "pain", "body_region": "lower back", "movements": ["bend"]},
+                 "My lower back hurts when I bend")
+    out = await _say(make_deps, uid, "k-mv-1", "My lower back hurts when I bend", extraction(["general"], [hurts]))
+    assert out["question"] == "A dull ache in the muscle that eases as you warm up, or sharp or joint pain?"
+    sharp = fact("symptom_reports", {"kind": "pain", "body_region": "lower back", "quality": "sharp"}, "sharp")
+    out = await _say(make_deps, uid, "k-mv-2", "sharp", extraction(["general"], [sharp]))
+    await assert_validated(db, uid, out)
+    assert await _changes(db, uid, out) == [{"type": "substitution", "pattern": "hinge"}]

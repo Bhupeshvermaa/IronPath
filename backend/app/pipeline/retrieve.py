@@ -17,6 +17,7 @@ from uuid import UUID
 
 import asyncpg
 
+from ..domain import foods, health, supplements
 from ..domain.diet import PATTERN_EXCLUDES, rule_foods
 from ..domain.energy import RULES as ENERGY_RULES
 from .packet import Packet
@@ -24,6 +25,22 @@ from .packet import Packet
 
 def _age(birth: date, today: date) -> int:
     return today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
+
+
+# The schemas in profile_attributes (0009, 0015) for the attributes onboarding's food stage writes. Chat
+# (record_extracted_fact) does not check them yet, so readers drop a value outside them.
+FOOD_PROFILE_VALUES = {"who_cooks": {"self", "family_or_cook", "mess_or_tiffin", "order_in"},
+                       "food_budget": {"low", "medium", "high"}}
+
+
+def profile_value_ok(attribute: str, value: Any) -> bool:
+    if attribute in FOOD_PROFILE_VALUES:
+        return value in FOOD_PROFILE_VALUES[attribute]
+    if attribute == "meal_frequency":
+        return type(value) is int and 1 <= value <= 8
+    if attribute == "parq_answers":
+        return health.parq_ok(value)
+    return True
 
 
 def supportive_past_decisions(decisions: Any) -> Any:
@@ -35,9 +52,10 @@ def supportive_past_decisions(decisions: Any) -> Any:
 
 
 async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[str], today: date,
-                       entering_supportive: bool = False) -> Packet:
+                       entering_supportive: bool = False, text: str = "") -> Packet:
     """entering_supportive: this turn carries a disordered-eating signal, so S9 will switch the user
-    to supportive mode; the packet is built as if it already were."""
+    to supportive mode; the packet is built as if it already were.
+    text: the user's message, used only to find the foods it names."""
     u = await conn.fetchrow("SELECT birth_date, nutrition_mode FROM users WHERE id = $1", user_id)
     supportive = entering_supportive or u["nutrition_mode"] == "supportive"
     profile = {r["attribute"]: r for r in await conn.fetch(
@@ -49,12 +67,18 @@ async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[st
               "local_date": today.isoformat(), "nutrition_mode": "supportive" if supportive else u["nutrition_mode"]},
         intents=intents, safety={"level": "none", "flags": [], "holds": []},
     )
-    for key in ("height_cm", "equipment", "training_location", "training_days", "who_cooks"):
+    for key in ("height_cm", "equipment", "training_location", "training_days", "who_cooks", "meal_frequency",
+                "food_budget"):
+        if key == "meal_frequency" and supportive:
+            continue                          # "regular meals and snacks" in this mode, whatever the usual count
+        if key in profile and not profile_value_ok(key, profile[key]["value"]):
+            continue                          # a chat value outside its schema (0009, 0015) never reaches S7
         if key in profile:
             r = profile[key]
             pkt.add("FACT", r["id"], key, r["value"], as_of=r["recorded_at"].date().isoformat())
         elif key == "height_cm":
             pkt.unknowns.append("height_cm")
+
 
     goal = await conn.fetchrow(
         "SELECT id, goal_type, started_on FROM goals WHERE user_id = $1 AND voided_at IS NULL AND status = 'active' "
@@ -64,9 +88,17 @@ async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[st
     else:
         pkt.unknowns.append("goal")
 
-    for r in await conn.fetch(
+    constraints = await conn.fetch(
             "SELECT id, constraint_type, body_region, provoking_movements, status, recorded_at "
-            "FROM health_constraints WHERE user_id = $1 AND voided_at IS NULL AND status <> 'resolved'", user_id):
+            "FROM health_constraints WHERE user_id = $1 AND voided_at IS NULL AND status <> 'resolved'", user_id)
+    # a PAR-Q+ yes not yet cleared by a doctor: S6 adds no training or cardio (decide.CLEARANCE_REASON)
+    pkt.guards["clearance_pending"] = any(r["constraint_type"] == "parq_positive" for r in constraints)
+    parq = profile.get("parq_answers")
+    if pkt.guards["clearance_pending"] and parq and health.parq_ok(parq["value"]) and any(parq["value"].values()):
+        # which PAR-Q+ questions were answered yes, while a doctor's clearance is pending (prompt rule 20)
+        pkt.add("FACT", parq["id"], "health_screen_yes", sorted(k for k, v in parq["value"].items() if v is True),
+                as_of=parq["recorded_at"].date().isoformat())
+    for r in constraints:
         pkt.add("FACT", r["id"], "constraint",
                 {"type": r["constraint_type"], "region": r["body_region"], "provoking": r["provoking_movements"]},
                 status=r["status"], as_of=r["recorded_at"].date().isoformat())
@@ -80,7 +112,7 @@ async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[st
             pkt.safety["holds"].append(a)
 
     weekday = today.isoweekday()
-    excluded, diet_patterns = set(), set()
+    excluded, allergies, diet_patterns, disliked = set(), set(), set(), set()
     for r in await conn.fetch(
             "SELECT id, rule_type, value, strictness FROM diet_rules "
             "WHERE user_id = $1 AND voided_at IS NULL AND active", user_id):
@@ -91,9 +123,13 @@ async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[st
         pkt.add("FACT", r["id"], "diet_rule", v, rule_type=r["rule_type"], strictness=r["strictness"])
         if r["rule_type"] in ("exclude_food", "allergy", "intolerance"):
             excluded.update(rule_foods(v))
+            if r["rule_type"] != "exclude_food" or r["strictness"] == "medical":
+                allergies.update(rule_foods(v))
+        elif r["rule_type"] == "dislike":
+            disliked.update(rule_foods(v))
         if v.get("pattern") in PATTERN_EXCLUDES:
             diet_patterns.add(v["pattern"])
-    pkt.guards.update(excluded_foods=excluded, diet_patterns=diet_patterns)
+    pkt.guards.update(excluded_foods=excluded, allergies=allergies, diet_patterns=diet_patterns)
 
     tgt = await conn.fetchrow(
         "SELECT id, kcal, protein_g, fat_g, carbs_g, valid_from FROM nutrition_targets "
@@ -134,9 +170,34 @@ async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[st
         await _recovery(conn, pkt, user_id, today)
     if {"log_meal", "nutrition_question"} & set(intents):
         await _food_today(conn, pkt, user_id, today)
+        if not supportive:                    # no food figures at all in supportive mode (S8 check 13)
+            medical = any(i["type"] == "constraint" and i["value"]["type"] in foods.MEDICAL_CONSTRAINTS for i in pkt.items)
+            await _food_reference(conn, pkt, text, diet_patterns, excluded | disliked, bool(allergies),
+                                  suggest="nutrition_question" in intents and not medical)
     if "progress_question" in intents:
         await _weights(conn, pkt, user_id, today, weeks=8)
+    if "supplement_question" in intents:
+        await _supplements(conn, pkt, user_id, supportive)
     return pkt
+
+
+async def _supplements(conn, pkt: Packet, user_id: UUID, supportive: bool) -> None:
+    """Spec §1A supplement_question: supplement facts with doses, and declined ones (not raised again).
+    Medication flags are constraints, which every packet carries. timing holds how often for a dose the form
+    wrote (daily, weekly, monthly ...). In supportive mode a laxative, diuretic or weight-control product
+    (supplements.WEIGHT_CONTROL, †) is left out: the coach does not discuss it there."""
+    for r in await conn.fetch(
+            "SELECT id, product_name, compound, dose_amount, dose_unit, elemental_amount, elemental_unit, timing, "
+            "status, label_verified, recorded_at FROM supplements WHERE user_id = $1 AND voided_at IS NULL "
+            "ORDER BY recorded_at, id", user_id):
+        if supportive and supplements.weight_control(r["product_name"], r["compound"]):
+            continue
+        num = (lambda x: float(x) if x is not None else None)
+        pkt.add("FACT", r["id"], "supplement",
+                {"product_name": r["product_name"], "compound": r["compound"], "dose_amount": num(r["dose_amount"]),
+                 "dose_unit": r["dose_unit"], "elemental_amount": num(r["elemental_amount"]),
+                 "elemental_unit": r["elemental_unit"], "timing": r["timing"], "label_verified": r["label_verified"]},
+                status=r["status"], as_of=r["recorded_at"].date().isoformat())
 
 
 async def _recovery(conn, pkt: Packet, user_id: UUID, today: date) -> None:
@@ -153,10 +214,13 @@ async def _recovery(conn, pkt: Packet, user_id: UUID, today: date) -> None:
     if not any(r["local_date"] == today for r in rows):
         pkt.unknowns.append("sleep_today")
     for r in await conn.fetch(
-            "SELECT id, body_region, kind, intensity, reported_at FROM symptom_reports "
+            "SELECT id, body_region, kind, intensity, quality, provoking_movements, reported_at FROM symptom_reports "
             "WHERE user_id = $1 AND voided_at IS NULL AND reported_at >= $2 ORDER BY reported_at DESC",
             user_id, today - timedelta(days=7)):
-        pkt.add("FACT", r["id"], "symptom", {"region": r["body_region"], "kind": r["kind"], "intensity": r["intensity"]},
+        pkt.add("FACT", r["id"], "symptom", {"region": r["body_region"], "kind": r["kind"], "intensity": r["intensity"],
+                                            **({"quality": r["quality"]} if r["quality"] else {}),
+                                            **({"movements": list(r["provoking_movements"])}
+                                               if r["provoking_movements"] else {})},
                 as_of=r["reported_at"].date().isoformat())
 
 
@@ -165,6 +229,15 @@ async def _food_today(conn, pkt: Packet, user_id: UUID, today: date) -> None:
             "SELECT id, meal_slot, raw_text FROM food_logs WHERE user_id = $1 AND voided_at IS NULL "
             "AND local_date = $2 ORDER BY eaten_at", user_id, today):
         pkt.add("FACT", r["id"], "meal", r["raw_text"], meal_slot=r["meal_slot"])
+
+
+async def _food_reference(conn, pkt: Packet, text: str, patterns: set[str], excluded: set[str], food_allergy: bool,
+                          suggest: bool) -> None:
+    rows = [dict(r) for r in await conn.fetch(
+        "SELECT id, name, aliases, category, kind, state, food_groups, contains, per_100g, household_units, note "
+        "FROM foods WHERE source <> 'custom' ORDER BY name")]
+    for r in foods.for_packet(rows, text, patterns, excluded, food_allergy, suggest):
+        pkt.add_food(r["id"], foods.packet_value(r))
 
 
 async def _weights(conn, pkt: Packet, user_id: UUID, today: date, weeks: int) -> None:

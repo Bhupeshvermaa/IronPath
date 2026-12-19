@@ -33,7 +33,8 @@ from ..lock import LockBusy, user_lock
 from ..llm.provider import LLMProvider, Tier, start_attempt_log
 from ..status import RESEND, StatusBus
 from . import stages
-from .compose import SYSTEMIC_CODES, escalation_reply, extraction_unavailable_reply, fallback_reply, s7_compose
+from .compose import (SYSTEMIC_CODES, escalation_reply, extraction_unavailable_reply, fallback_reply, relief_card,
+                      s7_compose)
 from .packet import Packet
 from .retrieve import build_packet
 from .writeback import TurnRecord, s9_write
@@ -62,7 +63,7 @@ async def _recent_turns(conn, conversation_id: UUID, current: UUID) -> list[dict
     """The last turns before this message. S0 runs before the lock, so a message sent while this one
     waited may already be stored: user messages sent after this one, and replies to them, are left out."""
     rows = await conn.fetch(
-        "SELECT m.role, m.content FROM coaching_messages m, coaching_messages cur "
+        "SELECT m.role, m.content, m.structured->>'question' AS question FROM coaching_messages m, coaching_messages cur "
         "WHERE cur.id = $2 AND m.conversation_id = $1 AND m.id <> $2 "
         "AND NOT EXISTS (SELECT 1 FROM coaching_messages later LEFT JOIN coaching_events e "
         "                ON e.trigger_type = 'chat' AND e.trigger_ref = later.id "
@@ -70,7 +71,9 @@ async def _recent_turns(conn, conversation_id: UUID, current: UUID) -> list[dict
         "                AND later.created_at > cur.created_at "
         "                AND (later.id = m.id OR e.id::text = m.structured->>'event_id')) "
         "ORDER BY m.created_at DESC LIMIT 4", conversation_id, current)
-    return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
+    # the reply's question ("How bad is the sharp pain in your knee, from 0 to 10?") is part of what S2 must read
+    return [{"role": r["role"], "content": r["content"] + (f"\n\n{r['question']}" if r["question"] else "")}
+            for r in reversed(rows)]
 
 
 # Error statuses tell the client what to do next (status.RESEND): S0 stores the message before
@@ -159,7 +162,10 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
             # S1, S2, safety gate
             flags = safety.s1_flags(text)
             ex = await stages.s2_extract(d.provider, text, recent, today, tz, flags, s.s2_timeout_s)
-            gate = stages.safety_gate(flags, ex)
+            if ex is None:                   # fail closed: a bare "9" answering the coach's score question is red
+                asked = next((m["content"] for m in reversed(recent) if m["role"] == "assistant"), None)
+                flags += safety.severe_answer_flags(text, asked)
+            gate = stages.safety_gate(flags, ex, text)
             ed = stages.eating_gate(text, ex)
             intents = list(ex.intents) if ex else ["general"]
             support = {"kind": "support_resources", "text": s.support_resources_text} if ed.signal else None
@@ -168,8 +174,12 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
             async with user_tx(d.db.engine, user_id) as conn:
                 rec = await stages.s3_record(conn, user_id, ing.message_id, ex, d.cipher, s.extraction_min_confidence,
                                          today, tz)
+                if rec.severe_pain and gate.level != "red":       # a retry whose re-extraction missed the 9/10
+                    gate = stages.safety_gate(flags, ex, text, stored_severe=True)
                 rec.confirmations += await stages.lift_hold_cards(conn, user_id, text, ex, gate,
                                                                  s.extraction_min_confidence, tz)
+                rec.confirmations += await stages.clearance_cards(conn, user_id, text, ex, gate,
+                                                                  s.extraction_min_confidence)
                 exit_cards, exit_status = await stages.end_supportive_cards(conn, user_id, text, ed, gate)
                 rec.confirmations += exit_cards
             await d.status.emit(eid, "facts_logged", {"receipts": rec.receipts})
@@ -202,10 +212,11 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
 
             # S4 + S5
             async with user_tx(d.db.engine, user_id) as conn:
-                pkt = await build_packet(conn, user_id, intents, today, entering_supportive=ed.signal)
+                pkt = await build_packet(conn, user_id, intents, today, entering_supportive=ed.signal, text=text)
                 comp = await stages.s5_compute(conn, user_id, today, pkt.user.get("experience"))
             pkt.safety.update(level=gate.level, flags=list(gate.reasons))
-            pkt.pending_clarifications = rec.clarifications[:1]
+            asks = stages.score_questions(comp.active_pain)        # a sharp pain's score comes first
+            pkt.pending_clarifications = [*asks, *(c for c in rec.clarifications if c not in asks)][:1]
             pkt.pending_confirmations = rec.confirmations
             if pkt.supportive and exit_status:
                 pkt.user["supportive_exit"] = exit_status
@@ -230,7 +241,8 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
 
             # S6
             decisions = stages.s6_decide(intents, gate, comp, rec, safety_hold=held,
-                                         nutrition_mode=pkt.user["nutrition_mode"], ed=ed)
+                                         nutrition_mode=pkt.user["nutrition_mode"],
+                                         clearance_pending=bool(pkt.guards.get("clearance_pending")), ed=ed)
             decisions = stages.with_eating_codes(decisions, ed)
             pkt.decisions = [x.as_dict() for x in decisions]
             for x in decisions:                      # the rules engine's numbers become citable RULE items
@@ -271,6 +283,7 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                     response, fallback = fallback_reply(
                         decisions, question, safety_hold=held,
                         lift_offered=any(c["kind"] == "lift_hold" for c in rec.confirmations),
+                        clearance_offered=any(c["kind"] == "confirm_clearance" for c in rec.confirmations),
                         supportive=pkt.supportive, signal=ed.signal, exit_status=exit_status), True
 
             # S9 + S10
@@ -286,7 +299,8 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                     if gate.level != "red" else None,     # escalation never calls S7
                     validator_result={**validator_result, "attempts": attempts}, fallback_used=fallback,
                     latency_ms=int((time.monotonic() - t0) * 1000), s2_status="ok" if ex or rec.earlier_run else "failed",
-                    enter_supportive=ed.signal, support=support),
+                    enter_supportive=ed.signal, support=support, pain_referrals=comp.pain_referrals,
+                    relief=relief_card(gate.level, rec.symptom_ids, comp.active_pain, decisions)),
                     lock.still_held)
             await d.status.emit(eid, "done", client)
             return client

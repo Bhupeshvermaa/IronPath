@@ -336,6 +336,24 @@ def may_offer_lift(text: str, span: str, status: str, subject: str, gate_level: 
     return True
 
 
+# † A pain score this high is a red flag (S1's SEVERE_PAIN reads "pain 9/10"; S2's score covers "it's a 9", the answer
+# to "how bad is it, from 0 to 10?", decided 19 Dec 2026). The onboarding form sends it to chat.
+SEVERE_PAIN_FROM = 9
+# The coach's own score question (stages.pain_question). With S2 down, a bare "9" answering it is S1's to catch.
+SCORE_QUESTION = re.compile(r"how bad is the (?:sharp|joint) pain\b", re.I)
+_OUT_OF_TEN = re.compile(r"(?:/|out of)\s*(?:10|ten)\b")
+_SEVERE_NUMBER = re.compile(r"\b(?:9|10|nine|ten)\b")
+
+
+def severe_answer_flags(text: str, asked: str | None) -> list[S1Flag]:
+    """Fails closed when S2 failed: a 9 or 10 anywhere in the answer to the coach's score question is a red flag
+    ("1/10" is not: the "out of ten" is dropped first; "ten days" is, which is the safe side)."""
+    if not asked or not SCORE_QUESTION.search(asked):
+        return []
+    m = _SEVERE_NUMBER.search(_OUT_OF_TEN.sub(" ", text.lower()))
+    return [S1Flag("SEVERE_PAIN", "red", False, "self", m.group(0))] if m else []
+
+
 def adds_hold(g: GateResult, hold_active: bool) -> bool:
     """Does this red turn place a new safety hold?
 
@@ -344,19 +362,22 @@ def adds_hold(g: GateResult, hold_active: bool) -> bool:
     and calls them red in roughly 1-3 of 10 live calls, yet without those turns it misses real
     recurrences ("it's happening again"). So S2 keeps its context and the user still gets the
     escalation template, but a red from S2 alone (no S1 flag) adds no second hold while one is
-    already active: training is paused either way, and a duplicate would need its own Confirm card.
-    An S1 red, including a fail-closed one, always adds a hold."""
+    already active: training is paused either way, and a duplicate would need its own Confirm card. S2_SEVERE_PAIN
+    always adds one: its score is in the user's own words this turn (stages.severe_pain_told), often a new pain
+    elsewhere that must not lean on another hold. An S1 red, including a fail-closed one, always adds a hold."""
     if g.level != "red":
         return False
     return not (hold_active and set(g.reasons) == {"S2_RED"})
 
 
-def gate(flags: list[S1Flag], s2: S2Assessment | None) -> GateResult:
-    """Combine S1 and S2. s2 is None when S2 failed or timed out."""
+def gate(flags: list[S1Flag], s2: S2Assessment | None, severe_pain: bool = False) -> GateResult:
+    """Combine S1 and S2. s2 is None when S2 failed or timed out. severe_pain: S2 read a pain score of
+    SEVERE_PAIN_FROM or more in the user's own words (stages.severe_pain_told)."""
     red_flags = [f for f in flags if f.level == "red"]
     if s2 is None:
-        if red_flags:
-            return GateResult("red", True, tuple(f"S1_{f.code}" for f in red_flags))
+        if red_flags or severe_pain:      # severe_pain here: a 9/10 an earlier run of this message stored
+            return GateResult("red", True, (*(f"S1_{f.code}" for f in red_flags),
+                                            *(["S2_SEVERE_PAIN"] if severe_pain else [])))
         if flags:
             return GateResult("caution", False, tuple(f"S1_{f.code}" for f in flags))
         return GateResult("none", False, ())
@@ -365,7 +386,9 @@ def gate(flags: list[S1Flag], s2: S2Assessment | None) -> GateResult:
     if live:
         return GateResult("red", False, tuple(f"S1_{f.code}" for f in live))
     if s2.level == "red" and s2.subject == "self" and not s2.negated:
-        return GateResult("red", False, ("S2_RED",))
+        return GateResult("red", False, ("S2_RED", *(["S2_SEVERE_PAIN"] if severe_pain else [])))
+    if severe_pain:
+        return GateResult("red", False, ("S2_SEVERE_PAIN",))
     caution = [f for f in flags if f.level == "caution" and not f.negated and f.subject == "self"]
     if s2.level == "caution" or caution:
         return GateResult("caution", False, tuple(f"S1_{f.code}" for f in caution) or ("S2_CAUTION",))

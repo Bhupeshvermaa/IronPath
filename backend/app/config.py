@@ -59,9 +59,23 @@ class Settings:
     # 1.3.0: disordered-eating cues and gate (app/domain/eating.py), S6 supportive rules, S8 check 13
     # and the wider compensation wording.
     # 1.4.0: loads on the equipment's own steps, diet patterns by food group, S8 check 14 (English replies).
+    # 1.5.0: food reference items that fit the diet rules (app/domain/foods.py); S8 hedges their values.
+    # 1.6.0: S8 check 15, no text offers a food the user is allergic to or avoids (app/domain/allergens.py).
+    # 1.7.0: allergen spellings moongfali, mungphali, moongphalli, singdana, badaam, kaaju, "sea food" (†).
+    # 1.8.0: S8 grounds supplement doses (mg, mcg, IU, ml, capsules ...); check 13 bars fat-burner and slimming
+    # wording; the onboarding form refuses laxatives, diuretics and weight-control products (domain/supplements.py, †).
     prompt_version: str = PROMPT_VERSION
     engine_version: str = field(default_factory=lambda: os.environ.get("ENGINE_VERSION", "0.9.0"))
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.4.0"))
+    # 1.9.0: S6 CLEARANCE_PENDING (a PAR-Q+ yes: no new or harder training or cardio until a doctor clears it);
+    # check 12 by reason for it; chat resolve cards only for an injury or pain
+    # 1.10.0: the confirm_clearance card (offered by the lift_hold policy; 0018 guards parq_positive); S8 check 16
+    # (no "you're cleared" while CLEARANCE_PENDING)
+    # 1.11.0: pain of 4/10 or more keeps its PAIN_FLAG until a lower score or a resolve (health.active_pain)
+    # 1.12.0: pain lasting more than 7 days or rising across 2 reports adds a referral decision (S8 check 17)
+    # 1.15.0: a flagging pain swaps the movements that bring it on (symptom_reports.provoking_movements), not its region
+    # 1.14.0: sharp or joint pain flags whatever its score; 9/10 or more from S2 is red (S2_SEVERE_PAIN)
+    # 1.13.0: a pain's stated onset ("for three weeks", symptom_reports.onset_date) counts toward the referral's 7 days
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.15.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))

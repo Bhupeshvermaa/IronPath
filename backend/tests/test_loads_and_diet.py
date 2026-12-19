@@ -375,3 +375,44 @@ async def test_a_hinglish_message_gets_an_english_reply_after_one_repair(db, mak
     out = await run_chat_turn(make_deps(ScriptedProvider(fast=[extraction(["general"])], reasoning=composer)),
                               uid, "Aaj gym band hai, ghar pe kya karun?", "k1")
     assert len(drafts) == 2 and "plain English" in drafts[1] and "Aaj" not in out["message_markdown"]
+
+
+@needs_db
+async def test_a_chat_removal_of_one_weekday_names_every_day_it_removes(db):
+    """Onboarding stores "vegetarian on Tue and Thu" as one rule. "Not vegetarian on Tuesdays any more" can only
+    remove the whole rule, so the card says so; a whole-pattern removal never picks a weekday rule."""
+    from app.llm.schemas import ExtractedFact
+    from app.pipeline.stages import _confirmation_for
+    uid = await make_user(db)
+    async with user_tx(db.api, uid) as c:
+        for kind, value in (("pattern", {"pattern": "non_vegetarian"}),
+                            ("weekday_pattern", {"pattern": "vegetarian", "weekdays": [2, 4]}),
+                            ("weekday_pattern", {"pattern": "jain", "weekdays": [1]})):
+            await c.execute("INSERT INTO diet_rules (user_id, rule_type, value, strictness, capture_method) "
+                            "VALUES ($1,$2,$3,'strict','form')", uid, kind, value)
+        lineage = {r["value"]["pattern"]: str(r["lineage_id"]) for r in await c.fetch(
+            "SELECT lineage_id, value FROM diet_rules")}
+
+    def relax(rule_type, value):
+        return ExtractedFact(table="diet_rules", payload={"rule_type": rule_type, "value": value}, span="x",
+                             confidence=0.9, change="relax_or_reset")
+
+    async with user_tx(db.engine, uid) as c:
+        card = await _confirmation_for(c, uid, relax("weekday_pattern", {"pattern": "vegetarian", "weekdays": ["tue"]}))
+        assert card == {"kind": "remove_diet_rule", "payload": {"rule_lineage_id": lineage["vegetarian"]},
+                        "summary": "Remove vegetarian on Tue and Thu?"}
+        assert await _confirmation_for(c, uid, relax("weekday_pattern", {"pattern": "vegetarian", "weekdays": [5]})) \
+            is None                                                     # no vegetarian Friday: asked again
+        assert await _confirmation_for(c, uid, relax("pattern", {"pattern": "vegetarian"})) is None
+        card = await _confirmation_for(c, uid, relax("pattern", {"pattern": "non_vegetarian"}))
+        assert card["payload"] == {"rule_lineage_id": lineage["non_vegetarian"]}
+
+    async with user_tx(db.engine, uid) as c:   # a chat rule for Tuesday alone is the exact match, so it goes first
+        conv = await c.fetchval("INSERT INTO coaching_conversations (user_id) VALUES ($1) RETURNING id", uid)
+        msg = await c.fetchval("INSERT INTO coaching_messages (conversation_id, user_id, role, content) "
+                               "VALUES ($1,$2,'user','veg on tuesdays') RETURNING id", conv, uid)
+        await c.fetchval("SELECT record_extracted_fact($1,'diet_rules',$2,$3,'veg on tuesdays')", uid,
+                         {"rule_type": "weekday_pattern", "value": {"pattern": "vegetarian", "weekdays": [2]},
+                          "strictness": "strict"}, msg)
+        card = await _confirmation_for(c, uid, relax("weekday_pattern", {"pattern": "vegetarian", "weekdays": [2]}))
+        assert card["summary"] == "Remove vegetarian on Tue?" and card["payload"]["rule_lineage_id"] != lineage["vegetarian"]

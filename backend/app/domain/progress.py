@@ -26,6 +26,7 @@ class Trend:
     points: int
     smoothed_kg: float | None
     needed_points: int = 0
+    span_days: int = 0               # first to last reading in the window; a trend needs min_span_days
 
 
 def ewma(values: list[float], alpha: float = RULES["ewma_alpha"]) -> list[float]:
@@ -46,6 +47,15 @@ def linear_slope_per_day(points: list[tuple[date, float]]) -> float:
     return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / den
 
 
+def pick_series(series: dict[str, list]) -> str | None:
+    """The one weight series a trend follows: morning weights, else post-workout ones. S5 and the
+    dashboard both use this, so the coach and the card never quote different series."""
+    for s in ("morning_fasted", "post_workout"):
+        if series.get(s):
+            return s
+    return None
+
+
 def weight_trend(points: list[WeightPoint], today: date) -> Trend:
     if len({p.series for p in points}) > 1:
         raise MixedSeriesError("weight points come from more than one series")
@@ -54,12 +64,12 @@ def weight_trend(points: list[WeightPoint], today: date) -> Trend:
     span = (window[-1].day - window[0].day).days if window else 0
     if len(window) < RULES["min_points"] or span < RULES["min_span_days"]:
         return Trend("insufficient_data", None, len(window), None,
-                     needed_points=max(0, RULES["min_points"] - len(window)))
+                     needed_points=max(0, RULES["min_points"] - len(window)), span_days=span)
     pts = [(p.day, p.kg) for p in window]
     slope = linear_slope_per_day(pts)
     mean = sum(p.kg for p in window) / len(window)
     smoothed = ewma([p.kg for p in window])[-1]
-    return Trend("ok", round(slope * 7 / mean * 100, 2), len(window), round(smoothed, 2))
+    return Trend("ok", round(slope * 7 / mean * 100, 2), len(window), round(smoothed, 2), span_days=span)
 
 
 def waist_change(readings: list[tuple[date, float]]) -> tuple[str, float | None]:

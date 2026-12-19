@@ -66,8 +66,18 @@ class Packet:
                            "value": {k: v for k, v in change.items() if k != "type"}})
         return alias
 
+    def add_food(self, uuid: Any, value: dict[str, Any]) -> str:
+        """Reference values for a food (the foods table). Not something the user ate and not a row about
+        them, so the n_ alias resolves to 'food:<uuid>' and stays out of stored_ids()."""
+        self._counters.setdefault("n", 0)
+        self._counters["n"] += 1
+        alias = f"n_{self._counters['n']}"
+        self.alias_map[alias] = f"food:{uuid}"
+        self.items.append({"id": alias, "kind": "FOOD", "type": "food_reference", "value": value})
+        return alias
+
     def stored_ids(self) -> list[str]:
-        """UUIDs of stored rows only (derived: and rule: aliases are not rows)."""
+        """UUIDs of stored rows only (derived:, rule: and food: aliases are not rows about the user)."""
         return [u for u in self.alias_map.values() if ":" not in u]
 
     def alias_of(self, uuid: Any) -> str | None:
@@ -91,6 +101,7 @@ class Packet:
             safety_hold=bool(self.safety.get("holds")),
             kcal_floor=self.guards.get("kcal_floor"),
             excluded_foods=set(self.guards.get("excluded_foods", ())),
+            allergies=set(self.guards.get("allergies", ())),
             diet_patterns=set(self.guards.get("diet_patterns", ())),
             unavailable_exercises=set(self.guards.get("unavailable_exercises", ())),
             supportive=self.supportive,
