@@ -12,3 +12,6 @@ backend/logs/
 # Claude Code personal files
 CLAUDE.local.md
 .claude/settings.local.json
+
+# Local database seed and dump (not part of the code)
+/data/seed/v2/
