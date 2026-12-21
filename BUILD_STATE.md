@@ -8,12 +8,12 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** A reply may say "2 out of 5" for the user's own energy, stress or sleep quality, and a made-up one is rejected: committed
-(rules 1.35.0), 2363 tests pass, lint clean. The free Gemini run (21 Dec, 22:04) worked: `gemini-3.5-flash-lite` passed 12 of 12 (typical
-3.8 s, slowest 14.3 s), `gemini-3.1-flash-lite` 8 of 12 (3 got no answer, 1 failed the checks). No reply used "out of 5", so the fix itself is
-proven by tests only. The dev database is on migration 0022 with 54 foods. No uncommitted changes. The OpenRouter account has $0 credit; its
-key expires on 22 Dec at 19:16. The server runs with `IRONPATH_LLM=openrouter`, `allow` and `S7_TIMEOUT_S=45`: testing only, made-up test
-people only.
+**Where we stopped.** The coach writes in plain words, and S8 checks the numbers and readiness in them: committed (prompt 1.23, rules 1.36.0),
+2441 tests pass, lint clean. Free Gemini run (23:00, `gemini-3.5-flash-lite`): 8 of 12 turns got an answer and all 8 passed, 7 first time; 4
+got a 503. None said RIR, readiness, yellow, substitution or pattern. Live 23:00: right and plain, written by the backup
+`gemini-3.1-flash-lite` (the main one gave two 503s), 8.9 s. The dev database is on migration 0022 with 54 foods. No uncommitted changes. The
+OpenRouter account has $0 credit; its key expires on 22 Dec at 19:16. The server runs with `IRONPATH_LLM=gemini` and `S7_TIMEOUT_S=15` (free
+key, made-up test people only).
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -23,7 +23,7 @@ people only.
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2363) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2441) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **Both reply models failed on the last 2 live turns of 21 Dec** (timeouts, 503): the user got the template.
@@ -32,6 +32,8 @@ people only.
 - **Card names can reach the user**: 2 old replies in the dev database say `lift_hold`. Check 20 looks only for ids like `f_1`.
 - **S8 rejects two correct wordings** (Gemini run, 21 Dec): "from 4/10 to 6/10" with one source noted (`MISMATCH`), and the minutes question
   copied into the message (`UNGROUNDED: '20 minutes'`). Each costs a repair.
+- **The dev chat page says "Facts saved" when nothing was** (22:30, reading failed); the reply under it is right.
+- **Small wording slips remain** (23:00): "about 4 hours" or "estimated at 6 out of 10" for a number the user gave, and "keep the intensity easy".
 - **A walk's time of day can be a guess**: "this evening" was stored as 19:00 (live, 21 Dec). The day was right.
 - **A bare "10" as minutes is red while a pain is active** (the 9-or-10 rule, on purpose). The question shows "20 minutes" to avoid it.
 - **Both free OpenRouter models fail at writing replies**: Nemotron took 33 and 28 s, and was cut off at 11 s and four times at 34 s; GLM-5.3 (free) gave a
@@ -102,7 +104,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **2363 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **2441 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -334,14 +336,16 @@ Verified on 19 Dec 2026:
   reply (21 Dec; you decided; rules 1.34.0; checked live). 85 tests, 14 undo-checks.
 - `backend/scripts/compare_models.py` compares OpenRouter models at writing replies: six made-up conversations, the app's own rules and
   checks, a spending cap, replies under letters (21 Dec). 16 tests, 11 undo-checks. The Gemini option ran for real; the paid one has not.
-- A reply may repeat a score of five the user gave, and no other (21 Dec; you decided; rules 1.35.0). 39 tests, 9 undo-checks; not seen live.
+- A reply may repeat a score of five the user gave, and no other (21 Dec; you decided; rules 1.35.0). 39 tests, 9 undo-checks; seen live 22:42.
+- Replies in plain words, with their numbers and readiness checked by S8 (21 Dec; you decided; prompt 1.23, rules 1.36.0; seen live). 78 tests,
+  11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**Switch the dev server to `gemini-3.5-flash-lite` for writing replies**, on the free key with made-up people only, and check one live turn. You
-edit `backend/.env`: `IRONPATH_LLM=gemini` and `GEMINI_REASONING_MODEL=gemini-3.5-flash-lite`. After that: the two wordings S8 rejects by mistake
-(Broken right now). Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
+**Stop S8 rejecting the minutes question.** When the model copies the server's own question into its message, S8 rejects "20 minutes" as an
+invented number; it happened in both Gemini runs that evening and once cost 14 s. After that: "from 4/10 to 6/10" with one source, and the wrong
+"Facts saved" label (Broken right now). Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the

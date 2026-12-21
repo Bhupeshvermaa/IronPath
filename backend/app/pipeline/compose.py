@@ -65,7 +65,8 @@ REPAIR_HINTS = {
     "ESTIMATE_AS_FACT": ("An estimate (EST item) or a food value (FOOD item) is stated as a measured fact. Wherever that figure appears, write "
                          "\"about\" or \"estimated\" next to it, with its range when the item has one."),
     "READINESS_": ("Name a readiness colour only if it is the packet's readiness value, in every field; if the "
-                   "packet has no readiness item, do not name a colour at all."),
+                   "packet has no readiness item, do not name a colour at all. The same goes for \"you look "
+                   "recovered\" (green) and \"you're not fully recovered\" (yellow or red)."),
     "ADVICE_WITHOUT_DECISION": ("The reply gives advice for a domain the rules engine made no decision for. Remove "
                                 f"that advice from {VISIBLE}; give training or cardio advice only when decisions has "
                                 "a training, cardio or safety domain, and eating advice only when it has nutrition."),

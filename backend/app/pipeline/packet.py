@@ -13,6 +13,15 @@ from ..domain.validate import PacketView
 PREFIX = {"FACT": "f", "REC": "r", "EST": "e"}
 
 
+def _whole(x: Any) -> Any:
+    """4.0 as 4 for the model, which otherwise writes "4.0 hours"."""
+    if isinstance(x, float) and x.is_integer():
+        return int(x)
+    if isinstance(x, dict):
+        return {k: _whole(v) for k, v in x.items()}
+    return [_whole(v) for v in x] if isinstance(x, (list, tuple)) else x
+
+
 @dataclass
 class Packet:
     user: dict[str, Any]
@@ -85,13 +94,13 @@ class Packet:
         return self._by_uuid.get(str(uuid))
 
     def for_model(self) -> dict[str, Any]:
-        return {
+        return _whole({
             "packet_version": "1.1", "user": self.user, "intents": self.intents, "safety": self.safety,
             "items": self.items, "computed": self.computed, "decisions": self.decisions,
             "pending_clarifications": self.pending_clarifications,
             "pending_confirmations": [{"kind": p["kind"], "summary": p.get("summary")} for p in self.pending_confirmations],
             "unknowns": self.unknowns, "recent_turns": self.recent_turns,
-        }
+        })
 
     def view(self) -> PacketView:
         return PacketView(

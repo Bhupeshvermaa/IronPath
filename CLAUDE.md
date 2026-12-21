@@ -8,7 +8,7 @@ prompt wording or provider details, the code is newer. README.md covers setup, l
 guarantees.
 
 ## Architecture in one breath
-- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.22).
+- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.23).
 - Layer B: PostgreSQL structured memory (`db/migrations/`), RLS on every user table.
 - Layer C: chat pipeline S0–S10 in `backend/app/pipeline/orchestrator.py`:
   S0 ingest → S1 safety pre-flag → S2 extract (LLM fast tier) → safety gate → S3 record
@@ -121,6 +121,11 @@ guarantees.
   apart by the words beside each number. Any other score is left out, the rest of the log is stored, and the coach asks "How is
   your energy, from 1 to 5?" (`WELLNESS_QUESTIONS`). The 9 check runs before this and sees the user's own number. † A row in
   `tests/test_wellness_scale.py` for every change.
+- **The coach writes plain words, and S8 reads them** (decided 21 Dec; prompt STYLE and rule 3): "stop each set with about 3 reps left in you",
+  "swap any exercise that hurts your knee", "you're not fully recovered today"; no RIR (unless the user said it), readiness colour,
+  "substitution" or "pattern", and no exercise the user or an item did not name. S8 grounds every number of sets, reps, reps left or RIR
+  (`validate.TRAINING_COUNT`), and "not fully recovered" (yellow, red) or "you look recovered" (green) must match the packet's readiness.
+  Whole numbers reach the model as 4, not 4.0 (`packet._whole`). † Word lists: a row in `tests/test_plain_words.py` for every change.
 - **A score of five is the user's own** (decided 21 Dec; `validate.scores_of_five`, S8 checks 2 and 3): "2 out of 5", "2/5" and "2 of 5" are
   read as energy, stress or sleep quality, whichever the sentence names (none named: any of the three), and must be a stored score with its
   source noted. Never matched with sleep hours, pain or soreness. "3 of 5 sets" is no score. Scores in words are not read. † Word lists: a row
@@ -210,7 +215,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 2363 passing when both are set.
+  Expect 2441 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.

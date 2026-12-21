@@ -37,12 +37,17 @@ _SCORED = {
     "": r"pains?|painful|sore(?:ness)?"}
 SCORED_WORD = re.compile("|".join(rf"(?P<{k or 'other'}>\b(?:{w})\b)" for k, w in _SCORED.items()), re.I)
 SCORED_AFTER = re.compile(rf"\s*(?:for|on|in)\s+(?:your\s+|the\s+)?(?={SCORED_WORD.pattern.replace('?P<', '?P<a_')})", re.I)
+# Sets, reps, reps left and RIR, in any wording (1.36.0): "8 reps left in you", "2 fewer sets", "a minimum RIR of 8", "8 RIR"
+TRAINING_COUNT = re.compile(
+    r"\bRIR\s*(?:(?:of|is|at|to|least|about|around|:|=)\s*){0,3}\d+|(?<![\w.])\d+\s*RIR\b"
+    r"|(?<![\w.])\d+(?:\s*(?:-|–|to)\s*\d+)?\s+(?:(?:more|extra|fewer|less|hard|easy|working|warm-?up|full|good|clean)\s+){0,2}"
+    r"(?:sets?|reps?|repetitions?)\b", re.I)
 QUANTITY_PATTERNS = [
     SCORE_OF_TEN,
     SCORE_OF_FIVE,
     re.compile(rf"(?<![\w.])\d[\d,]*(?:\.\d+)?\s*{UNIT}(?![a-z])", re.I),
     re.compile(r"(?<![\w.])\d+(?:\.\d+)?\s*[x×]\s*\d+", re.I),
-    re.compile(r"\bRIR\s*\d+", re.I),
+    TRAINING_COUNT,
     re.compile(r"(?<![\w.])\d+\s+(?:of\s+\d+\s+)?(?:readings|days|sessions|reports|weigh-ins|workouts)\b", re.I),
 ]
 ESTIMATE_WORDS = re.compile(r"(about|≈|~|approx|approximately|roughly|estimate|\d[\d,]*\s*[-–]\s*\d)", re.I)
@@ -150,6 +155,12 @@ NUTRITION_ADVICE = re.compile(
 ADVICE_DOMAINS = {"training": ({"training", "cardio", "safety"}, TRAINING_ADVICE),
                   "nutrition": ({"nutrition"}, NUTRITION_ADVICE)}
 # A readiness colour in the reply must match the packet's readiness estimate (check 10).
+# Readiness in plain words (1.36.0, prompt rule 3): "you're not fully recovered today" (yellow or red), "you look recovered" (green).
+# Not a claim about today: "once you're recovered", "not recovered from your injury", "if you feel recovered". † Word lists: a row in
+# tests/test_plain_words.py for every change
+_SOON = r"\b(?:once|until|till|when|whenever|if|unless|after|before)\s+"
+NOT_RECOVERED = re.compile(r"\b(?:you|your body)\b[^.!?;]{0,25}?(?:\bnot|n['’]t)\b(?:\s+\w+){0,3}?\s+recovered\b(?!\s+from)|\bunder-?\s?recovered\b", re.I)
+IS_RECOVERED = re.compile(r"\byou(?:['’]re|['’]ve| are| have| look| seem| feel)(?:\s+(?!not\b)\w+){0,3}?\s+recovered\b(?!\s+from)", re.I)
 READINESS_WORD = re.compile(r"readiness[^.]{0,40}?\b(green|yellow|red)\b|\b(green|yellow|red)\b[^.]{0,20}?readiness", re.I)
 
 # While a safety hold is active (check 11) a reply may not clear, prescribe or plan training or cardio.
@@ -923,7 +934,9 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
             continue
         text_left = SCORE_OF_FIVE.sub(" ", text) if fives else text
         nums = _numbers(SCORE_OF_TEN.sub(r"\1", text_left) if scored else text_left)
-        targets = _item_numbers(item)
+        # "40 fewer sets" is not the engine's -40 %: a count of sets or reps is never compared with a percentage
+        counted = TRAINING_COUNT.search(text) and "%" not in text and isinstance(item.get("value"), dict)
+        targets = _item_numbers({**item, "value": {k: x for k, x in item["value"].items() if not k.endswith("_pct")}} if counted else item)
         if scored and not targets:                         # the user gave no score, so none can be cited
             v.append(f"MISMATCH: '{text}' vs {ref}")
         # reductions are written as positive numbers ("40% fewer sets" for sets_change_pct -40)
@@ -999,6 +1012,15 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
             v.append(f"READINESS_NOT_IN_PACKET: {said}")
         elif said != packet_level:
             v.append(f"READINESS_MISMATCH: said {said}, packet {packet_level}")
+
+    for pat, fits in ((NOT_RECOVERED, ("yellow", "red")), (IS_RECOVERED, ("green",))):
+        for m in (m for t in plain for m in pat.finditer(t)):
+            if re.search(_SOON + r"$", m.string[:m.start()], re.I):
+                continue
+            if packet_level is None:
+                v.append(f"READINESS_NOT_IN_PACKET: '{m.group(0)}'")
+            elif packet_level not in fits:
+                v.append(f"READINESS_MISMATCH: said '{m.group(0)}', packet {packet_level}")
 
     # 12. the words match each decision; an active hold is check 11's job (escalate is skipped)
     v += _text_contradictions(resp, pv, texts)

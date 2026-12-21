@@ -101,7 +101,8 @@ def test_next_action_label_and_rationale_are_checked_too():
 ])
 def test_good_replies_for_each_decision_pass(decisions, msg):
     claims = [{"text": "4.5 h", "ref": "f_1"}] if "4.5 h" in msg else []
-    pv_kw = {} if decisions is YELLOW else {"items": {}, "alias_map": {}}
+    green = {"items": {"e_1": {"kind": "EST", "type": "readiness", "value": "green"}}, "alias_map": {"e_1": "uuid-e1"}}
+    pv_kw = {} if decisions is YELLOW else green
     v = _v(decisions, msg, claims=claims, pv_kw=pv_kw)
     assert v == [], v
 
