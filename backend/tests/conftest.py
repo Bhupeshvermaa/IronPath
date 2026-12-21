@@ -1,7 +1,7 @@
 """Test fixtures. DB-backed tests need a Postgres 16 server and Redis:
 
-  TEST_DATABASE_URL=postgresql://postgres@localhost:5432/ironpath_test   (superuser; the DB is recreated)
-  TEST_REDIS_URL=redis://localhost:6379/15                               (this DB is flushed)
+  TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test   (superuser; the DB is recreated)
+  TEST_REDIS_URL=redis://localhost:6379/15                                        (this DB is flushed)
 
 They are skipped when TEST_DATABASE_URL is not set.
 """

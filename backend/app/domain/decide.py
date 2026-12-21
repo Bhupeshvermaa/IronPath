@@ -1,8 +1,10 @@
 """S6: the rules engine, run once per triggered domain (spec v1.1 §1B decision precedence).
 
-Each domain walks the precedence table and stops at its first match. Only safety red
-short-circuits every domain. An active safety hold from an earlier turn stops training and
-cardio before any other rule; nutrition is still decided.
+Each domain walks the precedence table and stops at its first match, except that a pain flag joins
+CONSTRAINT_CHANGED, READINESS_YELLOW and DELOAD_WEEK instead of replacing them (JOINS_PAIN, decided
+19 Dec). Only safety red short-circuits every domain. An active safety hold from an earlier turn,
+then a pending PAR-Q+ clearance (CLEARANCE_PENDING), stops training and cardio before any other
+rule; nutrition is still decided. A lasting or worsening pain adds a referral beside training.
 
 Disordered-eating signals (spec §1B safety guardrails, scenario 14) sit above the nutrition rows
 of the precedence table: they are a guardrail, not a coaching trend. A signal turn or

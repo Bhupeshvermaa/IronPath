@@ -442,7 +442,7 @@ async def _profile(conn, user: UUID) -> dict[str, Any]:
                            for c in constraints if c["constraint_type"] in ("injury", "pain")),
                           key=lambda i: (i["region"] or "", i["kind"]))
         screen = {"parq": facts["parq_answers"],
-                  # a PAR-Q+ yes: a doctor's clearance before the first plan (spec §3); nothing clears it yet
+                  # a PAR-Q+ yes waits for a doctor (spec §3); a confirmed confirm_clearance card resolves it (0018)
                   "needs_doctor_clearance": any(c["constraint_type"] == "parq_positive" for c in constraints),
                   "medical_flags": sorted({c["constraint_type"] for c in constraints
                                            if c["constraint_type"] in ("condition", "medication_flag", "pregnancy")}),
@@ -464,7 +464,7 @@ async def get_profile(user: UUID = Depends(current_user), d: Deps = Depends(deps
 @router.patch("/profile")
 async def patch_profile(body: OnboardingStage, user: UUID = Depends(current_user),
                         d: Deps = Depends(deps)) -> dict[str, Any]:
-    """Saves one onboarding stage (goal and body so far) and moves onboarding_stage on; going back to a stage
+    """Saves one onboarding stage (goal, body, training, food, health) and moves onboarding_stage on; going back to a stage
     never moves it back, and a stage needs the one before it. Saving the same answers again changes nothing.
     A changed answer is a correction: the old fact is voided and the new one supersedes it. After onboarding,
     changes go through chat (a goal change needs its Confirm card) or the logger, so this route refuses them."""

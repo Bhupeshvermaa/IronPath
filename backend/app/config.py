@@ -50,8 +50,10 @@ DEFAULT_SUPPORT_RESOURCES_TEXT = (
 
 @dataclass(frozen=True)
 class Settings:
+    # Without DATABASE_URL: the local docker-compose Postgres (port 5433). backend/.env (from .env.example)
+    # carries the service login's password.
     database_url: str = field(default_factory=lambda: os.environ.get(
-        "DATABASE_URL", "postgresql://ironpath_service@localhost:5432/ironpath"))
+        "DATABASE_URL", "postgresql://ironpath_service@localhost:5433/ironpath"))
     redis_url: str = field(default_factory=lambda: os.environ.get("REDIS_URL", "redis://localhost:6379/0"))
     fernet_key: str = field(default_factory=lambda: os.environ.get("FERNET_KEY", ""))
     # The prompt's version is the prompt's own (app/llm/prompts.py), so a stored event always names the
@@ -72,9 +74,9 @@ class Settings:
     # (no "you're cleared" while CLEARANCE_PENDING)
     # 1.11.0: pain of 4/10 or more keeps its PAIN_FLAG until a lower score or a resolve (health.active_pain)
     # 1.12.0: pain lasting more than 7 days or rising across 2 reports adds a referral decision (S8 check 17)
-    # 1.15.0: a flagging pain swaps the movements that bring it on (symptom_reports.provoking_movements), not its region
-    # 1.14.0: sharp or joint pain flags whatever its score; 9/10 or more from S2 is red (S2_SEVERE_PAIN)
     # 1.13.0: a pain's stated onset ("for three weeks", symptom_reports.onset_date) counts toward the referral's 7 days
+    # 1.14.0: sharp or joint pain flags whatever its score; 9/10 or more from S2 is red (S2_SEVERE_PAIN)
+    # 1.15.0: a flagging pain swaps the movements that bring it on (symptom_reports.provoking_movements), not its region
     rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.15.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
@@ -86,7 +88,7 @@ class Settings:
     lock_ttl_ms: int = 45_000
     lock_renew_s: float = 15.0
     lock_wait_s: float = 30.0
-    confirm_ttl_hours: int = 24
+    # Confirm cards expire after 24 h: the database sets pending_confirmations.expires_at (0006).
     extraction_min_confidence: float = 0.8
     # Shown as the "support" card on every disordered-eating signal turn (spec §1B "shows support
     # resources"). † The contacts need expert review before the pilot: no helpline is named until

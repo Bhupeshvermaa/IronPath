@@ -4,8 +4,8 @@ Adaptive AI fitness coach (v0.9 pilot backend). Built to the frozen **spec v1.1*
 in `docs/spec-v1.1.md` (stage contracts §1A, decision rules §1B, packet/prompt/validator §1C,
 schema §2, screens §3, test scenarios §4, phasing §5). Read the relevant section before changing
 a stage. The original Claude Doc is the source of truth; where the copy and the code differ on
-prompt wording or provider details, the code is newer. README.md covers layout and database
-guarantees; its test count and env-loading steps are out of date.
+prompt wording or provider details, the code is newer. README.md covers setup, layout and database
+guarantees.
 
 ## Architecture in one breath
 - Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.15).
@@ -124,7 +124,7 @@ guarantees; its test count and env-loading steps are out of date.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 1536 passing when both are set.
+  Expect 1537 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -136,7 +136,8 @@ guarantees; its test count and env-loading steps are out of date.
 - Secrets: `.venv/bin/python scripts/gen_secrets.py` fills `FERNET_KEY` and `AUTH_PEPPER` in `backend/.env`
   if missing (prints names only; never replaces a key: notes encrypted with it would be lost).
 - Pilot invites: `ADMIN_DATABASE_URL=<owner dsn> .venv/bin/python scripts/create_invite.py "tester 03"`.
-- Model stats from live turns: `psql "$DATABASE_URL" -f scripts/attempt_stats.sql` (as table owner).
+- Model stats from live turns (as the table owner, with the container's psql; host psql is not installed):
+  `docker compose exec -T postgres psql -U postgres -d ironpath < scripts/attempt_stats.sql`.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Auth (pilot)
@@ -156,7 +157,7 @@ guarantees; its test count and env-loading steps are out of date.
 
 ## Gemini setup (`IRONPATH_LLM=gemini`)
 - Fast: `gemini-3.5-flash-lite`; reasoning: `gemini-4-hydrogen` (thinking low);
-  backup for both: `gemini-3.1-flash-lite`.
+  backup for both: `gemini-3.1-flash-lite` (`GEMINI_*_FALLBACK_MODEL`; the code default is none).
 - `GeminiProvider` retries once on 429/5xx, then falls back. The primary gets a share of the
   stage budget (`GEMINI_FAST_PRIMARY_SHARE` 0.6, `GEMINI_REASONING_PRIMARY_SHARE` 0.75).
   The S7 repair skips the primary if it never answered on attempt 0.
@@ -174,7 +175,7 @@ guarantees; its test count and env-loading steps are out of date.
 
 ## Not built yet (v0.9 weeks 2–5)
 The client app (and CORS), re-extraction job for `s2_status='failed'` turns, plan generation, workout
-logger and meal endpoints, weekly review job, dashboard endpoint, an email provider for login
+logger and meal endpoints, weekly review job, the dashboard's Today, Food and Week cards, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until
 ICMR-NIN permission is in writing.

@@ -1,4 +1,4 @@
-"""S8: the output validator (spec v1.1 §1C, checks 1–11, plus checks 12 to 14 below).
+"""S8: the output validator (spec v1.1 §1C, checks 1–11, plus checks 12 to 17 below).
 
 Pure function: takes the model's response JSON and the turn's packet, returns the list
 of violations and, when clean, the response with aliases resolved to UUIDs.

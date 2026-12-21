@@ -66,8 +66,7 @@ async def lifespan(app: FastAPI):
         os.environ.get("IRONPATH_LLM", "dev"), settings.s2_timeout_s, settings.s7_timeout_s,
         settings.fast_primary_share, settings.reasoning_primary_share, len(DOTENV_KEYS),
         settings.environment, settings.dev_auth, "smtp" if settings.smtp_host else "server log (dev)")
-    startup_warnings = getattr(auth, "startup_warnings", None)   # optional: not every build has it
-    for warning in (startup_warnings(settings) if startup_warnings else ()):
+    for warning in auth.startup_warnings(settings):   # looked up on the module, so a test can replace it
         logging.getLogger("uvicorn.error").warning("ironpath: %s", warning)
     app.state.auth = AuthDeps(settings=settings, pepper=pepper_bytes(settings), mailer=make_sender(settings))
     app.state.deps = Deps(

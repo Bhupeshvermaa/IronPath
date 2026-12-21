@@ -359,8 +359,8 @@ async def _confirmation_for(conn: asyncpg.Connection, user_id: UUID, f: Extracte
     p = f.payload
     if f.table in ("health_constraints", "symptom_reports") and p.get("constraint_type") not in health.MEDICAL_TYPES \
             and p.get("kind") in (None, "pain"):
-        # Only an injury or pain: a PAR-Q+ yes, a condition, a medicine or a pregnancy is never resolved from
-        # chat (they wait for a doctor's clearance, not built yet; 0017 refuses a resolved parq_positive).
+        # Only an injury or pain. A PAR-Q+ yes ends only with a confirmed confirm_clearance card (0018 refuses any
+        # other way); a condition, a medicine or a pregnancy is never resolved from chat (how they end is open).
         row = await conn.fetchrow(
             "SELECT lineage_id, constraint_type, body_region FROM health_constraints WHERE user_id = $1 "
             "AND voided_at IS NULL AND status <> 'resolved' AND constraint_type = ANY($3::text[]) "

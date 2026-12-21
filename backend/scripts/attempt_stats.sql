@@ -1,5 +1,6 @@
 -- Model attempt stats from coaching_events.validator_result.attempts (per-turn list written by S9).
--- Run as the table owner or with RLS bypassed, e.g.:  psql "$DATABASE_URL" -f backend/scripts/attempt_stats.sql
+-- Run as the table owner or with RLS bypassed, e.g. from backend/ with the container's psql:
+--   docker compose exec -T postgres psql -U postgres -d ironpath < scripts/attempt_stats.sql
 -- Change the interval to widen or narrow the window.
 
 -- 1. Per stage: turns, how many needed a retry or a fallback, and how many failed outright.
