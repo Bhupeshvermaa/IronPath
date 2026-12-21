@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from ..auth import token_hash
 from ..db import user_tx
-from ..domain import diet, eating, health, progress, safety, supplements
+from ..domain import diet, eating, health, library, progress, safety, supplements
 from .auth_routes import NO_USER, bearer
 from ..lock import LockBusy
 from ..pipeline.orchestrator import Deps, RetryExtractionFailed, emit_error, error_status_emitted, run_chat_turn
@@ -135,7 +135,7 @@ class BodyStage(BaseModel):
 
 class TrainingStage(BaseModel):
     """Stage 3. Equipment is the home kit (asked for home or both; a gym has its own), in the exercise
-    library's words (exercises.equipment; the route checks them). Ticking nothing means bodyweight only.
+    library's words (library.EQUIPMENT; the route checks them). Ticking nothing means bodyweight only.
     Current routine (free text) and other activity are not taken yet."""
     stage: Literal["training"]
     experience: Literal["beginner", "intermediate", "advanced"]
@@ -506,7 +506,7 @@ async def _save_health_stage(conn, user: UUID, body: HealthStage, today: date, p
     if any(i.intensity >= SEVERE_PAIN_FROM for i in body.injuries):
         raise HTTPException(422, {"code": "say_it_in_chat",
                                   "message": "Pain that bad needs a proper look: tell the coach in chat first."})
-    patterns = {r["p"] for r in await conn.fetch("SELECT DISTINCT movement_pattern AS p FROM exercises")}
+    patterns = set(health.MOVEMENT_PATTERNS)                 # also one the library has no exercise for
     born = await conn.fetchval("SELECT birth_date FROM users WHERE id = $1", user)
     if any(i.onset_date is not None and not (max(born, health.EARLIEST_ONSET) <= i.onset_date <= today)
            for i in body.injuries):
@@ -646,14 +646,10 @@ async def _save_food_stage(conn, user: UUID, body: FoodStage, today: date) -> No
 async def _save_training_stage(conn, user: UUID, body: TrainingStage, today: date) -> None:
     kit = None                                               # gym: no home kit on record
     if body.training_location != "gym":
-        library = {r["e"] for r in await conn.fetch("SELECT DISTINCT unnest(equipment) AS e FROM exercises")}
-        unknown = set(body.equipment) - library - {"none"}
+        unknown = set(body.equipment) - set(library.EQUIPMENT)
         if unknown:
             raise HTTPException(422, f"unknown equipment: {sorted(unknown)}")
-        kit = set(body.equipment) - {"none"}
-        if "dumbbells" in kit:                               # a pair also serves one-dumbbell exercises
-            kit.add("dumbbell")
-        kit = sorted(kit) or ["none"]                        # "none" = bodyweight only, as the library marks it
+        kit = library.home_kit(body.equipment) or ["none"]   # "none" = bodyweight only, as the library marks it
     for attribute, value in (("experience_level", body.experience), ("training_days", body.training_days),
                              ("session_minutes", body.session_minutes),
                              ("training_location", body.training_location), ("equipment", kit)):

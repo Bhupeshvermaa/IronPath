@@ -197,8 +197,11 @@ def test_a_light_first_set_does_not_raise_the_first_set():
 @needs_db
 async def test_the_exercise_says_how_many_dumbbells(owner):
     rows = await owner.fetch("SELECT name, implement_count n FROM exercises WHERE implement_count IS NOT NULL")
-    assert {r["name"]: r["n"] for r in rows} == {
-        "Dumbbell bench press": 2, "Dumbbell step-up to low box": 2, "Goblet squat": 1}
+    assert {r["name"] for r in rows if r["n"] == 1} == {"Goblet squat", "One-arm dumbbell row", "Dumbbell hip thrust"}
+    assert {r["name"] for r in rows if r["n"] == 2} == {
+        "Dumbbell bench press", "Dumbbell step-up to low box", "Seated dumbbell shoulder press", "Dumbbell floor press",
+        "Chest-supported dumbbell row", "Dumbbell bent-over row", "Dumbbell Romanian deadlift", "Dumbbell reverse lunge",
+        "Farmer's carry", "Dumbbell lateral raise", "Dumbbell curl"}
     for bad in ("UPDATE exercises SET implement_count = NULL WHERE name = 'Goblet squat'",
                 "UPDATE exercises SET implement_count = 2 WHERE name = 'Leg curl'"):
         with pytest.raises(asyncpg.CheckViolationError):

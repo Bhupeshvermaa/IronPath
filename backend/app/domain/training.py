@@ -4,7 +4,9 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 from datetime import date
+from typing import Iterable
 
+from .library import Exercise, allowed
 from .types import Decision, Readiness
 
 RULES = {
@@ -220,3 +222,13 @@ def _progress(t: Target, reason: str, lifted: float | None = None) -> Progressio
 def weekly_hard_sets(sets_by_muscle_primary: dict[str, int], sets_by_muscle_secondary: dict[str, int]) -> dict[str, float]:
     muscles = set(sets_by_muscle_primary) | set(sets_by_muscle_secondary)
     return {m: sets_by_muscle_primary.get(m, 0) + 0.5 * sets_by_muscle_secondary.get(m, 0) for m in muscles}
+
+
+def substitute(exercise: Exercise, rows: Iterable[Exercise], kit: Iterable[str], level: str, pain: Iterable[str],
+               limit: int = 3) -> list[Exercise]:
+    """Spec §1A: the same movement pattern, only what the user can do (library.allowed), most shared muscles first (a
+    main muscle counts twice). Empty when nothing is safe: the exercise is then left out, never kept."""
+    def shared(r: Exercise) -> int:
+        return 2 * len(r.primary & exercise.primary) + len(r.secondary & exercise.secondary)
+    found = [r for r in allowed(rows, kit, level, pain) if r.pattern == exercise.pattern and r.name != exercise.name]
+    return sorted(found, key=lambda r: (-shared(r), r.name))[:limit]

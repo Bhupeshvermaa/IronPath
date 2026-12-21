@@ -16,7 +16,7 @@ import asyncpg
 from pydantic import ValidationError
 
 from ..crypto import FieldCipher
-from ..domain import cardio, diet, eating, health, progress, recovery, safety, training
+from ..domain import cardio, diet, eating, health, library, progress, recovery, safety, training
 from ..domain.decide import DecideInputs, decide
 from ..domain.types import Decision, DomainDecision, Readiness
 from ..llm.prompts import EXTRACT_SYSTEM_PROMPT
@@ -661,7 +661,9 @@ async def _confirmation_for(conn: asyncpg.Connection, user_id: UUID, f: Extracte
                 "payload": {"goal_type": p["goal_type"], "replaces_goal_lineage_id": str(current) if current else None},
                 "summary": f"Change your goal to {p['goal_type'].replace('_', ' ')}?"}
     elif f.table == "profile_facts" and p.get("attribute") in ("equipment", "training_location"):
-        return {"kind": "change_equipment", "payload": {"equipment": p.get("value")},
+        told = p.get("value")
+        kit = (library.home_kit(told) or told) if p["attribute"] == "equipment" else told
+        return {"kind": "change_equipment", "payload": {"equipment": kit},
                 "summary": "Update your equipment and rebuild the plan?"}
     return None
 
