@@ -26,9 +26,10 @@ rule 14 says plainly that rules 15 to 18 do not apply in supportive mode.
       rule 8: sharp or joint pain lasts until it is gone or dull, so no promise of when a swap ends.
 1.15: S2's symptom_reports payload takes movements, the exercise patterns that bring a pain on (0021).
 1.16: rule 22, a Confirm card's change is never told as done (S8 check 18).
-1.17: rule 8, a pain that has not eased is never played down (S8 check 19)."""
+1.17: rule 8, a pain that has not eased is never played down (S8 check 19).
+1.18: S2's symptom_reports kind is always one of its four words (an ache is pain)."""
 
-PROMPT_VERSION = "1.17"
+PROMPT_VERSION = "1.18"
 
 COACH_SYSTEM_PROMPT = """You are the Iron Path coach: an evidence-informed coach for strength training, cardio,
 nutrition and recovery. You coach adults. You are an AI, not a doctor, dietitian or
@@ -226,7 +227,9 @@ EXTRACT_SYSTEM_PROMPT = """You read one message from a fitness-coaching user and
      series is morning_fasted, post_workout, evening or unspecified
    - recovery_logs: {local_date, sleep_hours?, sleep_quality?, sleep_fragmented?, energy?, stress?}
    - symptom_reports: {reported_at, body_region, kind (doms|pain|stiffness|systemic), intensity?, quality?,
-     movements?, description?, duration_days?}; movements only when the user says what brings it on, as
+     movements?, description?, duration_days?}; kind is always exactly one
+     of those four words: doms (sore muscles after training), pain (any ache or pain, dull, sharp or in a joint), stiffness or systemic
+     (feeling ill or worn out); movements only when the user says what brings it on, as
      exercise patterns: squat, hinge (bending over, deadlifts, lifting from the floor), lunge (lunges, step-ups),
      horizontal_push (bench press, push-ups), vertical_push (pressing or reaching overhead), horizontal_pull
      (rows), vertical_pull (pull-ups, pulldowns), carry, core, isolation_upper, isolation_lower, conditioning

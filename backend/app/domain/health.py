@@ -94,6 +94,29 @@ def pain_movements(words: Any) -> list[str]:
 def pain_quality(word: Any) -> str | None:
     """S2's word for how a pain feels, as a stored quality (symptom_reports.quality), or None."""
     return QUALITY_WORDS.get(" ".join(word.lower().split())) if isinstance(word, str) else None
+
+
+# symptom_reports.kind (0003's CHECK), and † S2's other words for them. Pain words win over soreness ones only when
+# they say sharp or joint ("joint soreness" is not muscle soreness).
+SYMPTOM_KINDS = ("doms", "pain", "stiffness", "systemic")
+KIND_WORDS = {"sore": "doms", "soreness": "doms", "stiff": "stiffness", "tight": "stiffness", "tightness": "stiffness",
+              "fatigue": "systemic", "fatigued": "systemic", "tired": "systemic", "fever": "systemic", "unwell": "systemic",
+              "ill": "systemic", "sick": "systemic", "nausea": "systemic", "dizziness": "systemic"}
+PAIN_KIND_WORDS = {"pain", "pains", "painful", "ache", "aches", "aching", "achy", "hurt", "hurts", "hurting"}
+
+
+def symptom_kind(word: Any) -> tuple[str | None, str | None]:
+    """S2's word for a symptom's type as (a stored kind, the flagging quality it names); (None, None) when it says
+    neither. "joint_pain" is pain in the joint."""
+    words = word.lower().replace("_", " ").replace("-", " ").split() if isinstance(word, str) else []
+    if len(words) == 1 and words[0] in SYMPTOM_KINDS:
+        return words[0], None
+    quality = next((q for w in words if (q := QUALITY_WORDS.get(w)) in FLAGGING_QUALITIES), None)
+    if quality or PAIN_KIND_WORDS & set(words):
+        return "pain", quality
+    return next((KIND_WORDS.get(w, w) for w in words if w in KIND_WORDS or w in SYMPTOM_KINDS), None), None
+
+
 # † spec §1B: "Pain lasting > 7 days, or worse across 2 reports, triggers a physiotherapist or doctor referral."
 # Lasting: more than this long since the pain that is still active began: when the user first told it, or earlier when
 # they said how long it has hurt (decided 19 Dec 2026: "for three weeks" counts; a report's `onset`). A lower score

@@ -83,10 +83,35 @@ async def s2_extract(provider: LLMProvider, text: str, recent: list[dict[str, st
         raw = await asyncio.wait_for(
             provider.complete(messages, Extraction.model_json_schema(), None, Tier.FAST, timeout_s=timeout_s),
             timeout_s + OUTER_MARGIN_S)
-        return Extraction.model_validate(raw)
+        return with_known_kinds(Extraction.model_validate(raw))
     except (asyncio.TimeoutError, ProviderError, ValidationError, ValueError) as exc:
         log.warning("s2_extract failed: %s: %s", type(exc).__name__, exc)
         return None
+
+
+def with_known_kinds(ex: Extraction) -> Extraction:
+    """Each symptom report's type as one the database takes, before the safety gate and S3 read it: with any other
+    word the CHECK dropped the whole report, score and all (seen live 21 Dec). A word nobody knows, or none, is pain
+    (decided 21 Dec), but it may never end one: with no score high enough to flag, a relax_or_reset or an unknown word's
+    low score ("swelling 2/10"), is left as it came, so nothing is stored and the coach asks again."""
+    facts = []
+    for f in ex.facts:
+        if f.table == "symptom_reports":
+            word = f.payload.get("kind")
+            kind, quality = health.symptom_kind(word)
+            missing = word is None or word == ""
+            if kind is None:
+                shown = word if isinstance(word, str) and len(word.split()) == 1 and len(word) <= 30 else "(not one word)"
+                log.warning("symptom kind missing" if missing else "symptom kind not known: %s", *([] if missing else [shown]))
+                score = _score(f.payload.get("intensity"))
+                flags = score is not None and score >= health.PAIN_FLAG_FROM
+                low = not missing and score is not None and not flags
+                kind = "pain" if flags or not (low or f.change == "relax_or_reset") else None
+            if kind is not None:
+                said = {"quality": quality} if quality and not health.pain_quality(f.payload.get("quality")) else {}
+                f = f.model_copy(update={"payload": {**f.payload, "kind": kind, **said}})
+        facts.append(f)
+    return ex.model_copy(update={"facts": facts})
 
 
 def safety_gate(flags: list[safety.S1Flag], ex: Extraction | None, text: str = "",
