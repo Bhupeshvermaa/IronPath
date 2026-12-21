@@ -10,6 +10,7 @@ import asyncpg
 import httpx
 import pytest
 
+from app.api import routes
 from app.db import user_tx
 from app.llm.dev_provider import dev_provider
 from app.main import app
@@ -1223,3 +1224,82 @@ async def test_doctor_clearance_is_a_card_the_user_confirms(db, redis, settings)
         uid3 = await make_user(db)
         await screened(client, {"X-User-Id": str(uid3)}, no)
         assert (await turn(uid3, said, "key-clear-7", check("My doctor cleared me")))["confirmations"] == []
+
+
+async def _correctable(db, uid):
+    """A weigh-in and a pain report to correct."""
+    async with user_tx(db.api, uid) as c:
+        mid = await c.fetchval(
+            "INSERT INTO measurements (user_id, metric, value, unit, measured_at, local_date, series, capture_method) "
+            "VALUES ($1,'body_weight',81.9,'kg',$2,'2026-12-10','morning_fasted','form') RETURNING id",
+            uid, datetime(2026, 12, 10, 2, 0, tzinfo=timezone.utc))
+        sid = await c.fetchval(
+            "INSERT INTO symptom_reports (user_id, reported_at, body_region, kind, capture_method) "
+            "VALUES ($1, $2, 'knee', 'pain', 'form') RETURNING id", uid, datetime(2026, 12, 10, 2, 0, tzinfo=timezone.utc))
+    return mid, sid
+
+
+async def test_corrections_accept_dates_as_json_text(db, redis, settings):
+    app.state.deps = Deps(db=db, redis=redis, provider=dev_provider(), status=StatusBus(redis),
+                          settings=dataclasses.replace(settings, dev_auth=True))
+    uid = await make_user(db)
+    mid, sid = await _correctable(db, uid)
+    async with user_tx(db.api, uid) as c:
+        rid = await c.fetchval("INSERT INTO recovery_logs (user_id, local_date, sleep_hours, capture_method) "
+                               "VALUES ($1, '2026-12-10', 7, 'form') RETURNING id", uid)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+                                 base_url="http://t", headers={"X-User-Id": str(uid)}) as client:
+        r = await client.post(f"/api/v1/facts/measurements/{mid}/correct",
+                              json={"changes": {"local_date": "2026-12-09", "measured_at": "2026-12-09T07:30:00+05:30"}})
+        assert r.status_code == 200, r.text
+        new_mid = r.json()["id"]
+        r = await client.post(f"/api/v1/facts/symptom_reports/{sid}/correct", json={"changes": {"onset_date": "2026-12-01"}})
+        assert r.status_code == 200, r.text
+        new_sid = r.json()["id"]
+        r = await client.post(f"/api/v1/facts/recovery_logs/{rid}/correct", json={"changes": {"bed_time": "22:30"}})
+        assert r.status_code == 200, r.text
+        new_rid = r.json()["id"]
+        r = await client.post(f"/api/v1/facts/symptom_reports/{new_sid}/correct", json={"changes": {"onset_date": None}})
+        assert r.status_code == 200, r.text                # an optional date can be cleared
+    async with user_tx(db.api, uid) as c:
+        new = await c.fetchrow("SELECT * FROM measurements WHERE id = $1", UUID(new_mid))
+        assert new["local_date"] == date(2026, 12, 9) and new["supersedes_id"] == mid
+        assert new["measured_at"] == datetime(2026, 12, 9, 2, 0, tzinfo=timezone.utc)
+        assert await c.fetchval("SELECT voided_at FROM measurements WHERE id = $1", mid) is not None
+        assert await c.fetchval("SELECT onset_date FROM symptom_reports WHERE id = $1", UUID(new_sid)) == date(2026, 12, 1)
+        assert str(await c.fetchval("SELECT bed_time FROM recovery_logs WHERE id = $1", UUID(new_rid))) == "22:30:00"
+
+
+@pytest.mark.parametrize("which,changes,status,said", [
+    ("measurements", {"local_date": "not-a-date"}, 422, "local_date"),
+    ("measurements", {"local_date": 20261209}, 422, "local_date"),
+    ("measurements", {"measured_at": "2026-12-09T07:30:00"}, 422, "measured_at"),       # no timezone
+    ("measurements", {"local_date": None}, 422, "required"),
+    ("measurements", {"value": "heavy"}, 422, "wrong type"),
+    ("symptom_reports", {"onset_date": "2027-12-01"}, 400, "do not go together"),        # 0019's CHECK
+])
+async def test_a_refused_correction_keeps_the_fact(db, redis, settings, which, changes, status, said):
+    app.state.deps = Deps(db=db, redis=redis, provider=dev_provider(), status=StatusBus(redis),
+                          settings=dataclasses.replace(settings, dev_auth=True))
+    uid = await make_user(db)
+    mid, sid = await _correctable(db, uid)
+    fact = mid if which == "measurements" else sid
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+                                 base_url="http://t", headers={"X-User-Id": str(uid)}) as client:
+        r = await client.post(f"/api/v1/facts/{which}/{fact}/correct", json={"changes": changes})
+    assert r.status_code == status and said in r.text
+    async with user_tx(db.api, uid) as c:
+        rows = await c.fetch(f"SELECT id, voided_at FROM {which} WHERE user_id = $1", uid)
+    assert [(r["id"], r["voided_at"]) for r in rows] == [(fact, None)]
+
+
+async def test_every_correctable_date_column_is_parsed(db):
+    """A new date column on a CORRECTABLE table must join one of the route's field sets."""
+    async with db.api.acquire() as c:
+        rows = await c.fetch(
+            "SELECT DISTINCT a.attname, format_type(a.atttypid, NULL) AS type FROM pg_attribute a "
+            "WHERE a.attrelid = ANY($1::text[]::regclass[]) AND a.attnum > 0 AND NOT a.attisdropped", list(routes.CORRECTABLE))
+    want = {"date": routes.DATE_FIELDS, "timestamp with time zone": routes.TIMESTAMP_FIELDS,
+            "time without time zone": routes.TIME_FIELDS}
+    for kind, fields in want.items():
+        assert {r["attname"] for r in rows if r["type"] == kind} - routes.ENVELOPE == fields

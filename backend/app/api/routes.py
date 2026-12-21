@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from datetime import date
+from datetime import date, datetime, time
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
@@ -944,6 +944,32 @@ class CorrectIn(BaseModel):
     changes: dict[str, Any]
 
 
+# JSON has no date type, and asyncpg refuses text for these columns of the CORRECTABLE tables.
+DATE_FIELDS = {"local_date", "onset_date"}
+TIMESTAMP_FIELDS = {"measured_at", "reported_at", "eaten_at", "started_at"}
+TIME_FIELDS = {"bed_time", "wake_time"}
+
+
+def _dated(field: str, value: Any) -> Any:
+    """A corrected value as its column wants it: date and time text is parsed, anything else is returned as it came."""
+    if value is None or field not in DATE_FIELDS | TIMESTAMP_FIELDS | TIME_FIELDS:
+        return value
+    try:
+        if field in DATE_FIELDS:
+            return date.fromisoformat(value)
+        if field in TIME_FIELDS:
+            parsed, want_zone = time.fromisoformat(value), False
+        else:
+            parsed, want_zone = datetime.fromisoformat(value), True
+        if (parsed.tzinfo is not None) != want_zone:       # never guess a zone, never drop one
+            raise ValueError
+        return parsed
+    except (TypeError, ValueError):
+        shape = ("a date like 2026-12-18" if field in DATE_FIELDS else "a time like 22:30" if field in TIME_FIELDS
+                 else "a date and time with its timezone, like 2026-12-18T07:30:00+05:30")
+        raise HTTPException(422, f"{field} must be {shape}") from None
+
+
 @router.post("/facts/{table}/{fact_id}/correct")
 async def correct(table: str, fact_id: UUID, body: CorrectIn, user: UUID = Depends(current_user),
                   d: Deps = Depends(deps)) -> dict[str, str]:
@@ -959,8 +985,9 @@ async def correct(table: str, fact_id: UUID, body: CorrectIn, user: UUID = Depen
         unknown = set(body.changes) - set(cols)
         if unknown:
             raise HTTPException(400, f"unknown fields: {sorted(unknown)}")
+        changes = {c: _dated(c, v) for c, v in body.changes.items()}
         await conn.execute(f"UPDATE {table} SET voided_at = now() WHERE id = $1", fact_id)
-        values = [None if c == "idempotency_key" else body.changes.get(c, old[c]) for c in cols]
+        values = [None if c == "idempotency_key" else changes.get(c, old[c]) for c in cols]
         placeholders = ", ".join(f"${i}" for i in range(1, len(cols) + 1))
         try:
             new_id = await conn.fetchval(
@@ -968,6 +995,10 @@ async def correct(table: str, fact_id: UUID, body: CorrectIn, user: UUID = Depen
                 f"VALUES ({placeholders}, 'form', ${len(cols) + 1}) RETURNING id", *values, fact_id)
         except asyncpg.CheckViolationError as exc:        # e.g. a load of 0 kg
             raise HTTPException(400, "these values do not go together") from exc
+        except asyncpg.NotNullViolationError as exc:      # the transaction rolls back: the old fact stays current
+            raise HTTPException(422, f"{exc.column_name} is required") from exc
+        except asyncpg.DataError as exc:                  # e.g. text for a number
+            raise HTTPException(422, "a value has the wrong type or is out of range") from exc
     return {"id": str(new_id), "supersedes_id": str(fact_id)}
 
 

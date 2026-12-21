@@ -1,25 +1,74 @@
 # Iron Path — build state
 
-Last checked: 19 Dec 2026, on `main` at `bbdd27f` plus uncommitted food-reference work (migration 0016,
-`foods.py`, `allergens.py`, `db/foods/`). Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
+Last checked: 21 Dec 2026, on `main`; the 19 Dec cleanup and the 21 Dec date-correction fix are committed (not pushed).
+Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
+
+## Resume here (updated 21 Dec 2026)
+**Paste this first next time:**
+
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
+
+**Where we stopped.** The 19 Dec cleanup and the 21 Dec date-correction fix are done, verified (1545 tests pass, lint
+clean) and committed as two commits. The dev database is on migration 0021 with 54 foods. No uncommitted changes.
+
+**What is running now and how to start it again**
+- Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
+- Dev server, running since 19 Dec 01:10 IST (PID 6613) in a zsh window outside Claude's Terminal panel, from `backend/`:
+  `.venv/bin/uvicorn app.main:app --reload --reload-include .env 2>&1 | tee -a logs/server.log`.
+  It reloads on code and `backend/.env` changes; stop it with Ctrl-C in that window. Log: `backend/logs/server.log`.
+  Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
+  Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
+- Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1545) and `.venv/bin/python -m pyflakes app tests`.
+
+**Broken right now (edge cases)**
+- **No chat turn has been run live since the dev database was migrated** (21 Dec, 0016–0021). Covered by tests only.
+- **Correcting `local_date` does not move `measured_at`** (or the reverse): a client must send both.
+- **Live chat uses the free-tier Gemini key** (`provider=gemini`): about 20 reasoning-model requests a day, then 429s
+  and template fallbacks. Never put real user data through it.
+- **A retried onboarding stage 5 `PATCH /api/v1/profile`** after a lost response gets 409 (seen in the server log; the
+  client should re-read `GET /profile`).
+- **Re-running `db/dev_service_user.sql`** prints `role "ironpath_service" already exists` (harmless).
+- **A `DATABASE_URL` (or other key) exported in your shell** silently overrides `backend/.env`; check the startup line.
+- The rest are open design questions or smaller gaps: see Later / Skip For Now.
+
 
 ## Where Things Live
-- `backend/app/main.py` — FastAPI entry point; checks config at startup, wires DB, Redis, LLM provider.
-- `backend/app/api/routes.py` — the coach API: `/me`, `/coach/chat`, `/coach/history`, `/coach/stream/{id}` (SSE), confirmations (list open, confirm one), `/memory/items`, `/dashboard`, `/profile` (onboarding), fact corrections, recommendation responses, `/healthz`.
-- `backend/app/api/auth_routes.py` + `app/auth.py` — invite-only signup and email one-time-code login.
-- `backend/app/pipeline/` — the chat pipeline S0–S10; `orchestrator.py` runs the stages in order.
-- `backend/app/domain/` — deterministic rules: safety, decisions (S6), validator (S8), training loads, diet, eating signals, foods, allergens.
-- `backend/app/llm/` — prompts (versioned), Gemini provider with fallbacks, a scripted dev provider.
-- `db/migrations/` — PostgreSQL schema 0001–0016, row-level security on every user table.
-- `db/foods/` + `db/load_foods.py` — the 54-food USDA reference set and its loader.
-- `backend/tests/` — 22 test files; `tests/data/*.tsv` are the labelled safety and eating phrase sets.
-- `backend/scripts/` — invites, secrets, live safety-hold check, model probe, attempt stats.
-- `docs/` — spec v1.1, progress note, design direction (screens; partly approved).
-- `docker-compose.yml` — local Postgres (port 5433) and Redis (6379).
+All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
+- `README.md` (setup, layout, database guarantees), `CLAUDE.md` (rules and commands), `BUILD_STATE.md` (this file).
+- `backend/app/main.py`: FastAPI entry point; checks config at startup and wires the DB, Redis and LLM provider. No
+  frontend yet: a browser sees only `/docs`, `/redoc` and the JSON/SSE endpoints (no CORS, `/` is a 404).
+- `backend/app/api/routes.py`: the coach API: `/me`, `/coach/chat`, `/coach/history`, `/coach/stream/{id}` (SSE),
+  `/confirmations`, `/memory/items`, `/dashboard`, `/profile` (onboarding), `/facts/{table}/{id}/correct`, `DELETE /facts/{table}/{id}`,
+  recommendation responses, `/healthz` (all under `/api/v1`).
+- `backend/app/api/auth_routes.py` + `backend/app/auth.py`: invite-only signup and email one-time-code login.
+- `backend/app/pipeline/orchestrator.py`: runs S0–S10 in order. `backend/app/pipeline/stages.py` (S0–S3, S5–S6),
+  `backend/app/pipeline/retrieve.py` + `backend/app/pipeline/packet.py` (S4), `backend/app/pipeline/compose.py` (S7),
+  `backend/app/pipeline/writeback.py` (S9), `backend/app/status.py` (S10 stream).
+- `backend/app/domain/`: deterministic rules: `safety.py`, `decide.py` (S6), `validate.py` (S8), `health.py` (PAR-Q+,
+  pain), `training.py`, `energy.py`, `diet.py`, `eating.py`, `foods.py`, `allergens.py`, `supplements.py`,
+  `progress.py`, `recovery.py`, `types.py`.
+- `backend/app/llm/`: `prompts.py` (versioned), `schemas.py` (S2/S7), `provider.py` (interface),
+  `gemini_provider.py` (with fallbacks), `dev_provider.py` (scripted).
+- `backend/app/config.py` (settings; loads `backend/.env`), `backend/app/db.py` (the `app_api` and `coach_engine`
+  pools, RLS `user_tx`), `backend/app/lock.py` (Redis per-user lock), `backend/app/crypto.py` (Fernet for `description_enc`).
+- `db/migrations/0001_*.sql` … `db/migrations/0021_pain_movements.sql`: the schema, with row-level security on every
+  user table. `db/migrate.py` applies them; `db/dev_service_user.sql` creates the local login role.
+- `db/foods/indian_protein_foods.json` + `db/load_foods.py` + `db/build_foods.py`: the 54-food USDA reference set,
+  its loader and its rebuild script.
+- `backend/tests/`: 20 test modules (`test_*.py`, `conftest.py`); `backend/tests/data/s1_labelled.tsv` and
+  `backend/tests/data/ed_labelled.tsv` are the labelled safety and eating phrase sets.
+- `backend/scripts/`: `create_invite.py`, `gen_secrets.py`, `live_hold_test.sh`, `probe_models.py`, `attempt_stats.sql`.
+- Config and tooling: `.env.example` (template), `backend/.env` (secrets; never read or printed),
+  `backend/pyproject.toml`, `.claude/settings.json`, `docker-compose.yml` (Postgres on 5433, Redis on 6379),
+  `.gitignore`. Logs: `backend/logs/` (git-ignored; `server.log` is the dev server's).
+- `docs/spec-v1.1.md`, `docs/progress-2026-12-18.md` (historical handoff), `docs/design-direction-2026-12-19.md`
+  (screens; partly approved), `docs/Iron Path — foundational architecture spec v1.0.pdf` (superseded).
+- `data/seed/v2/`: a local seed and dump you added; git-ignored, used by nothing.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **1536 passed** (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **1545 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -95,8 +144,8 @@ Verified on 19 Dec 2026:
   An active `parq_positive` makes S6 say training and cardio **maintain `CLEARANCE_PENDING`** (no changes, before
   pain or progress; a hold still wins). Check 12 then allows "rest today" and refuses "train as usual". Prompt 1.9
   rule 20; rules 1.9.0. Chat resolve cards now cover only an injury or pain, name it ("Mark your knee pain as
-  resolved?") and match chat regions to the body map ("lower back" → `low_back`); 0017 refuses a resolved
-  `parq_positive`; chat never writes `parq_answers`.
+  resolved?") and match chat regions to the body map ("lower back" → `low_back`); only 0018's clearance card
+  can resolve a `parq_positive`; chat never writes `parq_answers`.
   Reviewed by an 8-agent workflow: 7 of 12 findings confirmed (several overlapping), all fixed; each fix checked by undoing it.
 - Doctor-clearance step (19 Dec; decided: the user confirms a card). When a user with a pending PAR-Q+ yes says a
   doctor checked or cleared them, chat offers a `confirm_clearance` card per pending yes (`stages.clearance_cards`,
@@ -167,19 +216,39 @@ Verified on 19 Dec 2026:
   unreadable word narrowed the swap to the words understood; movements told with an unclear pain were lost; "better,
   3, only when I squat" dropped the squat; a second key could throw away a valid movement; "step-ups" and "horizontal
   push" were not read.
-- The dev database has users in it, but the `foods` table is **empty**: `load_foods.py` has not been run there.
+- Cleanup (19 Dec, after the project map). Stale text fixed in README (setup, counts, routes, layout to 0021, "not
+  built"), CLAUDE.md, the progress note (now marked as a historical handoff), BUILD_STATE's map, and the comments or
+  docstrings in `routes.py`, `main.py`, `stages.py`, `validate.py` and `decide.py`. README's setup no longer exports the
+  owner URL (the server would have logged in as the superuser; RLS still held, since the pools `SET ROLE`), runs the
+  migrations with the venv's Python and uses the container's psql (checked on a throwaway database). Removed: the
+  never-read `Settings.confirm_ttl_hours` and `backend/.gitignore` (the root file covers `backend/logs`). The default
+  `DATABASE_URL` now uses compose's port 5433, and `tests/test_repo_consistency.py` keeps every host-side Postgres URL
+  on that port. `.env.example` ships `gemini-3.1-flash-lite` as both backup models (decided 19 Dec).
+  Reviewed by a 6-agent workflow: 27 findings (many overlapping), 21 confirmed, 5 refuted, 1 unsure; all confirmed
+  fixed, plus the unsure one (README names Python 3.12). 8 mutations each fail a test.
+- The dev database is on migration 0021 with the 54 foods loaded (21 Dec).
+- Date corrections (21 Dec). `POST /facts/{table}/{id}/correct` parses dates, timestamps (timezone required) and times;
+  a value it cannot read, a wrong type or a missing required value is a 422 and the old fact stays current (0019's
+  onset CHECK still gives a 400). Every case was a 500 before. A test compares the route's field lists with the
+  schema; 5 undo-checks each fail a test. Checked live over HTTP with a throwaway user, `throwaway-date-check@test.local`,
+  left in the dev database.
 
 Covered by tests, not re-checked live today: auth flow, chat pipeline end to end (scripted LLM), safety holds,
-supportive nutrition mode, S8 validator checks 1–15, load steps, diet rules.
+supportive nutrition mode, S8 validator checks 1–17, load steps, diet rules.
 
 ## Next Up
-**Date fields in fact corrections.** `POST /facts/{table}/{id}/correct` passes JSON strings straight to date
-columns, which asyncpg refuses, so correcting a symptom's `onset_date` or a measurement's `local_date` likely gives a
-500 instead of a 422 (a reviewer traced it; not reproduced yet). The slice: a failing test first, then parse each date
-field the route accepts (a bad date is a 422), keeping 0019's onset CHECK. Waiting on you for the client: the SSE auth
-strategy, what Undo restores, and where cuisine (stage 4) is stored.
+**One live chat turn on the migrated dev database.** Send one message as a fake user, watch the stream finish and read
+the reply back from `/coach/history`; fix whatever breaks. It uses the free-tier Gemini key, so fake data only. Waiting
+on you for the client: the SSE auth strategy, what Undo restores, and where cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
+- Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the
+  linter CLAUDE.md uses (declaring it adds a dependency: your call). Functions with no caller yet wait for unbuilt
+  features: `recovery.recovery_day_suggested`, `recovery.flag_weekly_review` and `training.weekly_hard_sets` (weekly
+  review); `energy.activity_factor` and `energy.pick_tdee` have no caller at all; energy's other target functions and
+  `progress.waist_change` are used only by tests (plan generation, dashboard).
+- Re-running the README setup on a machine that already has it prints `role "ironpath_service" already exists` from
+  `db/dev_service_user.sql`; harmless (its GRANT still runs), but it reads like a failure.
 - "Undo change" on an active same-day recommendation — `POST /recommendations/{id}/respond` only answers
   proposed ones (409 otherwise). What Undo should restore is a product decision; needed before the client.
 - Dashboard cards Today, Food, Week — after plan generation, meal endpoints and the workout logger exist.
