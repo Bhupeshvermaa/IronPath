@@ -130,6 +130,10 @@ guarantees.
   read as energy, stress or sleep quality, whichever the sentence names (none named: any of the three), and must be a stored score with its
   source noted. Never matched with sleep hours, pain or soreness. "3 of 5 sets" is no score. Scores in words are not read. † Word lists: a row
   in `tests/test_score_of_five.py` for every change.
+- **A change in a pain score is read as one statement** (decided 21 Dec; `validate.pain_changes`, S8 check 2): "from 4/10 to 6/10" needs two
+  reports of the same body part and kind in the packet, the first score told before the second, whatever is cited; then noting one of
+  the two is enough. A fall is rejected once a later report is higher again; left and right are never mixed. The word itself ("eased from
+  4/10 to 6/10") and single scores of another body part are not checked yet. † Word lists: a row in `tests/test_pain_change.py` for every change.
 - **No internal label in anything the user reads** (decided 21 Dec; S8 check 20 `LABEL_IN_TEXT`): ids in brackets of their own
   ("chest pain [f_1]") are taken out of every visible text and the claims' quotes before S8 (`validate.without_labels`, in
   `s7_compose`); an id anywhere else ("based on e_1") is rejected. The server's pending question is never changed. Reason codes
@@ -218,7 +222,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 2479 passing when both are set.
+  Expect 2543 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.

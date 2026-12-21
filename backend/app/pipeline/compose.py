@@ -169,6 +169,10 @@ def repair_hints(violations: list[str], decisions: list[dict[str, Any]]) -> list
     if any(v.startswith(("REPLY_CONTRADICTS_DECISION", "CLEARANCE_NOT_CONFIRMED")) for v in violations) and any(
             "CLEARANCE_PENDING" in (d.get("reason_codes") or []) for d in decisions):
         hints.append(CLEARANCE_HINT)
+    if any("is not a change the user reported" in v for v in violations):
+        hints.append("A change in a pain score needs two reports of the same body part in context_packet.items: write the "
+                     "earlier score first and the latest score last, cite one of the two, and otherwise state only the "
+                     "latest score.")
     if any(v.startswith("REPLY_CONTRADICTS_DECISION: referral") for v in violations):
         hints.append(REFERRAL_HINT)
     if any(v.startswith("REC_") and not v.startswith("REC_WITHOUT_BASIS") for v in violations):

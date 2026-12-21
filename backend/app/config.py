@@ -99,7 +99,8 @@ class Settings:
     # 1.35.0: S8 reads "2 out of 5" as an energy, stress or sleep quality score: the user's own passes, any other is rejected
     # 1.36.0: S8 grounds every number of sets, reps, reps left and RIR, in any wording
     # 1.37.0: every copy of the waiting question leaves the message before S8, with its example
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.37.0"))
+    # 1.38.0: S8 reads a change in a pain score as one statement, against both reports
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.38.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))

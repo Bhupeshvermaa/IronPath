@@ -200,6 +200,20 @@ def names_body_part(text: str) -> bool:
     return bool(_BODY_WORDS.search(text))
 
 
+def body_parts(text: str) -> list[tuple[int, str]]:
+    """The body parts a text names, each with its side when one is said: [(position, "left knee")]."""
+    out = []
+    for m in _BODY_WORDS.finditer(text):
+        side = re.search(r"\b(left|right)\s+$", text[:m.start()], re.I)
+        out.append((m.start(), f"{side[1]} {m[0]}" if side else _OWNER.sub("", m[0].lower())))
+    return out
+
+
+def regions_meet(a: Any, b: Any) -> bool:
+    """Two names that can mean the same body part: "back" and "lower back", "knee" and "left knee"; never left and right."""
+    return bool(_covers(a) & _covers(b)) and _sides_meet(region_side(a), region_side(b))
+
+
 def _covers(region: Any) -> set[str]:
     """The canonical regions a report about this region speaks for ("back" speaks for both back regions)."""
     return {canonical_region(r) for r in (matching_regions(region) or [])} | {canonical_region(region)}

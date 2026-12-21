@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Iterator
 
 from .decide import HOLD_DOMAINS
-from . import allergens
+from . import allergens, health
 from .diet import is_excluded, pattern_conflict
 from .energy import RULES as ENERGY_RULES
 
@@ -897,6 +897,83 @@ def _hold_violations(resp: dict[str, Any], msg: str, pv: PacketView) -> list[str
     return v
 
 
+# A change in a pain score, read as one statement (1.38.0; decided 21 Dec): "from 4/10 to 6/10", "4 to 6 out of 10", "6/10 now, up
+# from 4/10", "6/10 today, which is worse than your previous report of 4/10". † Word lists: a row in tests/test_pain_change.py
+_N = r"(?<![\w./])(\d+(?:\.\d+)?)"
+_TEN = r"\s*(?:/|out\s+of)\s*10(?![\d.]*\d)"
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"
+# the words between the two scores: no other number, except a date or "3 days ago"
+_BETWEEN = rf"(?:[^.!?;\d]|\d{{1,2}}(?=(?:st|nd|rd|th)?\s+(?:{_MONTH}|(?:days?|weeks?|hours?)\s+(?:ago|earlier)))){{0,70}}?"
+_THEN = r"(?=\s*(?:[,.;:!?)(→]|$|to\b|last\b|yesterday\b|on\b|earlier\b|before\b))"         # after a bare "4": not "4 hours"
+_ARROW = r"\s*(?:to|→|->|–>|=>)\s*"
+_FILL = r"(?:(?:an?|the|about|around|roughly|estimated|now|score|of)\s+){0,3}"
+CHANGE_FORWARD = re.compile(
+    rf"\bfrom\s+{_FILL}{_N}(?:{_TEN}|{_THEN}){_BETWEEN}(?:\bto\b|→){_BETWEEN}{_N}{_TEN}|{_N}(?:{_TEN})?{_ARROW}{_FILL}{_N}{_TEN}", re.I)
+CHANGE_BACKWARD = re.compile(rf"{_N}{_TEN}{_BETWEEN}\b(?:from|than|compared\s+(?:to|with))\b{_BETWEEN}{_N}(?:{_TEN}|{_THEN})", re.I)
+
+CHANGE_WAS = re.compile(rf"\b(?:was|were)\s+(?:at\s+)?{_FILL}{_N}{_TEN}{_BETWEEN}{_N}{_TEN}", re.I)        # "was 4/10 and is now 6/10"
+
+
+def pain_changes(text: str) -> list[tuple[int, int, float, float, str | None]]:
+    """(start, end, earlier score, later score, the body part it is about or None) for every change in a score of ten.
+    Two body parts' scores side by side ("knee 6/10, worse than your shoulder at 3/10") are not a change."""
+    out: list[tuple[int, int, float, float, str | None]] = []
+    base = 0
+    for sentence in re.split(r"(?<=[.!?;])(?=\s)|(?=\n)", text):
+        parts, left = health.body_parts(sentence), sentence
+        for pat in (CHANGE_FORWARD, CHANGE_WAS, CHANGE_BACKWARD):
+            for m in list(pat.finditer(left)):
+                a, b = [float(g) for g in m.groups() if g is not None]
+                if pat is CHANGE_BACKWARD:
+                    a, b = b, a
+                inside = [p for i, p in parts if m.start() <= i < m.end()]
+                before = [p for i, p in parts if i < m.start()][-1:]
+                after = [(i - m.end(), p) for i, p in parts if i >= m.end()][:1]
+                beside = [p for gap, p in after if gap <= 15 and re.match(r"\s*(?:in|for|on)\b", sentence[m.end():], re.I)]
+                about = inside + beside + ([] if pat is CHANGE_FORWARD else before)
+                if any(not health.regions_meet(about[0], p) for p in about[1:]):
+                    continue
+                part = next(iter(inside + beside + before + [p for _, p in after]), None)
+                out.append((base + m.start(), base + m.end(), a, b, part))
+                left = left[:m.start()] + " " * (m.end() - m.start()) + left[m.end():]
+        base += len(sentence)
+    return out
+
+
+def _reported_change(a: float, b: float, part: str | None, items: dict[str, dict[str, Any]]) -> set[str]:
+    """The ids of the user's reports behind "from a to b", or none: the same kind of symptom in the same body part (the one
+    named, if any), a told before b. A fall is no longer true once a later report is higher than b again."""
+    told = [(ref, i["value"]) for ref, i in reversed(items.items())                    # the packet lists the newest first
+            if i.get("type") == "symptom" and isinstance(i.get("value"), dict) and i["value"].get("intensity") is not None
+            and (part is None or health.regions_meet(part, i["value"].get("region")))]
+    refs: set[str] = set()
+    for n, (ref_b, new) in enumerate(told):
+        same = [(k, ref, old) for k, (ref, old) in enumerate(told) if old.get("kind") == new.get("kind")
+                and health.regions_meet(old.get("region"), new.get("region"))]
+        if new["intensity"] != b or (b < a and any(k > n and later["intensity"] > b for k, _, later in same)):
+            continue
+        refs |= {x for k, ref, old in same if k < n and old["intensity"] == a for x in (ref, ref_b)}
+    return refs
+
+
+def _check_changes(texts: list[str], claims: list[dict[str, Any]], pv: PacketView) -> tuple[list[str], list[str], list[set[float]]]:
+    """(violations, the texts without the changes that are true and cite one of their reports, those changes' scores)."""
+    v: list[str] = []
+    left, scores = [], []
+    for t in texts:
+        plain = _plain(t)
+        rest = plain
+        for start, end, a, b, part in pain_changes(plain):
+            refs = _reported_change(a, b, part, pv.items)
+            if not refs:
+                v.append(f"MISMATCH: '{plain[start:end]}' is not a change the user reported" + (f" for the {part}" if part else ""))
+            elif any(c.get("ref") in refs and set(_numbers(SCORE_OF_TEN.sub(r"\1", c.get("text") or ""))) & {a, b} for c in claims):
+                rest = rest[:start] + " " * (end - start) + rest[end:]
+                scores.append({a, b})
+        left.append(t if rest == plain else rest)
+    return list(dict.fromkeys(v)), left, scores
+
+
 def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
     v: list[str] = []
     msg = resp.get("message_markdown") or ""
@@ -914,7 +991,9 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
 
     # 2 + 3. quantity grounding and estimate wording
     claims = resp.get("claims") or []
-    for q in dict.fromkeys(q for t in texts for q in quantities(t)):
+    changes, unread, changed = _check_changes(texts, claims, pv)
+    v += changes
+    for q in dict.fromkeys(q for t in unread for q in quantities(t)):
         nq = _norm(q)
         if not any(nq in _norm(c.get("text", "")) or _norm(c.get("text", "")) in nq for c in claims):
             v.append(f"UNGROUNDED: '{q}'")
@@ -928,6 +1007,9 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
             v.append(f"UNKNOWN_ALIAS: {ref}")
             continue
         scored = item.get("type") == "symptom" and SCORE_OF_TEN.search(text)
+        if scored and changed and not any(_norm(_plain(text)) in _norm(t) for t in unread) \
+                and any(set(_numbers(re.sub(_TEN, " ", text, flags=re.I))) <= both for both in changed):
+            continue                                       # it only quotes a change that both of the user's reports bear out
         fives = scores_of_five(text)
         if any(n not in _five_values([item], about) for _, n, about in fives):
             v.append(f"MISMATCH: '{text}' vs {ref}")
