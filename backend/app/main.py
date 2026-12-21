@@ -17,6 +17,7 @@ from .crypto import FieldCipher
 from .db import Database
 from .llm.dev_provider import dev_provider
 from .llm.gemini_provider import gemini_provider
+from .llm.openrouter_provider import openrouter_provider
 from .llm.provider import Tier
 from .pipeline.orchestrator import Deps
 from .status import StatusBus
@@ -46,6 +47,9 @@ def make_provider():
     if kind == "gemini":
         return gemini_provider({Tier.FAST: settings.fast_primary_share,
                                 Tier.REASONING: settings.reasoning_primary_share})
+    if kind == "openrouter":                # the same budget shares as Gemini (GEMINI_*_PRIMARY_SHARE)
+        return openrouter_provider({Tier.FAST: settings.fast_primary_share,
+                                    Tier.REASONING: settings.reasoning_primary_share})
     raise RuntimeError(f"no adapter for IRONPATH_LLM={kind}; implement LLMProvider in app/llm/")
 
 
@@ -66,6 +70,10 @@ async def lifespan(app: FastAPI):
         os.environ.get("IRONPATH_LLM", "dev"), settings.s2_timeout_s, settings.s7_timeout_s,
         settings.fast_primary_share, settings.reasoning_primary_share, len(DOTENV_KEYS),
         settings.environment, settings.dev_auth, "smtp" if settings.smtp_host else "server log (dev)")
+    if getattr(provider, "data_collection", None) == "allow":
+        logging.getLogger("uvicorn.error").warning(
+            "ironpath: OPENROUTER_DATA_COLLECTION=allow: providers may keep or train on prompts. Made-up test "
+            "people only, never real testers' health text")
     for warning in auth.startup_warnings(settings):   # looked up on the module, so a test can replace it
         logging.getLogger("uvicorn.error").warning("ironpath: %s", warning)
     app.state.auth = AuthDeps(settings=settings, pepper=pepper_bytes(settings), mailer=make_sender(settings))

@@ -191,7 +191,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 2138 passing when both are set.
+  Expect 2181 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -220,7 +220,7 @@ guarantees.
   a user removes their sessions and login codes; signup rejects ages over 100.
 - `X-User-Id` works only with `IRONPATH_DEV_AUTH=1` (off in `.env.example`; `scripts/live_hold_test.sh` needs it on); without SMTP, codes go to the server log
   only in that mode. Startup (`app.auth.startup_problems`) refuses: dev auth with
-  `IRONPATH_ENV=production`; a missing or invalid `FERNET_KEY` with Gemini or in production;
+  `IRONPATH_ENV=production`; a missing or invalid `FERNET_KEY` with any real model or in production;
   no SMTP or `AUTH_PEPPER` without dev auth.
 - `description_enc` is written only by S3 as ciphertext; corrections may not set it.
 
@@ -237,8 +237,20 @@ guarantees.
 - Every model attempt is logged and stored in `coaching_events.validator_result.attempts`.
 - Tests never hit the network: `ScriptedProvider`, or `GeminiProvider` with a fake client.
 
+## OpenRouter setup (`IRONPATH_LLM=openrouter`, added 21 Dec 2026)
+- For testing while Gemini billing is off. `app/llm/openrouter_provider.py` has the same retry, fallback,
+  `cooldown` and attempt logging as `GeminiProvider`; it uses `GEMINI_*_PRIMARY_SHARE` too. A 404 (model unavailable under
+  our settings) or a reply of an unexpected shape goes to the backup. `HTTP_TIMEOUT` stays above the stage budgets.
+- Planned models: `nvidia/nemotron-3.5-super-vl:free` for both tiers, `z-ai/glm-5.3:free` as backup.
+  Both list JSON-schema output on OpenRouter; Nemotron 3 Ultra and 3.5 Lightning (free) do not, so don't use them.
+- `OPENROUTER_DATA_COLLECTION=deny` by default (only providers that neither keep nor train on prompts).
+  Free endpoints need `allow`: made-up test people only. Production refuses `allow`.
+- Free limits: 20 requests a minute; 50 a day, or 1,000 once $10 of credits were ever bought. Failed
+  requests count. A daily-cap 429 rests the model until its reset time.
+- Not yet run against the live API.
+
 ## Working agreements
-- Never print, log or echo `GEMINI_API_KEY` or any value from `.env`; refer to keys by name.
+- Never print, log or echo `GEMINI_API_KEY`, `OPENROUTER_API_KEY` or any value from `.env`; refer to keys by name.
 - Don't commit or push without asking. Run the full test suite and lint first.
 - Live-test logs live in `backend/logs/` (git-ignored).
 

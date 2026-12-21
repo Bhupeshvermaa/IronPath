@@ -1,6 +1,6 @@
 # Iron Path — build state
 
-Last checked: 21 Dec 2026, on `main`; everything is committed except the OpenRouter work below. The repo has no git remote, so it exists only on this Mac.
+Last checked: 21 Dec 2026, on `main`; everything is committed. The repo has no git remote, so it exists only on this Mac.
 Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 ## Resume here (updated 21 Dec 2026)
@@ -8,12 +8,10 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** With Gemini down and a pain active, a plain "energy 9" no longer pauses training: committed (rules 1.31.0),
-2138 tests pass, lint clean, tests only (Gemini cannot be made to fail on demand). The dev database is on migration 0022 with 54
-foods. The dev test user still has a safety hold.
-**Uncommitted, from other work:** the OpenRouter provider (`backend/app/llm/openrouter_provider.py`,
-`backend/tests/test_openrouter_provider.py` with 30 tests, `backend/app/main.py`, `.env.example`, parts of `CLAUDE.md`). With it
-in the folder the suite shows 2168.
+**Where we stopped.** The OpenRouter provider is committed, with three bugs fixed after a review: replies over 5 s were cut off, an unexpected
+reply shape crashed the turn, and an unavailable main model (404) never reached the backup. 2181 tests pass, lint clean, never run
+against the live service. The dev database is on migration 0022 with 54 foods. The dev test user still has a safety hold.
+No uncommitted changes.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -23,13 +21,16 @@ in the folder the suite shows 2168.
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2138) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2181) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **Both reply models failed on the last 2 live turns of 21 Dec** (timeouts, 503): the user got the template.
 - **The main reply model is unreliable**: in 3 live turns on 21 Dec `gemini-4-hydrogen` timed out once, gave a 503 then timed
   out once (the backup answered both) and answered once, in 7 s.
 - **Card names can reach the user**: 2 old replies in the dev database say `lift_hold`. Check 20 looks only for ids like `f_1`.
+- **OpenRouter limits:** 50 free requests a day cover all free models together, so the backup does not help then. `deny` is OpenRouter's best
+  knowledge, not a guarantee: add its `zdr` setting before real testers. `IRONPATH_ENV=Production` (capital P) slips past the production
+  checks, here and in `backend/app/auth.py`.
 - **No live proof yet that a reply comes without labels**: resend "Slept badly, energy 9 today" when Gemini answers.
 - **"Slept badly" is not saved** (live 21 Dec): S2 gave no sleep quality once, and the next time one that is no number, so the
   coach asked "How well did you sleep, from 1 to 5?". "Energy 4" with no scale is read as 4 out of 5.
@@ -93,7 +94,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **2138 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **2181 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -321,10 +322,10 @@ Verified on 19 Dec 2026:
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**See a real model reply again.** The last two wording changes (no labels, "got worse at one point") have only been
-seen in tests, because Gemini is overloaded or out of its free quota. Lift the dev user's hold with its card, then resend "Slept
-badly, energy 9 today". Decide first which model to use: Gemini again, or the uncommitted OpenRouter provider (made-up
-test people only). Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
+**See a real model reply, through OpenRouter.** You add `OPENROUTER_API_KEY`, `IRONPATH_LLM=openrouter` and
+`OPENROUTER_DATA_COLLECTION=allow` to `backend/.env` and restart the server (made-up test people only). Then confirm the lift-hold card
+waiting in the dev chat and send "Slept badly, energy 9 today": look for labels, the pain wording, and how long replies take.
+Gemini failed on the last three tries (429 and 503). Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the
