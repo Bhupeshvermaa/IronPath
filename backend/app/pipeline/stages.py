@@ -981,9 +981,18 @@ def _receipts_for_unmatched(out: Recorded, unmatched: dict[tuple[str, str], list
 HOLD_SYMPTOMS = {"BREATHING": "trouble breathing", "WEAKNESS": "sudden weakness"}
 
 
+# Holds the workout logger adds (0028 workout_safety_event): pain on a set, or a note
+LOGGER_HOLDS = {"SET_SEVERE_PAIN": "severe pain logged in a workout", "SET_CHEST_PAIN": "chest pain logged in a workout",
+                "SET_HEAD_PAIN": "head pain logged in a workout", "NOTE_SEVERE_PAIN": "severe pain in a workout note"}
+
+
 def _hold_symptoms(reason_code: str) -> str:
-    codes = [c.removeprefix("S1_") for c in reason_code.split(",") if c.startswith("S1_")]
-    return ", ".join(HOLD_SYMPTOMS.get(c, c.replace("_", " ").lower()) for c in codes) or "a symptom you described"
+    parts = reason_code.split(",")
+    codes = [c.removeprefix("S1_") for c in parts if c.startswith("S1_")]
+    said = [HOLD_SYMPTOMS.get(c, c.replace("_", " ").lower()) for c in codes]
+    if said and "NOTE" in parts:
+        said[-1] += " in a workout note"
+    return ", ".join([*said, *(LOGGER_HOLDS[c] for c in parts if c in LOGGER_HOLDS)]) or "a symptom you described"
 
 
 async def lift_hold_cards(conn: asyncpg.Connection, user_id: UUID, text: str, ex: Extraction | None,

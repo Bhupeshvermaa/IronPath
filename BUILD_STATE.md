@@ -6,10 +6,11 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 ## Resume here (updated 22 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose workout logger slice 2 (Next Up), and wait for my go.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose workout logger slice 3 (Next Up), and wait for my go.
 
-**Where we stopped.** Workout logger slice 1 is built (0027, rules 1.46.0, prompt 1.25): start today's session, log sets offline-safe, finish or
-abandon, no model call. 2903 tests pass, the dev database is on migration 0027 with 54 foods. Next is logger slice 2 (pain on a set, swaps). S2/S8 chat polish is paused (Later):
+**Where we stopped.** Workout logger slices 1 and 2 are built (0027, 0028, rules 1.47.0, prompt 1.25): sessions, sets offline-safe, pain on a
+set (holds at 9/10 or chest or head), swaps, added and removed exercises, encrypted notes read for red flags; no model call. 2946 tests pass,
+the dev database is on migration 0028 with 54 foods. Next is logger slice 3 (the coach's next weights, the S6 pregnancy rule). S2/S8 chat polish is paused (Later):
 only a real data-loss or safety bug reopens it. No more free-tier model benchmarking (Gemini's free tier; the OpenRouter key
 expires on 22 Dec at 19:16): core v0.9 work uses `IRONPATH_LLM=dev`. You are switching it in
 `backend/.env`; at the last check the server still said `provider=gemini`. `134e6d0` is pushed.
@@ -22,7 +23,7 @@ expires on 22 Dec at 19:16): core v0.9 work uses `IRONPATH_LLM=dev`. You are swi
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2903) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2946) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **No live proof that a real model follows prompt 1.25** and says the targets are paused; S8 check 21 blocks the figures either way.
@@ -80,8 +81,9 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
   `/confirmations`, `/memory/items`, `/dashboard`, `/profile` (onboarding), `/facts/{table}/{id}/correct`, `DELETE /facts/{table}/{id}`,
   recommendation responses, `/healthz` (all under `/api/v1`).
 - `backend/app/api/auth_routes.py` + `backend/app/auth.py`: invite-only signup and email one-time-code login.
-- `backend/app/api/workout_routes.py`: the workout logger (`/api/v1/workouts`): today, start, sets, finish, abandon. Its database rules are
-  `db/migrations/0027_workout_logger.sql`; tests in `backend/tests/test_workout_logger.py`.
+- `backend/app/api/workout_routes.py`: the workout logger (`/api/v1/workouts`): today, start, sets (with pain), swaps, added and removed
+  exercises, notes, finish, abandon. Its database rules are `db/migrations/0027_workout_logger.sql` and `0028_workout_pain_notes.sql`
+  (`workout_safety_event()`, the logger's only way to add a hold); tests in `backend/tests/test_workout_logger.py` and `test_workout_pain.py`.
 - `backend/app/pipeline/orchestrator.py`: runs S0–S10 in order. `backend/app/pipeline/stages.py` (S0–S3, S5–S6),
   `backend/app/pipeline/retrieve.py` + `backend/app/pipeline/packet.py` (S4), `backend/app/pipeline/compose.py` (S7),
   `backend/app/pipeline/writeback.py` (S9), `backend/app/status.py` (S10 stream).
@@ -92,11 +94,11 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
   `gemini_provider.py` (with fallbacks), `dev_provider.py` (scripted).
 - `backend/app/config.py` (settings; loads `backend/.env`), `backend/app/db.py` (the `app_api` and `coach_engine`
   pools, RLS `user_tx`), `backend/app/lock.py` (Redis per-user lock), `backend/app/crypto.py` (Fernet for `description_enc`).
-- `db/migrations/0001_*.sql` … `db/migrations/0027_workout_logger.sql`: the schema, with row-level security on every
+- `db/migrations/0001_*.sql` … `db/migrations/0028_workout_pain_notes.sql`: the schema, with row-level security on every
   user table. `db/migrate.py` applies them; `db/dev_service_user.sql` creates the local login role.
 - `db/foods/indian_protein_foods.json` + `db/load_foods.py` + `db/build_foods.py`: the 54-food USDA reference set,
   its loader and its rebuild script.
-- `backend/tests/`: 51 test modules (`test_*.py`, `conftest.py`); `backend/tests/data/s1_labelled.tsv` and
+- `backend/tests/`: 52 test modules (`test_*.py`, `conftest.py`); `backend/tests/data/s1_labelled.tsv` and
   `backend/tests/data/ed_labelled.tsv` are the labelled safety and eating phrase sets.
 - `backend/scripts/`: `create_invite.py`, `gen_secrets.py`, `live_hold_test.sh`, `probe_models.py`, `attempt_stats.sql`.
 - Config and tooling: `.env.example` (template), `backend/.env` (secrets; never read or printed),
@@ -345,6 +347,12 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
+- Workout logger slice 2 (22 Dec; you decided; 0028, rules 1.47.0): pain on a set is a `symptom_reports` row (`source_set_id`) that chat's pain
+  rules read; † 9/10 or more, or chest or head at any score, adds a hold through `workout_safety_event()`, 4/10 or more or sharp or joint lists the
+  swaps with `PAIN_RELIEF_TEXT`; later sets are stored with `after_hold`. `GET …/exercises/{id}/swaps`, `POST …/exercises` (swap or add, only from
+  `library.allowed()`), `DELETE …/exercises/{id}` (409 `has_sets`). Notes (`PUT …/notes`, `finish`'s `notes`) are stored Fernet-encrypted in
+  `notes_enc` and read by S1 (live cues only) and the eating cues; a red adds a `NOTE,…` hold, a strong eating cue enters supportive mode.
+  `backend/tests/test_workout_pain.py`: 44 tests, 49 undo-checks; pain, a hold, a swap, a note and finish over the API on the dev server, no model call.
 - Workout logger slice 1 (22 Dec; you decided; 0027, rules 1.46.0): `backend/app/api/workout_routes.py`. `GET /workouts/today` (in_progress from any day,
   done, ready with the coach's targets and the last completed comparable session, rest_day, not_started, or the plan screen's blocked state),
   `POST /workouts` (refused on hold, pending clearance, pregnancy, no safe exercises, an unstarted plan, a second open session), `PUT` and `DELETE
@@ -393,10 +401,9 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
 1. **Chat after a later pregnancy:** built 22 Dec (Built & Working).
 2. **The workout logger** (offline set logging from the start), in four slices:
    1. **Today, start, sets, finish:** built 22 Dec (Built & Working).
-   2. **Pain on a set and swaps (next):** `pain_score`/`pain_region` on a set (today a 422) go through the same safety rules as chat (a 9 or 10 is
-      red, a flagging pain swaps the movement), the substitutes the plan lists, adding or removing an exercise, and session notes (they need the
-      S1 lexicon first, today a 422).
-   3. **Review and target weights:** the coach's next weight from the logged sets (`training.next_load`), shown on today's screen, and the S6
+   2. **Pain on a set, swaps, notes:** built 22 Dec (Built & Working). For the doctor (†): pain in the chest or head on a set holds at any score;
+      the stop text; a negated or someone else's S1 cue in a note adds no hold (chat with S2 down would hold).
+   3. **Review and target weights (next):** the coach's next weight from the logged sets (`training.next_load`), shown on today's screen, and the S6
       pregnancy rule (†, doctor's review) before any progress is suggested.
    4. **Cardio** on the same screen.
 
@@ -405,6 +412,8 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
   exercise ids only for today's, so a client cannot start a missed day yet.
 - **Chat's progress rules read open sessions** (`stages._session_progressions`: completed and in_progress); the logger's "last time" reads completed
   only. Settle in logger slice 3.
+- **Pain on a set uses the sync time** as `reported_at` (no client time yet), so a set queued offline for a day counts its pain from the sync.
+- **A note is not read for pain facts**: "knee 5/10" in a note saves nothing (the answer says to tell the coach in chat).
 - **A finished session is corrected only set by set** through `/facts/exercise_sets/{id}/correct`; the logger refuses changes once it is closed.
 - **Targets after supportive mode ends** (22 Dec): a user who started the plan alone has no way to get targets later; `POST /plan/assessment` answers
   `plan_started`. Needs a way to add targets to a running plan.

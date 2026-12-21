@@ -108,7 +108,8 @@ class Settings:
     # 1.44.0: the limits for adjusted targets (domain/energy.py, stage 6 slice 4)
     # 1.45.0: chat hides a started target that the user's health no longer allows (S8 check 21)
     # 1.46.0: the workout logger (0027): set ranges, the start gate and the clock rules (workout_routes.RULES)
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.46.0"))
+    # 1.47.0: pain on a set, swaps and notes in the workout logger (0028): holds at 9/10 or chest or head, note checks
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.47.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))

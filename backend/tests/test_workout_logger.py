@@ -101,11 +101,6 @@ def test_numbers_outside_the_ranges_are_refused(body):
         wr.SetIn(**{"idempotency_key": "k" * 8, "session_exercise_id": uuid4(), "set_index": 1, "reps": 10, **body})
 
 
-def test_pain_waits_for_slice_2():
-    assert bad("bodyweight", "pain_not_yet", reps=10, pain_score=5) == wr.NOT_YET
-    bad("bodyweight", "pain_not_yet", reps=10, pain_region="knee")
-
-
 # ---------- the endpoints ----------
 @pytest.fixture
 def user(db, client, owner):
@@ -389,7 +384,7 @@ async def test_finishing(user, db):
     assert (await u.post(f"{W}/{s.id}/finish", {}, 409))["code"] == "no_sets"               # a removed set does not count
     await s.set(squat, 1, load=16, load_unit="kg", reps=12)
     for body in ({"finished_at": now(minutes=6)}, {"finished_at": now(minutes=-51)}, {"finished_at": "2026-12-22T07:30:00"},
-                 {"session_rpe": 11}, {"session_rpe": 0}, {"notes": "felt fine"}):
+                 {"session_rpe": 11}, {"session_rpe": 0}, {"notes": ""}):
         assert (await u.client.post(f"{W}/{s.id}/finish", json=body, headers=u.h)).status_code == 422
     at = now(minutes=-2)
     done = await u.post(f"{W}/{s.id}/finish", {"finished_at": at, "session_rpe": 7})
