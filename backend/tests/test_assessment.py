@@ -125,7 +125,8 @@ async def test_preview_stores_facts_estimates_and_a_proposed_target(db, client):
     uid, h = await _new(db, client)
     r = await client.get(URL, headers=h)
     assert r.json() == {"state": "not_started", "inputs": {"occupation_activity": None, "avg_steps": None},
-                        "estimates": {"bmr": None, "tdee": None}, "targets": None, "notes": [], "based_on": []}
+                        "estimates": {"bmr": None, "tdee": None}, "targets": None, "notes": [], "based_on": [],
+                        "started_on": None}
     r = await client.post(URL, json={"occupation_activity": "light", "avg_steps": 8200}, headers=h)
     assert r.status_code == 200, r.text
     got = r.json()
@@ -142,7 +143,8 @@ async def test_preview_stores_facts_estimates_and_a_proposed_target(db, client):
     t = got["targets"]
     assert t["kind"] == "REC" and t["value"] == {
         "kcal": want.targets.kcal, "protein_g": want.targets.protein_g, "fat_g": want.targets.fat_g,
-        "carbs_g": want.targets.carbs_g, "floor_applied": False, "status": "proposed", "rationale": want.targets.rationale}
+        "carbs_g": want.targets.carbs_g, "floor_applied": False, "status": "proposed", "rationale": want.targets.rationale,
+        "suggested": None}
     # every id resolves, with the kind it was given
     refs = {got["inputs"]["avg_steps"]["ref"]: "FACT", got["estimates"]["bmr"]["ref"]: "EST",
             got["estimates"]["tdee"]["ref"]: "EST", t["ref"]: "REC", **{b: "FACT" for b in got["based_on"]}}
@@ -154,8 +156,11 @@ async def test_preview_stores_facts_estimates_and_a_proposed_target(db, client):
         ev = await c.fetchrow("SELECT * FROM coaching_events WHERE id = $1", row["event_id"])
     assert {str(i) for i in row["basis_estimate_ids"]} == {got["estimates"][k]["ref"] for k in ("bmr", "tdee")}
     assert (ev["trigger_type"], ev["domain_decisions"][0]["reason_codes"]) == ("plan_request", ["TARGETS_PROPOSED"])
-    # no recommendations row until the start flow exists: /recommendations/{id}/respond would mark it active
-    assert (await _count(db, uid))["recommendations"] == 0
+    async with user_tx(db.api, uid) as c:                         # its own recommendation, in the same status (0026)
+        rec = await c.fetchrow("SELECT * FROM recommendations")
+    assert (rec["rec_type"], rec["status"], str(rec["nutrition_target_id"]), rec["payload"]["kcal"], rec["payload"]["chosen"]) == (
+        "nutrition_target", "proposed", t["ref"], t["value"]["kcal"], None)
+    assert {str(b) for b in rec["based_on"]} == set(got["based_on"])
 
 
 @needs_db
@@ -216,7 +221,8 @@ async def test_pregnancy_after_clearance_matches_what_chat_says(db, client, owne
             pkt = await build_packet(c, uid, ["nutrition_question"], date.today())
             return next((i["value"] for i in pkt.items if i["type"] == "nutrition_target"), None)
         assert await target_item() is None                        # a proposed target is not the user's target yet
-        await c.execute("UPDATE nutrition_targets SET status = 'active' WHERE user_id = $1 AND status = 'proposed'", uid)
+        for table in ("nutrition_targets", "recommendations"):
+            await c.execute(f"UPDATE {table} SET status = 'active' WHERE user_id = $1 AND status = 'proposed'", uid)
         assert await target_item() == {"kcal": v["kcal"]}         # and once started, no protein reaches the coach
     r = await client.post(URL, json={"occupation_activity": "heavy"}, headers=h)
     assert (r.status_code, r.json()["detail"]["code"]) == (409, "plan_started")

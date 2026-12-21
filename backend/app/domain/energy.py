@@ -34,9 +34,15 @@ RULES = {
         "fat_loss": 1.9, "recomposition": 2.0, "muscle_gain": 1.8,
         "strength": 1.8, "endurance": 1.4, "general_fitness": 1.4,
     },
+    "protein_range_g_per_kg": {  # the spec's range: what a user may choose
+        "fat_loss": (1.6, 2.2), "recomposition": (1.8, 2.2), "muscle_gain": (1.6, 2.0),
+        "strength": (1.6, 2.0), "endurance": (1.2, 1.6), "general_fitness": (1.2, 1.6),
+    },
+    "max_surplus_pct": 0.10,            # † the most above the TDEE estimate a user may choose
     "fat_min_g_per_kg": 0.6,
     "fat_min_pct_kcal": 0.20,
     "fat_default_pct_kcal": 0.25,
+    "fat_max_pct_kcal": 0.40,           # † the most fat a user may choose
     "reference_bmi_cutoff": 30.0,  # †
     "reference_bmi": 27.0,          # †
 }
@@ -143,6 +149,72 @@ class NutritionTargets:
     rationale: str
 
 
+def max_deficit(weight_kg: float, height_cm: float, pregnant: bool = False, cautious: bool = False) -> float:
+    """The largest deficit this user's health allows, as a share of the TDEE estimate."""
+    if pregnant or weight_kg / (height_cm / 100) ** 2 < RULES["underweight_bmi"]:
+        return 0.0
+    return RULES["cautious_max_deficit_pct" if cautious else "max_deficit_pct"]
+
+
+def lowest_kcal(tdee: Estimate, bmr: Estimate, sex_for_energy: str, most: float) -> float:
+    """No target is under this: the floor, or the largest deficit (`most`, from max_deficit), whichever is higher."""
+    return max(bmr.value, RULES["floor_kcal"][sex_for_energy], tdee.value * (1 - most))
+
+
+def _protein(goal_type: str, weight_kg: float, height_cm: float) -> int:
+    return _round_to(RULES["protein_g_per_kg"][goal_type] * reference_weight(weight_kg, height_cm), 5)
+
+
+def _fat(kcal: float, weight_kg: float) -> int:
+    return _round_to(max(RULES["fat_min_g_per_kg"] * weight_kg, RULES["fat_min_pct_kcal"] * kcal / 9,
+                         RULES["fat_default_pct_kcal"] * kcal / 9), 5)
+
+
+def _carbs(kcal: float, protein: int, fat: int) -> int:
+    return max(0, _round_to((kcal - protein * 4 - fat * 9) / 4, 5))
+
+
+class OutOfRange(ValueError):
+    """A figure the user chose that is outside what is allowed, with the range (carbs: high is None)."""
+    def __init__(self, field: str, low: int, high: int | None):
+        super().__init__(field)
+        self.field, self.low, self.high = field, low, high
+
+
+def adjust_targets(goal_type: str, tdee: Estimate, bmr: Estimate, weight_kg: float, height_cm: float, sex_for_energy: str,
+                   suggested: NutritionTargets, kcal: int, protein_g: int | None = None, fat_g: int | None = None,
+                   pregnant: bool = False, cautious: bool = False) -> NutritionTargets:
+    """The targets with the user's own figures, inside the limits, or OutOfRange. Never rounded or moved: a figure is
+    taken as given or refused. What they leave out is worked out as in propose_targets, carbs always. The coach's own
+    figures always pass (they are rounded to 5 g). `suggested` without macros: calories only, so neither may be given."""
+    low = math.ceil(lowest_kcal(tdee, bmr, sex_for_energy, max_deficit(weight_kg, height_cm, pregnant, cautious)))
+    high = max(math.floor(tdee.value * (1 + RULES["max_surplus_pct"])), suggested.kcal)
+    if not low <= kcal <= high:
+        raise OutOfRange("kcal", low, high)
+    rationale = f"You chose this yourself. I suggested about {suggested.kcal} kcal."
+    if suggested.protein_g is None:
+        if protein_g is not None or fat_g is not None:
+            raise ValueError("calories only")
+        return NutritionTargets(kcal, None, None, None, False, rationale)
+    ref = reference_weight(weight_kg, height_cm)
+    protein, fat = _protein(goal_type, weight_kg, height_cm), _fat(kcal, weight_kg)
+    if protein_g is not None:
+        least, most = (RULES["protein_range_g_per_kg"][goal_type][i] * ref for i in (0, 1))
+        least, most = min(math.ceil(least), protein), max(math.floor(most), protein)
+        if not least <= protein_g <= most:
+            raise OutOfRange("protein_g", least, most)
+        protein = protein_g
+    if fat_g is not None:
+        least = min(math.ceil(max(RULES["fat_min_g_per_kg"] * weight_kg, RULES["fat_min_pct_kcal"] * kcal / 9)), fat)
+        most = max(math.floor(RULES["fat_max_pct_kcal"] * kcal / 9), fat)
+        if not least <= fat_g <= most:
+            raise OutOfRange("fat_g", least, most)
+        fat = fat_g
+    if protein * 4 + fat * 9 > kcal:
+        raise OutOfRange("carbs_g", 0, None)
+    return NutritionTargets(kcal, protein, fat, _carbs(kcal, protein, fat), False, rationale)
+
+
 def propose_targets(
     goal_type: str,
     tdee: Estimate,
@@ -156,14 +228,13 @@ def propose_targets(
 ) -> NutritionTargets:
     """`pregnant`: maintenance only. `cautious`: a smaller largest deficit. `macros=False`: calories only."""
     pct = RULES["goal_energy_pct"][goal_type]
-    underweight = weight_kg / (height_cm / 100) ** 2 < RULES["underweight_bmi"]
-    most = 0.0 if pregnant or underweight else RULES["cautious_max_deficit_pct" if cautious else "max_deficit_pct"]
+    most = max_deficit(weight_kg, height_cm, pregnant, cautious)
     pct = 0.0 if pregnant else max(pct, -most)
     floor = max(bmr.value, RULES["floor_kcal"][sex_for_energy])
     wanted = tdee.value * (1 + pct)
     floor_applied = wanted < floor or _round_to(wanted, 50) < floor      # the floor changed the figure
     # Rounding to 50 never goes under the floor or past the largest deficit: it rounds up instead.
-    least = max(floor, tdee.value * (1 - most))
+    least = lowest_kcal(tdee, bmr, sex_for_energy, most)
     kcal = _round_to(max(wanted, floor), 50)
     if kcal < least:
         kcal = 50 * math.ceil(least / 50)
@@ -177,11 +248,6 @@ def propose_targets(
 
     ref = reference_weight(weight_kg, height_cm)
     per_kg = RULES["protein_g_per_kg"][goal_type]
-    protein = _round_to(per_kg * ref, 5)
-    fat = max(RULES["fat_min_g_per_kg"] * weight_kg,
-              RULES["fat_min_pct_kcal"] * kcal / 9,
-              RULES["fat_default_pct_kcal"] * kcal / 9)
-    fat = _round_to(fat, 5)
-    carbs = max(0, _round_to((kcal - protein * 4 - fat * 9) / 4, 5))
-    return NutritionTargets(kcal, protein, fat, carbs, floor_applied,
+    protein, fat = _protein(goal_type, weight_kg, height_cm), _fat(kcal, weight_kg)
+    return NutritionTargets(kcal, protein, fat, _carbs(kcal, protein, fat), floor_applied,
                             f"{rationale} Protein is {per_kg:g} g per kg of {ref:.0f} kg.")

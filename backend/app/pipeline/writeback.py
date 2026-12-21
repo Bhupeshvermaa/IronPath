@@ -188,6 +188,7 @@ async def s9_write(conn: asyncpg.Connection, t: TurnRecord, lock_still_held) -> 
         old = await conn.fetchval(
             "SELECT id FROM recommendations WHERE user_id = $1 AND domain = $2 AND rec_type = $3 "
             "AND status IN ('active','proposed') AND event_id <> $4 "
+            "AND plan_id IS NULL AND nutrition_target_id IS NULL "        # those follow their plan or target (0026)
             "AND ($3 <> 'referral' OR (payload->>'region') IS NOT DISTINCT FROM $5) "
             "ORDER BY valid_from DESC, id DESC LIMIT 1",
             t.user_id, r["domain"], r["type"], t.event_id, region)

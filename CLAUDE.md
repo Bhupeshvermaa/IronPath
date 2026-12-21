@@ -198,8 +198,7 @@ guarantees.
   `assess()` on today's facts again and shows no figures when they no longer match (`outdated`). Clearance pending: estimates only.
   Pregnancy: maintenance only (†). A PAR-Q+ yes, also once cleared, or a medical constraint: at most a † 10% deficit. BMI under † 18.5: no deficit.
   While a `MEDICAL_CONSTRAINTS` constraint is active the target holds calories only (0023), because prompt rule 17 gives no protein amount.
-  Supportive mode: no figures, nothing worked out. Rounding never goes below the floor or past the largest deficit. No `recommendations`
-  row is written for targets until the start flow exists: `/recommendations/{id}/respond` would mark it active without starting anything.
+  Supportive mode: no figures, nothing worked out. Rounding never goes below the floor or past the largest deficit.
 - **One exercise library, one filter** (decided 22 Dec; 0024, `domain/library.py`): 48 exercises; names and `library_key` from `data/seed/v2`
   where it has them, but instructions, equipment words and pain tags are ours. `EQUIPMENT` and `PAIN_TAGS` match 0024's CHECKs: change both.
   Choose exercises only through `library.allowed()` (and `training.substitute()`): a gym stores no equipment fact, so `available_kit()` gives it
@@ -216,7 +215,16 @@ guarantees.
   left out and said, never filled. GET builds it again and shows no plan when the facts no longer give it (`outdated`). No plan during a hold, a
   pending clearance, pregnancy (†) or a pain or injury no tag covers. Pain is `active_pain` plus, until resolved, the movements the user named and
   the region of an injury with none named (†). Beginners get at most 4 days, others 6. † Templates, `ORDER` (every `library_key` once), sets,
-  reps, rest and times are for expert sign-off. No `recommendations` row for a plan until the start flow exists (the accept trap).
+  reps, rest and times are for expert sign-off.
+- **A plan or target and its recommendation always have the same status** (decided 22 Dec; 0026 checks it at commit, whatever wrote it).
+  Only the routes in `plan_routes.py` change them; `/recommendations/{id}/respond` answers 409 for them, and for accepting chat's `plan_change` or
+  `target_change`, which nothing applies yet. Their own rec types (`training_plan`, `nutrition_target`); S9 never replaces a linked row.
+  `POST /plan/targets/adjust` takes the user's figures or refuses them with the range (`energy.adjust_targets`), never moves them: carbs are the rest,
+  calories only under a medical constraint, at most † 10% above TDEE and † 40% fat. The coach's row becomes `modified` with the diff in `user_edit`;
+  the new pair keeps the coach's figures (`payload.suggested`). Freshness compares `suggested` with today's `assess()`, then the edit with today's
+  limits: an edit alone is never `outdated`. `POST /plan/start` locks the `users` row, checks everything again and makes plan, targets and both
+  recommendations active, or nothing; refused in pregnancy (†); in supportive mode the plan starts alone. Once started, only a health change
+  hides the figures (`assessment.still_fits`), never a new weight.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -250,7 +258,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 2786 passing when both are set.
+  Expect 2818 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -318,7 +326,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The client app (and CORS), re-extraction job for `s2_status='failed'` turns, adjusting targets and starting the plan, workout
+The client app (and CORS), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets, workout
 logger and meal endpoints, weekly review job, the dashboard's Today, Food and Week cards, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until

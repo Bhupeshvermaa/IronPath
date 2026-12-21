@@ -778,6 +778,7 @@ async def dashboard(user: UUID = Depends(current_user), d: Deps = Depends(deps))
         rec = await conn.fetchrow(
             "SELECT id, domain, rec_type, payload, rationale, based_on, status, valid_from FROM recommendations "
             "WHERE user_id = $1 AND status IN ('proposed','active') AND (valid_until IS NULL OR valid_until > now()) "
+            "AND plan_id IS NULL AND nutrition_target_id IS NULL "      # the plan and targets have their own screen
             "AND NOT ($2 AND domain = 'nutrition') ORDER BY valid_from DESC, id DESC LIMIT 1", user, u["supportive"])
         series = {} if u["supportive"] else await weight_points(conn, user, u["today"])
         waist = await conn.fetchrow(
@@ -1008,6 +1009,13 @@ async def undo(table: str, fact_id: UUID, user: UUID = Depends(current_user), d:
         raise HTTPException(404)
 
 
+_PLAN = "/api/v1/plan"
+ANSWER_AT = {"plan": {"accept": [f"{_PLAN}/start"], "modify": [f"{_PLAN}/training"], "reject": [f"{_PLAN}/training"]},
+             "target": {"accept": [f"{_PLAN}/start"], "modify": [f"{_PLAN}/targets/adjust"],
+                        "reject": [f"{_PLAN}/targets/adjust", f"{_PLAN}/assessment"]}}
+NOT_APPLIED_YET = ("plan_change", "target_change")
+
+
 class RespondIn(BaseModel):
     action: Literal["accept", "modify", "reject"]
     edit: dict[str, Any] | None = None
@@ -1016,13 +1024,23 @@ class RespondIn(BaseModel):
 @router.post("/recommendations/{rec_id}/respond")
 async def respond(rec_id: UUID, body: RespondIn, user: UUID = Depends(current_user),
                   d: Deps = Depends(deps)) -> dict[str, str]:
+    """Answers a proposed recommendation. The proposed plan and targets are answered only by the plan routes, which
+    change them together (0026), and nothing applies chat's plan_change or target_change yet: marking one of those
+    active here would say a change was made that was not."""
     new_status = {"accept": "active", "modify": "modified", "reject": "rejected"}[body.action]
     async with user_tx(d.db.api, user) as conn:
-        status = await conn.execute(
-            "UPDATE recommendations SET status = $2, responded_at = now(), user_edit = $3 "
-            "WHERE id = $1 AND status = 'proposed'", rec_id, new_status, body.edit)
-    if status != "UPDATE 1":
-        raise HTTPException(409, "recommendation is no longer proposed")
+        r = await conn.fetchrow("SELECT rec_type, status::text AS status, plan_id, nutrition_target_id FROM recommendations "
+                                "WHERE id = $1 FOR UPDATE", rec_id)
+        if r is not None and (r["plan_id"] or r["nutrition_target_id"]):
+            use = ANSWER_AT["plan" if r["plan_id"] else "target"][body.action]
+            raise HTTPException(409, {"code": "use_plan_routes", "use": use,
+                                      "message": "Your plan and targets are changed and started on the plan screen."})
+        if r is None or r["status"] != "proposed":
+            raise HTTPException(409, "recommendation is no longer proposed")
+        if r["rec_type"] in NOT_APPLIED_YET and body.action != "reject":
+            raise HTTPException(409, {"code": "not_available_yet", "message": "This change can't be applied yet."})
+        await conn.execute("UPDATE recommendations SET status = $2, responded_at = now(), user_edit = $3 WHERE id = $1",
+                           rec_id, new_status, body.edit)
     return {"id": str(rec_id), "status": new_status}
 
 

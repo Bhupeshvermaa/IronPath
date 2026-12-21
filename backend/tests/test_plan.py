@@ -231,7 +231,7 @@ async def _constraint(db, uid, kind, region=None, moves=(), intensity=None):
 @needs_db
 async def test_the_plan_is_saved_as_a_proposal_and_read_back(db, client, rows):
     uid, h = await _new(db, client, goal="muscle_gain")
-    empty = {"state": "not_started", "plan": None, "left_out": [], "notes": [], "based_on": []}
+    empty = {"state": "not_started", "plan": None, "left_out": [], "notes": [], "based_on": [], "started_on": None}
     assert (await client.get(URL, headers=h)).json() == empty
     r = await client.post(URL, headers=h)
     assert r.status_code == 200, r.text
@@ -256,7 +256,9 @@ async def test_the_plan_is_saved_as_a_proposal_and_read_back(db, client, rows):
     assert (row["version"], row["provenance"], row["valid_from"], row["trigger_type"]) == (1, "recommendation", None, "plan_request")
     assert row["domain_decisions"][0]["reason_codes"] == ["PLAN_PROPOSED"]
     assert not any(i["type"] == "planned_session" for i in pkt.items)          # not the user's plan until they start it
-    assert (await _count(db, uid))["recommendations"] == 0                     # the accept trap: slice 4
+    async with user_tx(db.api, uid) as c:                                      # its own recommendation, in the same status
+        rec = await c.fetchrow("SELECT rec_type, status::text, plan_id FROM recommendations")
+    assert (rec["rec_type"], rec["status"], str(rec["plan_id"])) == ("training_plan", "proposed", got["plan"]["ref"])
 
 
 @needs_db
@@ -355,7 +357,8 @@ async def test_no_plan_when_health_says_wait(db, client, why):
     before = await _count(db, uid)
     for r in (await client.get(URL, headers=h), await client.post(URL, headers=h), await client.get(URL, headers=h)):
         assert r.status_code == 200 and r.json() == {
-            "state": why, "plan": None, "left_out": [], "notes": [BLOCKED_NOTES[why]], "based_on": []}
+            "state": why, "plan": None, "left_out": [], "notes": [BLOCKED_NOTES[why]], "based_on": [],
+            "started_on": None}
     assert await _count(db, uid) == before
     async with user_tx(db.api, uid) as c:                                      # the old proposal can no longer be started
         assert await c.fetchval("SELECT status::text FROM workout_plans WHERE id = $1::uuid", old) == "expired"
@@ -400,7 +403,9 @@ async def test_refusals_write_nothing(db, client, redis, owner):
     await redis.delete(f"lock:user:{uid3}")
     assert (await _count(db, uid2), await _count(db, uid3)) == (before, before)
     await client.post(URL, headers=h3)
-    await owner.execute("UPDATE workout_plans SET status = 'active' WHERE user_id = $1", uid3)
+    async with owner.transaction():
+        for table in ("workout_plans", "recommendations"):
+            await owner.execute(f"UPDATE {table} SET status = 'active' WHERE user_id = $1", uid3)
     before = await _count(db, uid3)
     r = await client.post(URL, headers=h3)
     assert (r.status_code, r.json()["detail"]["code"]) == (409, "plan_started") and await _count(db, uid3) == before
