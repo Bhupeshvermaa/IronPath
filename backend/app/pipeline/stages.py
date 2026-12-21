@@ -496,6 +496,9 @@ def score_questions(active: list[dict[str, Any]]) -> list[str]:
 UNCLEAR_PAIN_QUESTION = "A dull ache in the muscle that eases as you warm up, or sharp or joint pain?"   # spec §1B
 
 
+# Asked when a score cannot be put on the 1-to-5 scale these are stored on (recovery.to_five).
+WELLNESS_QUESTIONS = {"energy": "How is your energy, from 1 to 5?", "stress": "How is your stress, from 1 to 5?",
+                      "sleep_quality": "How well did you sleep, from 1 to 5?"}
 WHERE_QUESTION = "Where does it hurt, and how bad is it from 0 to 10?"
 
 
@@ -764,9 +767,9 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
             continue
         payload.pop("description_enc", None)     # only ciphertext made here may reach that column
         if "description" in payload and f.table in ("health_constraints", "symptom_reports"):
-            text = str(payload.pop("description"))
+            described = str(payload.pop("description"))      # not `text`: that is the user's message
             if cipher is not None:
-                payload["description_enc"] = FieldCipher.as_pg_bytea_literal(cipher.encrypt(text))
+                payload["description_enc"] = FieldCipher.as_pg_bytea_literal(cipher.encrypt(described))
             else:   # only the dev provider may run without FERNET_KEY (app.auth.startup_problems)
                 log.warning("s3_record: no FERNET_KEY, %s description not stored", f.table)
         # defaults use the user's own clock: a 00:30 log in India must not land on the previous day
@@ -780,6 +783,14 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
             if not payload.get("local_date"):
                 payload["local_date"] = today_iso
         elif f.table == "recovery_logs":
+            for name in [n for n in WELLNESS_QUESTIONS if payload.get(n) is not None]:
+                score = recovery.to_five(name, payload.pop(name), text or f.span)
+                if score is None:                 # the rest of the log is still stored
+                    out.clarifications.append(WELLNESS_QUESTIONS[name])
+                else:
+                    payload[name] = score
+            if not any(v is not None for k, v in payload.items() if k != "local_date"):
+                continue
             if not payload.get("local_date"):
                 payload["local_date"] = today_iso
         elif f.table == "food_logs":

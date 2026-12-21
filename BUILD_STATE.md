@@ -8,9 +8,9 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** A 9 or 10 is red with an active pain, or after a score question, also when S2 reports no pain or is down:
-committed (rules 1.27.0, prompt 1.20), 1974 tests pass, lint clean, live turn right. That turn also showed that "energy 9"
-cannot be saved: see Next Up. The dev database is on migration 0022 with 54 foods. No uncommitted changes.
+**Where we stopped.** Energy, stress and sleep quality told out of 10 are stored from 1 to 5, and one bad score loses nothing else:
+committed (rules 1.28.0, prompt 1.20), 2022 tests pass, lint clean, live turn right. That turn also showed internal labels
+(`e_1`, `f_3`) in the reply: see Next Up. The dev database is on migration 0022 with 54 foods. No uncommitted changes.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -20,14 +20,15 @@ cannot be saved: see Next Up. The dev database is on migration 0022 with 54 food
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1974) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2022) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **Both reply models failed on the last 2 live turns of 21 Dec** (timeouts, 503): the user got the template.
 - **The main reply model is unreliable**: in 3 live turns on 21 Dec `gemini-4-hydrogen` timed out once, gave a 503 then timed
   out once (the backup answered both) and answered once, in 7 s.
-- **"Energy 9" cannot be saved** (live 21 Dec): the database takes energy from 1 to 5, so the fact is refused and the coach asks
-  "Could you say that again: "energy 9 today"?", which fails again. The question also showed twice, in the reply and below it.
+- **Internal labels reach the user** (live 21 Dec): "Your readiness today is estimated as green based on e_1, and your energy level is
+  logged as 5 based on f_3." 18 of the 63 stored coach replies in the dev database hold such a label. No S8 check looks for them.
+- **"Slept badly" is not saved** (live 21 Dec): S2 gave no sleep quality for it. "Energy 4" with no scale is read as 4 out of 5.
 - **A first pain S2 does not report can still hide a 9**, outside S1's fixed wordings and the coach's questions. Two scores S2 swaps
   between two pains are not noticed either.
 - **False alarms with an active pain**: "I'd rate that workout a 9" stops training when S2 links the 9 to nothing. Each such turn
@@ -88,7 +89,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **1974 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **2022 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -303,14 +304,17 @@ Verified on 19 Dec 2026:
 - A 9 or 10 is red with an active pain or after a score question, also when S2 reports no pain or is down (21 Dec; you decided;
   rules 1.27.0). 35 tests, 13 undo-checks. Live: "Slept badly, energy 9 today" with an active knee pain did not stop training. The
   red side is covered by tests only.
+- Energy, stress and sleep quality told out of 10 are stored from 1 to 5, and a bad score no longer loses the sleep hours beside it
+  (21 Dec; you decided; rules 1.28.0). 48 tests, 12 undo-checks. Live: "energy 9 today" was stored as 5 and not asked again.
+- A symptom's description no longer replaces the message when the app looks for a body part (a mistake from `f441480`).
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**Save "energy 9".** Users will score energy (and stress) out of 10, but the database takes 1 to 5. Decide the rule first: convert
-only when the user says "out of 10" or gives 6 or more, or ask "from 1 to 5?". The coach must not ask for the same words
-again. Do not send S2 only the coach's last message (tried 21 Dec: short answers and body parts were lost). Also waiting on
-you: what Undo restores, and where cuisine (stage 4) is stored.
+**No internal labels in a reply.** S8 should reject (or strip) `e_1`, `f_3` and the like in every text the user sees, and the prompt
+should say that ids go only in `claims`. Check first which kinds of id leak and whether stripping leaves a readable sentence. Do
+not send S2 only the coach's last message (tried 21 Dec: short answers and body parts were lost). Also waiting on you: what
+Undo restores, and where cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the
