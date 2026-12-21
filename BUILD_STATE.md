@@ -1,6 +1,6 @@
 # Iron Path — build state
 
-Last checked: 21 Dec 2026, on `main`; the 19 Dec cleanup and the 21 Dec date-correction fix are committed (not pushed).
+Last checked: 21 Dec 2026, on `main`; everything is committed. The repo has no git remote, so it exists only on this Mac.
 Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 ## Resume here (updated 21 Dec 2026)
@@ -8,8 +8,8 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** The 19 Dec cleanup and the 21 Dec date-correction fix are done, verified (1545 tests pass, lint
-clean) and committed as two commits. The dev database is on migration 0021 with 54 foods. No uncommitted changes.
+**Where we stopped.** The pain-score fix in the reply checker is done, verified (1557 tests pass, lint clean) and
+committed. The dev database is on migration 0021 with 54 foods. No uncommitted changes.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -19,10 +19,12 @@ clean) and committed as two commits. The dev database is on migration 0021 with 
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1545) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1557) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
-- **No chat turn has been run live since the dev database was migrated** (21 Dec, 0016–0021). Covered by tests only.
+- **The main reply model can be slow**: `gemini-4-hydrogen` timed out at 11 s on one live turn and took 7 s on the next (21 Dec).
+- **Telling the coach the same weight twice in one day** stores two current weigh-ins (seen live 21 Dec, two separate
+  messages). Not checked: whether the trend or the dashboard counts both.
 - **Correcting `local_date` does not move `measured_at`** (or the reverse): a client must send both.
 - **Live chat uses the free-tier Gemini key** (`provider=gemini`): about 20 reasoning-model requests a day, then 429s
   and template fallbacks. Never put real user data through it.
@@ -68,7 +70,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **1545 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **1557 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -233,13 +235,21 @@ Verified on 19 Dec 2026:
   schema; 5 undo-checks each fail a test. Checked live over HTTP with a throwaway user, `throwaway-date-check@test.local`,
   left in the dev database.
 
-Covered by tests, not re-checked live today: auth flow, chat pipeline end to end (scripted LLM), safety holds,
-supportive nutrition mode, S8 validator checks 1–17, load steps, diet rules.
+- One live chat turn on the migrated dev database (21 Dec, Gemini, throwaway user, 19 s): a weight and a sharp 5/10 knee
+  pain when squatting were stored right (sharp, squat, onset 18 Dec); training MODIFY swapped the squat; the pain-relief
+  card was attached; the stream finished and `/coach/history` returned both messages. The reply text was the template.
+- Pain scores in replies (21 Dec, rules 1.16.0). S8 reads "5 out of 10" or "5/10" citing a symptom as the 5 on its scale;
+  a wrong score, one for a pain the user never scored, or an uncited "N out of 10" is refused. 12 tests, 4 undo-checks.
+  Live resend: the main model's own reply passed S8 first time (10 s), but it did not mention the score, so the fix
+  itself is proven by tests only.
+
+Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**One live chat turn on the migrated dev database.** Send one message as a fake user, watch the stream finish and read
-the reply back from `/coach/history`; fix whatever breaks. It uses the free-tier Gemini key, so fake data only. Waiting
-on you for the client: the SSE auth strategy, what Undo restores, and where cuisine (stage 4) is stored.
+**Let a browser open the reply stream.** The browser's `EventSource` cannot send the bearer header that
+`GET /coach/stream/{id}` needs, so no client can stream yet. First your decision: read the stream with `fetch` (no server
+change; recommended to try first) or a short-lived stream ticket. Then the smallest page or test that shows one streamed
+reply. Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the

@@ -23,7 +23,10 @@ from .energy import RULES as ENERGY_RULES
 # be repeated as stored, never raised or invented (spec §1B supplements).
 UNIT = (r"(?:kg|lbs?|cm|kcals?|g|h|hrs?|hours?|min|mins|minutes|%|/10|/5|mg|mcg|µg|ug|iu|ml"
         r"|capsules?|caps|tablets?|tabs?|scoops?|sachets?|drops?)")
+# "5 out of 10", "5/10": a score and its scale. Citing a symptom, only the score is a claim (1.16.0).
+SCORE_OF_TEN = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s*(?:/|out\s+of)\s*10(?![\d.]*\d)", re.I)
 QUANTITY_PATTERNS = [
+    SCORE_OF_TEN,
     re.compile(rf"(?<![\w.])\d[\d,]*(?:\.\d+)?\s*{UNIT}(?![a-z])", re.I),
     re.compile(r"(?<![\w.])\d+(?:\.\d+)?\s*[x×]\s*\d+", re.I),
     re.compile(r"\bRIR\s*\d+", re.I),
@@ -716,8 +719,11 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
         if item is None:
             v.append(f"UNKNOWN_ALIAS: {ref}")
             continue
-        nums = _numbers(text)
+        scored = item.get("type") == "symptom" and SCORE_OF_TEN.search(text)
+        nums = _numbers(SCORE_OF_TEN.sub(r"\1", text) if scored else text)
         targets = _item_numbers(item)
+        if scored and not targets:                         # the user gave no score, so none can be cited
+            v.append(f"MISMATCH: '{text}' vs {ref}")
         # reductions are written as positive numbers ("40% fewer sets" for sets_change_pct -40)
         if nums and targets and not all(any(_close(n, t) or _close(n, abs(t)) for t in targets) for n in nums):
             v.append(f"MISMATCH: '{text}' vs {ref}")

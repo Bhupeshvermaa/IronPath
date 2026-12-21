@@ -77,7 +77,8 @@ class Settings:
     # 1.13.0: a pain's stated onset ("for three weeks", symptom_reports.onset_date) counts toward the referral's 7 days
     # 1.14.0: sharp or joint pain flags whatever its score; 9/10 or more from S2 is red (S2_SEVERE_PAIN)
     # 1.15.0: a flagging pain swaps the movements that bring it on (symptom_reports.provoking_movements), not its region
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.15.0"))
+    # 1.16.0: S8 reads "5 out of 10" as a cited symptom's 5 on its scale, and "N out of 10" needs a source like "N/10"
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.16.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))

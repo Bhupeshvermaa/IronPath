@@ -693,3 +693,32 @@ def test_s9_stores_one_referral_per_region_with_the_pain_reports_as_its_basis():
     kept, refused = tied_recommendations(t, ["uuid-f1"])
     assert refused == [] and [(r["payload"]["region"], r["based_on"]) for r in kept] == [
         ("left knee", ["r-knee"]), ("lower back", ["r-b1", "r-b2"])]
+
+
+# ---------- a pain score's scale: "5 out of 10" cites the stored 5, and the 10 is not a claim (live, 21 Dec) ----------
+
+def _score(msg, claim, value):
+    keep = [_one("training", "maintain")]
+    item = {"kind": "FACT", "type": "symptom", "value": {"region": "knee", "kind": "pain", "intensity": 5, **value}}
+    return _v(keep, msg, pv_kw={"items": {"f_1": item}}, claims=[{"text": claim, "ref": "f_1"}] if claim else [])
+
+
+@pytest.mark.parametrize("said", ["5 out of 10", "5/10", "5 / 10"])
+def test_a_pain_score_may_be_repeated(said):
+    assert _score(f"Your knee pain was {said}.", said, {}) == []
+
+
+@pytest.mark.parametrize("said, value", [("7 out of 10", {}), ("7/10", {}), ("10 out of 10", {}), ("10/10", {}),
+                                         ("5 out of 10", {"intensity": None})])
+def test_a_wrong_or_invented_pain_score_is_refused(said, value):
+    assert f"MISMATCH: '{said}' vs f_1" in _score(f"Your knee pain was {said}.", said, value)
+
+
+@pytest.mark.parametrize("said", ["7 out of 10", "7 / 10", "7/10"])
+def test_a_pain_score_needs_a_source(said):
+    assert f"UNGROUNDED: '{said}'" in _score(f"Your knee pain was {said}.", None, {})
+
+
+def test_the_scale_is_excused_only_for_a_symptom():
+    v = _v([_one("training", "maintain")], "You slept 4.5 out of 10.", claims=[{"text": "4.5 out of 10", "ref": "f_1"}])
+    assert "MISMATCH: '4.5 out of 10' vs f_1" in v
