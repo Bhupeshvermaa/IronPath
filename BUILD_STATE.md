@@ -8,9 +8,9 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** A pain told without a body part gets it from what is stored, or the coach asks: committed (rules 1.24.0,
-prompt 1.20), 1851 tests pass, lint clean, live turn right. The dev database is on migration 0022 with 54 foods. No
-uncommitted changes.
+**Where we stopped.** A pain that was lost or could not be placed keeps the active pains' advice, never raises the weights and never
+gets "Got it": committed (rules 1.25.0, prompt 1.20), 1864 tests pass, lint clean. The live check found that S2 can give a
+wrong pain score, which can hide a 9: see Next Up. The dev database is on migration 0022 with 54 foods. No uncommitted changes.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -20,16 +20,18 @@ uncommitted changes.
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1851) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1864) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **Both reply models failed on the last 2 live turns of 21 Dec** (timeouts, 503): the user got the template.
 - **The main reply model is unreliable**: in 3 live turns on 21 Dec `gemini-4-hydrogen` timed out once, gave a 503 then timed
   out once (the backup answered both) and answered once, in 7 s.
-- **S2 still quotes an earlier message** (seen live 21 Dec, 2 of 2 tries of "My knee pain is 5 out of 10 now" right after "a dull
-  ache, 5 out of 10"), also with prompt 1.20, which tells it not to. The retry then failed on Gemini 503s, so the new
-  score was lost; the coach asked again without the old words.
-- **After a lost pain the template said "Got it. Your plan stays as it is for now."** while a 5/10 pain was active (live 21 Dec).
+- **S2 can give a score that is not in the message** (live 21 Dec): "My knee pain is a dull ache, 5 out of 10." was stored as 7, the
+  number from an earlier message, with the right span. Nothing compares the score with the words. **So a 9 can be missed**
+  (checked with the real safety code, not seen live): "My knee pain is a dull ache, 9 out of 10." read as 7, or "My knee is a 9
+  now" read as 5, is not red. "My knee pain is 9/10" is, because S1 reads it.
+- **S2 still quotes an earlier message** (3 of 3 tries of "My knee pain is 5 out of 10 now" right after "a dull ache, 5 out of 10"),
+  also with prompt 1.20. The retry fixed it once and failed once on Gemini 503s.
 - **A pain with no body part is not saved when the app cannot tell which one it is** (no active pain, or several): the coach asks
   where, and the user has to give the score again.
 - **A softer early claim still passes check 18**: the live reply of 21 Dec said "I have noted this status update" before
@@ -83,7 +85,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **1851 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **1864 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -288,15 +290,18 @@ Verified on 19 Dec 2026:
 - A pain that names no body part gets the one the coach asked about or the one active pain; two or none are asked about (21
   Dec; you decided; rules 1.24.0). 45 tests, 10 undo-checks. Live: "It's worse now, 7 out of 10" after a 5/10 knee was saved as
   knee 7/10 and the reply sent the user to a physiotherapist or doctor. S2 may have given the knee itself that time.
+- A pain that was lost or could not be placed keeps the active pains' advice and never raises the weights (21 Dec; you decided;
+  rules 1.25.0). 13 tests, 10 undo-checks. Not seen live: on 21 Dec the retry worked, so nothing was lost. The weight
+  increase cannot happen in chat yet either: chat passes no workout to the progress rules until the workout logger exists.
+- The ask-again retry saved the new words live (21 Dec): "My knee pain is 5 out of 10 now" stored as 5, without "dull".
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**Don't say "Got it. Your plan stays as it is" after a pain was lost.** When facts are lost after both S2 readings (`Extraction._unread`),
-S6 should still speak for the pains already active, as it now does for a pain with no body part
-(`Recorded.symptom_reported`). Tried and dropped on 21 Dec: sending S2 only the coach's last message (16 calls; "The first
-one" gave no fact in 2 of 4 tries, body parts were lost). Also waiting on you: what Undo restores, and where cuisine
-(stage 4) is stored.
+**A pain score must be in the new message.** When S2's score is not a number the user wrote in this message, do not store it: use the
+one score that is there ("5 out of 10"), else ask. Safety first: a 9 or 10 given as a pain score in the message must be
+red whatever score S2 gives; today it is not (see Broken right now). Do not send S2 only the coach's last message (tried 21 Dec: short answers and body parts were lost). Also
+waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the

@@ -177,6 +177,7 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                                          today, tz, text, asked)
                 if ex is not None and ex._unread:
                     rec.clarifications.append(stages.UNREAD_QUESTION)
+                    rec.pain_unclear |= bool(ex._unread & stages.PAIN_TABLES)
                 if rec.severe_pain and gate.level != "red":       # a retry whose re-extraction missed the 9/10
                     gate = stages.safety_gate(flags, ex, text, stored_severe=True)
                 rec.confirmations += await stages.lift_hold_cards(conn, user_id, text, ex, gate,
@@ -289,7 +290,8 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                         lift_offered=any(c["kind"] == "lift_hold" for c in rec.confirmations),
                         clearance_offered=any(c["kind"] == "confirm_clearance" for c in rec.confirmations),
                         other_cards=sum(c["kind"] not in OWN_CARD_TEXT for c in rec.confirmations),
-                        supportive=pkt.supportive, signal=ed.signal, exit_status=exit_status), True
+                        supportive=pkt.supportive, signal=ed.signal, exit_status=exit_status,
+                        unread=rec.pain_unclear or bool(ex is not None and ex._unread)), True
 
             # S9 + S10
             await d.status.emit(eid, "writing")

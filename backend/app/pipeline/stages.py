@@ -71,6 +71,7 @@ async def answered_by(conn: asyncpg.Connection, user_id: UUID, message_id: UUID)
 # ---------- S1 + S2 + safety gate ----------
 
 STALE_RETRY_S = 6.0        # the most the one retry may take
+PAIN_TABLES = {"symptom_reports", "health_constraints"}
 UNREAD_QUESTION = "Sorry, I didn't catch all of that. Could you say it again?"
 
 
@@ -137,7 +138,7 @@ def _new_message_only(first: Extraction, second: Extraction | None, text: str,
 
 def unread_pain_flags(ex: Extraction | None, text: str) -> list[safety.S1Flag]:
     """Fails closed: a pain fact was lost to an earlier message twice, so a 9 or 10 in this one is a red flag."""
-    if ex is None or not ex._unread & {"symptom_reports", "health_constraints"}:
+    if ex is None or not ex._unread & PAIN_TABLES:
         return []
     return safety.severe_number_flags(text)
 
@@ -300,6 +301,7 @@ class Recorded:
     confirmations: list[dict[str, Any]] = field(default_factory=list)
     restriction_domains: set[str] = field(default_factory=set)
     symptom_reported: bool = False   # a symptom report recorded from this message (S6 then decides training)
+    pain_unclear: bool = False       # a pain from this message was lost or has no known body part: asked, not stored
     symptom_ids: set[Any] = field(default_factory=set)   # those reports (stored or reused): compose.relief_card
     severe_pain: bool = False      # a stored pain report from this message at safety.SEVERE_PAIN_FROM or more
     earlier_run: bool = False      # an earlier run of this message already committed its S3
@@ -695,7 +697,7 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
                 place, ask = await _place_pain(conn, user_id, payload.get("kind"), text or f.span, asked)
                 if ask:
                     out.clarifications.append(ask)
-                    out.symptom_reported = True       # not stored, but S6 still speaks for the pains already active
+                    out.pain_unclear = True       # not stored, but S6 still speaks for the pains already active
                     continue
                 if place:
                     payload["body_region"] = place
@@ -955,7 +957,8 @@ def s6_decide(intents: list[str], gate: safety.GateResult, comp: Computed, rec: 
                      constraint_changed=rec.restriction_domains,
                      progressions=comp.progressions, nutrition_mode=nutrition_mode, eating_signal=ed.signal,
                      compensatory_exercise=ed.signal and ed.compensatory_exercise,
-                     pain_referrals=comp.pain_referrals, symptom_reported=rec.symptom_reported)
+                     pain_referrals=comp.pain_referrals, symptom_reported=rec.symptom_reported,
+                     pain_unclear=rec.pain_unclear)
     if "progress_question" in intents and (comp.trend is None or comp.trend.status != "ok"):
         x.insufficient.add("nutrition")
     if weekly:

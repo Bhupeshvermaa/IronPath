@@ -58,6 +58,7 @@ class DecideInputs:
     compensatory_exercise: bool = False                          # exercise offered to offset food this turn
     pain_referrals: list[dict] = field(default_factory=list)     # {"region", "reasons"}: pain that needs a professional
     symptom_reported: bool = False                               # this message recorded a pain or symptom report
+    pain_unclear: bool = False                                   # a pain told now was lost or has no known body part
 
 
 def domains_for(intents: list[str]) -> list[str]:
@@ -77,7 +78,7 @@ def _domains(x: DecideInputs) -> list[str]:
         out.add("nutrition")
     if x.compensatory_exercise:
         out.add("cardio")
-    if x.symptom_reported:      # "my knee is 8/10 now" tagged only `general`: the swap and any referral still follow
+    if x.symptom_reported or x.pain_unclear:      # "my knee is 8/10 now" tagged only `general`: the swap and any referral still follow
         out.add("training")
     return sorted(out)
 
@@ -142,7 +143,7 @@ def _training_without_pain(x: DecideInputs) -> DomainDecision:
                               ({"type": "session_modification", "sets_change_pct": RULES["yellow_sets_change_pct"],
                                 "min_rir": RULES["yellow_min_rir"]},))
     prog = [p for p in x.progressions if p.decision is Decision.PROGRESS]
-    if prog:
+    if prog and not x.pain_unclear:      # never more weight while a pain just told is not on record
         return DomainDecision("training", Decision.PROGRESS, tuple(sorted({c for p in prog for c in p.reason_codes})),
                               (Decision.MAINTAIN,),
                               tuple({"type": "next_targets"} for _ in prog))
@@ -150,6 +151,8 @@ def _training_without_pain(x: DecideInputs) -> DomainDecision:
     if recover:
         return DomainDecision("training", Decision.RECOVER, ("DELOAD_WEEK",), (Decision.MODIFY,),
                               ({"type": "deload_week", "sets_change_pct": -40, "min_rir": 3},))
+    if x.pain_unclear:
+        return DomainDecision("training", Decision.MAINTAIN, ("PAIN_UNCLEAR",))
     if "training" in x.insufficient:
         return DomainDecision("training", Decision.MAINTAIN, ("INSUFFICIENT_DATA", "ASK_ONE_MEASUREMENT"))
     if x.progressions:

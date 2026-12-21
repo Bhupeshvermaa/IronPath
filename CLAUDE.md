@@ -96,6 +96,10 @@ guarantees.
   When the message names a body part S2 left out (`health.names_body_part`, † word list: a row in
   `tests/test_pain_region.py` for every change), it asks and never guesses. A 9 or 10 is red in every case. Keep the older
   turns in S2's first call: without them it lost short answers and body parts (tested 21 Dec).
+- **A pain that was lost or could not be placed never raises the weights** (decided 21 Dec; `Recorded.pain_unclear` → S6): training
+  is decided, active pains still give their swaps and referral, and an earned step up becomes maintain `PAIN_UNCLEAR` (a hold,
+  clearance, lighter day and deload still come first). When anything was lost, the template says "I haven't changed your
+  plan.", never "Got it" (`fallback_reply(unread=…)`).
 - **"Dull" is stored only when the user says it** (decided 21 Dec; `health.says_dull`, in `with_known_kinds`): S2 can carry
   it over from an earlier turn, and with a low score it ends a sharp pain. It also stays when the coach's last message
   asked the soreness-or-pain question. "Sharp" and "joint" are never removed. † Word list: add a case to
@@ -162,7 +166,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 1851 passing when both are set.
+  Expect 1864 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
