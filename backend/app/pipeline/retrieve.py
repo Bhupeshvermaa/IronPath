@@ -40,6 +40,10 @@ def profile_value_ok(attribute: str, value: Any) -> bool:
         return type(value) is int and 1 <= value <= 8
     if attribute == "parq_answers":
         return health.parq_ok(value)
+    if attribute == "occupation_activity":
+        return isinstance(value, str) and value in ENERGY_RULES["occupation_pal"]
+    if attribute == "avg_steps":
+        return type(value) is int and 0 <= value <= 60000
     return True
 
 
@@ -136,7 +140,7 @@ async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[st
         "WHERE user_id = $1 AND status = 'active'", user_id)
     if tgt and not supportive:
         pkt.add("REC", tgt["id"], "nutrition_target",
-                {"kcal": tgt["kcal"], "protein_g": tgt["protein_g"], "fat_g": tgt["fat_g"], "carbs_g": tgt["carbs_g"]},
+                {k: tgt[k] for k in ("kcal", "protein_g", "fat_g", "carbs_g") if tgt[k] is not None},   # 0023
                 status="active", since=tgt["valid_from"].isoformat() if tgt["valid_from"] else None)
 
     # Calorie floor (spec §1B †): the higher of the BMR estimate and the sex-based floor. The sex

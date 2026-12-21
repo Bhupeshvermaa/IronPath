@@ -5,6 +5,7 @@ need dietitian sign-off before the pilot.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import date
 
@@ -27,6 +28,8 @@ RULES = {
         "strength": 0.0, "endurance": 0.0, "general_fitness": 0.0,
     },
     "max_deficit_pct": 0.25,
+    "cautious_max_deficit_pct": 0.10,   # † a PAR-Q+ yes (also once cleared) or an active medical constraint
+    "underweight_bmi": 18.5,            # † below it, never a deficit
     "protein_g_per_kg": {  # midpoint of the spec range
         "fat_loss": 1.9, "recomposition": 2.0, "muscle_gain": 1.8,
         "strength": 1.8, "endurance": 1.4, "general_fitness": 1.4,
@@ -133,9 +136,9 @@ def reference_weight(weight_kg: float, height_cm: float) -> float:
 @dataclass(frozen=True)
 class NutritionTargets:
     kcal: int
-    protein_g: int
-    fat_g: int
-    carbs_g: int
+    protein_g: int | None     # all three macros, or none (migration 0023)
+    fat_g: int | None
+    carbs_g: int | None
     floor_applied: bool
     rationale: str
 
@@ -148,25 +151,37 @@ def propose_targets(
     height_cm: float,
     sex_for_energy: str,
     pregnant: bool = False,
+    cautious: bool = False,
+    macros: bool = True,
 ) -> NutritionTargets:
+    """`pregnant`: maintenance only. `cautious`: a smaller largest deficit. `macros=False`: calories only."""
     pct = RULES["goal_energy_pct"][goal_type]
-    if pregnant:
-        pct = max(pct, 0.0)  # never a deficit in pregnancy
-    pct = max(pct, -RULES["max_deficit_pct"])
-    kcal = tdee.value * (1 + pct)
+    underweight = weight_kg / (height_cm / 100) ** 2 < RULES["underweight_bmi"]
+    most = 0.0 if pregnant or underweight else RULES["cautious_max_deficit_pct" if cautious else "max_deficit_pct"]
+    pct = 0.0 if pregnant else max(pct, -most)
     floor = max(bmr.value, RULES["floor_kcal"][sex_for_energy])
-    floor_applied = kcal < floor
-    kcal = _round_to(max(kcal, floor), 50)
+    wanted = tdee.value * (1 + pct)
+    floor_applied = wanted < floor or _round_to(wanted, 50) < floor      # the floor changed the figure
+    # Rounding to 50 never goes under the floor or past the largest deficit: it rounds up instead.
+    least = max(floor, tdee.value * (1 - most))
+    kcal = _round_to(max(wanted, floor), 50)
+    if kcal < least:
+        kcal = 50 * math.ceil(least / 50)
+
+    rationale = (f"Based on your estimated daily energy use of about {tdee.value:.0f} kcal "
+                 f"(between {tdee.low:.0f} and {tdee.high:.0f}) and your goal.")
+    if floor_applied:
+        rationale += " Raised to the lowest amount I suggest for you."
+    if not macros:
+        return NutritionTargets(kcal, None, None, None, floor_applied, rationale)
 
     ref = reference_weight(weight_kg, height_cm)
-    protein = _round_to(RULES["protein_g_per_kg"][goal_type] * ref, 5)
+    per_kg = RULES["protein_g_per_kg"][goal_type]
+    protein = _round_to(per_kg * ref, 5)
     fat = max(RULES["fat_min_g_per_kg"] * weight_kg,
               RULES["fat_min_pct_kcal"] * kcal / 9,
               RULES["fat_default_pct_kcal"] * kcal / 9)
     fat = _round_to(fat, 5)
     carbs = max(0, _round_to((kcal - protein * 4 - fat * 9) / 4, 5))
-    rationale = (f"{goal_type}: {pct:+.1%} vs estimated TDEE {tdee.value:.0f} "
-                 f"({tdee.low:.0f}-{tdee.high:.0f}); protein {RULES['protein_g_per_kg'][goal_type]} g/kg "
-                 f"of {ref:.1f} kg reference weight"
-                 + ("; calorie floor applied" if floor_applied else ""))
-    return NutritionTargets(kcal, protein, fat, carbs, floor_applied, rationale)
+    return NutritionTargets(kcal, protein, fat, carbs, floor_applied,
+                            f"{rationale} Protein is {per_kg:g} g per kg of {ref:.0f} kg.")

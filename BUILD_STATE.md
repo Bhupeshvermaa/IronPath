@@ -8,11 +8,11 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then go on with onboarding stage 6 (Next Up) from the agreed plan, one slice at a time, and wait for my go.
 
-**Where we stopped.** S8 checks that a single pain score is the latest one for the body part and side named: committed (rules 1.39.0), 2613 tests
-pass, lint clean, not yet seen live. The dev database is on migration 0022 with 54 foods. S2/S8 chat polish is paused (Later): only a real
-data-loss or safety bug reopens it. Next is onboarding stage 6. No more free-tier model benchmarking (Gemini's free tier; the OpenRouter key
-expires on 22 Dec at 19:16): core v0.9 work uses `IRONPATH_LLM=dev`. You are switching it in `backend/.env` and pushing
-`134e6d0` yourself.
+**Where we stopped.** Stage 6, slice 1 (energy and targets preview) is built and committed (rules 1.40.0), 2630 tests pass, seen live on the
+dev server. The dev database is on migration 0023 with 54 foods. Next is slice 2, the exercise library. S2/S8 chat polish is paused (Later):
+only a real data-loss or safety bug reopens it. No more free-tier model benchmarking (Gemini's free tier; the OpenRouter key
+expires on 22 Dec at 19:16): core v0.9 work uses `IRONPATH_LLM=dev`. You are switching it in
+`backend/.env`; at the last check the server still said `provider=gemini`. `134e6d0` is pushed.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -22,7 +22,7 @@ expires on 22 Dec at 19:16): core v0.9 work uses `IRONPATH_LLM=dev`. You are swi
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2613) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2630) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **Both reply models failed on the last 2 live turns of 21 Dec** (timeouts, 503): the user got the template.
@@ -88,7 +88,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
   `gemini_provider.py` (with fallbacks), `dev_provider.py` (scripted).
 - `backend/app/config.py` (settings; loads `backend/.env`), `backend/app/db.py` (the `app_api` and `coach_engine`
   pools, RLS `user_tx`), `backend/app/lock.py` (Redis per-user lock), `backend/app/crypto.py` (Fernet for `description_enc`).
-- `db/migrations/0001_*.sql` … `db/migrations/0022_resolve_every_match.sql`: the schema, with row-level security on every
+- `db/migrations/0001_*.sql` … `db/migrations/0023_target_without_macros.sql`: the schema, with row-level security on every
   user table. `db/migrate.py` applies them; `db/dev_service_user.sql` creates the local login role.
 - `db/foods/indian_protein_foods.json` + `db/load_foods.py` + `db/build_foods.py`: the 54-food USDA reference set,
   its loader and its rebuild script.
@@ -104,7 +104,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **2613 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **2630 passed** (22 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -262,7 +262,7 @@ Verified on 19 Dec 2026:
   on that port. `.env.example` ships `gemini-3.1-flash-lite` as both backup models (decided 19 Dec).
   Reviewed by a 6-agent workflow: 27 findings (many overlapping), 21 confirmed, 5 refuted, 1 unsure; all confirmed
   fixed, plus the unsure one (README names Python 3.12). 8 mutations each fail a test.
-- The dev database is on migration 0022 with the 54 foods loaded (21 Dec).
+- The dev database is on migration 0023 with the 54 foods loaded (22 Dec).
 - Date corrections (21 Dec). `POST /facts/{table}/{id}/correct` parses dates, timestamps (timezone required) and times;
   a value it cannot read, a wrong type or a missing required value is a 422 and the old fact stays current (0019's
   onset CHECK still gives a 400). Every case was a 500 before. A test compares the route's field lists with the
@@ -341,6 +341,9 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
+- Stage 6 energy and targets preview (22 Dec; you decided; 0023, rules 1.40.0): `POST` and `GET /api/v1/plan/assessment` in
+  `backend/app/api/plan_routes.py`, rules in `backend/app/domain/assessment.py` and `energy.py`. Seen live with two made-up users. Fixed on the way:
+  50-kcal rounding could put a target up to 11.5 kcal under the BMR floor in the cases tried. 17 tests, 26 undo-checks.
 - A single pain score must be the latest for the body part and side named (21 Dec; rules 1.39.0): 70 tests, 21 undo-checks.
 - A change in a pain score is checked against both reports (21 Dec; rules 1.38.0): 64 tests, 15 undo-checks.
 - Every copy of the waiting question leaves the message before S8 (21 Dec; rules 1.37.0): 9 undo-checks.
@@ -353,14 +356,13 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
 
 ## Next Up
 **Onboarding stage 6: Assessment and plan generation** (spec §1B, §3 Screen 1), agreed 22 Dec in four slices, each on your go:
-1. **Energy and targets preview** (your go: 22 Dec): `POST` and `GET /plan/assessment`. Occupation level and optional steps are asked here and saved
-   as profile facts. Clearance pending: estimates only. Pregnancy after clearance: never a deficit (†). PAR-Q+ yes after clearance: at most a 10%
-   deficit (†). Supportive mode: no figures at all.
+1. **Energy and targets preview:** built 22 Dec (Built & Working). For the dietitian (†): maintenance in pregnancy, the 10% limit (also for a
+   `condition` or `medication_flag`, where chat gives no change in diet; you decided 22 Dec to keep it and let the dietitian review it), no deficit under BMI 18.5. No step target or fibre yet.
 2. **Exercise library:** 17 exercises today, with no overhead press, one row (backpack) and pain tags for the knee, shoulder, lower back and wrist
    only; "dumbbell" and "dumbbells" are two names for one kit. Before writing about 40 by hand, inspect `data/seed/v2/` (git-ignored) and see
    whether the pilot's 40-50 exercises and joint contraindications can be curated from it. Needs a physiotherapist's review.
 3. **Plan generator:** fixed rules, no model; filtered by equipment, level and pain; says what was left out; starting weights blank.
-4. **Adjust and start:** `POST /plan/targets/adjust`, `POST /plan/start` (plan and targets active together). Close the trap in
+4. **Adjust and start:** this slice writes the first `recommendations` row for targets, and `GET /plan/assessment` must learn the started state. `POST /plan/targets/adjust`, `POST /plan/start` (plan and targets active together). Close the trap in
    `POST /recommendations/{id}/respond`: accept must not mark a plan or target recommendation `active` outside the atomic start.
 
 ## Later / Skip For Now

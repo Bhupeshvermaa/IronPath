@@ -101,7 +101,8 @@ class Settings:
     # 1.37.0: every copy of the waiting question leaves the message before S8, with its example
     # 1.38.0: S8 reads a change in a pain score as one statement, against both reports
     # 1.39.0: S8 wants a pain score to be the latest one for the body part named
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.39.0"))
+    # 1.40.0: targets never round below the floor; gentler or no deficit for health reasons (stage 6)
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.40.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))

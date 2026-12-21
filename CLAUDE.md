@@ -193,6 +193,13 @@ guarantees.
   `end_supportive_mode` card ends it, offered on an explicit ask after † 14 quiet days. † The eating
   lexicon (`tests/data/ed_labelled.tsv`: a row per change), `eating.RULES`, the support text and the
   supportive templates (`compose.SIGNAL_TEXT` etc.).
+- **The stage 6 preview and chat say the same** (decided 22 Dec; `domain/assessment.py`, `api/plan_routes.py`): `POST /plan/assessment` saves
+  `occupation_activity` and `avg_steps` as profile facts, then stores BMR and TDEE (EST) and a `proposed` nutrition target (REC). GET runs
+  `assess()` on today's facts again and shows no figures when they no longer match (`outdated`). Clearance pending: estimates only.
+  Pregnancy: maintenance only (†). A PAR-Q+ yes, also once cleared, or a medical constraint: at most a † 10% deficit. BMI under † 18.5: no deficit.
+  While a `MEDICAL_CONSTRAINTS` constraint is active the target holds calories only (0023), because prompt rule 17 gives no protein amount.
+  Supportive mode: no figures, nothing worked out. Rounding never goes below the floor or past the largest deficit. No `recommendations`
+  row is written for targets until the start flow exists: `/recommendations/{id}/respond` would mark it active without starting anything.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -226,7 +233,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 2613 passing when both are set.
+  Expect 2630 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -294,7 +301,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The client app (and CORS), re-extraction job for `s2_status='failed'` turns, plan generation, workout
+The client app (and CORS), re-extraction job for `s2_status='failed'` turns, plan generation, adjusting targets and starting the plan, workout
 logger and meal endpoints, weekly review job, the dashboard's Today, Food and Week cards, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until
