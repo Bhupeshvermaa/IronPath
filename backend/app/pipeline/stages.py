@@ -216,16 +216,30 @@ def nine_left_over(ex: Extraction, text: str) -> bool:
     return safety.could_be_severe(low)
 
 
+# † In a message nobody read, any of these keeps every 9 a possible pain score.
+_PAIN_UNREAD = re.compile(r"pain|hurt|dard|\w*ach(?:e|es|ing|y)\b|\b(?:sharp|throb|stab|sting|twinge|cramp|spasm|swoll|swell|"
+                          r"numb|tingl|injur|sore|back\b)", re.I)
+
+
+def unread_nine_left_over(text: str) -> bool:
+    """nine_left_over for a message S2 could not read: only a number plainly given as energy, stress or sleep quality is
+    taken out, and none when the message mentions a pain or a body part."""
+    if _PAIN_UNREAD.search(text) or health.names_body_part(text):
+        return safety.could_be_severe(text)
+    return safety.could_be_severe(safety.without_wellness_scores(text))
+
+
 async def unreported_nine_flags(conn: asyncpg.Connection, user_id: UUID, ex: Extraction | None, text: str,
                                 asked: str) -> list[safety.S1Flag]:
     """A possible 9 or 10 in a message S2 reports no pain for, or could not read (decided 21 Dec): red when it answers
-    the coach's score question, or when a pain is active and S2 did not give the number to something else."""
+    the coach's score question, or when a pain is active and S2 did not give the number to something else (with S2 down: the user
+    did not plainly give it as energy, stress or sleep quality)."""
     if ex is not None and any(_is_pain(f) for f in ex.facts):
         return []                                         # severe_pain_told reads it
     flag = [safety.S1Flag("SEVERE_PAIN", "red", False, "self", "9 or 10")]
     if safety.SCORE_QUESTION.search(asked):
         return flag
-    if ex is not None and not nine_left_over(ex, text):
+    if not (unread_nine_left_over(text) if ex is None else nine_left_over(ex, text)):
         return []
     return flag if await active_pain(conn, user_id) else []
 

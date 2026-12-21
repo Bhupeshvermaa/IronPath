@@ -113,6 +113,9 @@ guarantees.
   an active pain, a number S2 gave to something else (energy 9, soreness 9) does not count (`nine_left_over`: one number per
   fact, inside its own words, and only when they say what it is; "it's a 9 now" as energy explains nothing). With no active
   pain nothing changes. A new score question must match `safety.SCORE_QUESTION` (`tests/test_unreported_nine.py` finds them).
+  With S2 down, only a number plainly given as energy, stress or sleep quality is taken out (`safety.without_wellness_scores`:
+  "energy 9", never "low energy 9" or soreness), and none when the message mentions a pain or a body part. † A row in
+  `tests/test_energy_nine_down.py` for every change.
 - **Energy, stress and sleep quality are stored from 1 to 5** (decided 21 Dec; `recovery.to_five`, in S3): told out of 10, or 6 to 10
   with no scale, they are halved and rounded up (†: 4/10 is 2, 7/10 is 4); 1 to 5 with no scale stays as told. Two scales are told
   apart by the words beside each number. Any other score is left out, the rest of the log is stored, and the coach asks "How is
@@ -188,7 +191,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 2085 passing when both are set.
+  Expect 2138 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.

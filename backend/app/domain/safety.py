@@ -390,6 +390,21 @@ def could_be_severe(text: str) -> bool:
     return any(n >= SEVERE_PAIN_FROM for n in pain_scores(text))
 
 
+# † A number the user plainly gave as energy, stress or sleep quality ("energy 9", "stress is 9/10"; decided 21 Dec
+# 2026), for a message S2 could not read. What stands before the word is a list too: "low energy 9" may be the pain, and
+# soreness is left out on purpose. Add a row to tests/test_energy_nine_down.py for every change.
+_WELLNESS_SCORE = re.compile(
+    rf"\b(?:energy(?: levels?)?|stress(?: levels?)?|sleep quality)[ ]*[:=]?(?:[ ]+(?:is|was|at|a|about|around)){{0,2}}[ ]*"
+    rf"{_NUM}\b(?:\s*(?:/|out of)\s*{_TEN}\b)?")
+_BEFORE_WELLNESS = re.compile(rf"(?:^|[,.;:!?\n]|\bmy|\btoday|\b{_NUM}(?:\s*(?:/|out of)\s*{_TEN})?\s+and)\s*$")
+
+
+def without_wellness_scores(text: str) -> str:
+    """The text with each number plainly given as energy, stress or sleep quality taken out."""
+    low = text.lower()
+    return _WELLNESS_SCORE.sub(lambda m: " ; " if _BEFORE_WELLNESS.search(low[:m.start()]) else m.group(0), low)
+
+
 def adds_hold(g: GateResult, hold_active: bool) -> bool:
     """Does this red turn place a new safety hold?
 
