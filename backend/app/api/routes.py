@@ -1001,7 +1001,7 @@ async def correct(table: str, fact_id: UUID, body: CorrectIn, user: UUID = Depen
                   d: Deps = Depends(deps)) -> dict[str, str]:
     # description_enc is ciphertext written by S3; a correction may not replace it with raw bytes.
     if (table not in CORRECTABLE or ENVELOPE & body.changes.keys() or "user_id" in body.changes
-            or "description_enc" in body.changes):
+            or "description_enc" in body.changes or "notes_enc" in body.changes):
         raise HTTPException(400, "not correctable")
     async with user_tx(d.db.api, user) as conn:
         old = await conn.fetchrow(f"SELECT * FROM {table} WHERE id = $1 AND voided_at IS NULL", fact_id)

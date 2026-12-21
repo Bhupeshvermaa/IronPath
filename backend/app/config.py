@@ -110,7 +110,8 @@ class Settings:
     # 1.46.0: the workout logger (0027): set ranges, the start gate and the clock rules (workout_routes.RULES)
     # 1.47.0: pain on a set, swaps and notes in the workout logger (0028): holds at 9/10 or chest or head, note checks
     # 1.48.0: the logger's next targets and session review (0029), finished sessions only for progress, S6 pregnancy maintain
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.48.0"))
+    # 1.49.0: cardio in the workout logger (0030): † 600 minutes at most, CARDIO_ pain holds, note checks
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.49.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))

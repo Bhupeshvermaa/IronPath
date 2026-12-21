@@ -154,7 +154,7 @@ PAUSED_TEXT = "Training is paused until a doctor has checked you, so there are n
 
 
 async def review(conn, user: UUID, session_id: UUID, tz: str, today: date) -> tuple[dict[str, Any], list[UUID]]:
-    """The review of a finished session and the sets it rests on: per exercise the sets done against the plan, the volume
+    """The review of a finished session and the sets and cardio it rests on: per exercise the sets done against the plan, the volume
     (kg × reps; slab sets are counted apart, never as kg), the reps left against the target, pain and swaps, and the next
     targets as /today would give them now (none while the plan screen blocks)."""
     ws = await conn.fetchrow("SELECT plan_session_id FROM workout_sessions WHERE id = $1", session_id)
@@ -195,7 +195,13 @@ async def review(conn, user: UUID, session_id: UUID, tz: str, today: date) -> tu
             "added": e["plan_exercise_id"] is None and e["replaced"] is None,
             "next": (await next_target(conn, user, ctx, e, planned, ws["plan_session_id"], today, tz)
                      if e["plan_exercise_id"] else None)})
+    cardio = await conn.fetch("SELECT id, modality, duration_min, intensity FROM cardio_sessions WHERE workout_session_id = $1 "
+                              "AND voided_at IS NULL ORDER BY started_at, id", session_id)
+    based_on += [c["id"] for c in cardio]
     payload = {"session_id": str(session_id), "sets": total_sets, "volume_kg": round(total_kg, 1), "exercises": out,
+               "cardio": [{"modality": c["modality"], "minutes": float(c["duration_min"]), "intensity": c["intensity"]}
+                          for c in cardio],
+               "cardio_minutes": round(sum(float(c["duration_min"]) for c in cardio), 1),
                "paused": ctx.blocked, "words": [PAUSED_TEXT] if ctx.blocked else []}
     return payload, based_on
 

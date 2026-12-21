@@ -6,12 +6,12 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 ## Resume here (updated 22 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose workout logger slice 4 (Next Up), and wait for my go.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the next item (Next Up: the workout logger is done, so it is your pick), and wait for my go.
 
-**Where we stopped.** Workout logger slices 1 to 3 are built (0027 to 0029, rules 1.48.0, prompt 1.26): sessions, sets offline-safe, pain on a
-set (holds at 9/10 or chest or head), swaps, encrypted notes read for red flags, the coach's next targets from finished sessions and a review
-stored at finish; S6 holds training in pregnancy. No model call in the logger. 2979 tests pass, the dev database is on migration 0029 with
-54 foods. Next is logger slice 4 (cardio). S2/S8 chat polish is paused (Later):
+**Where we stopped.** The workout logger is built, slices 1 to 4 (0027 to 0030, rules 1.49.0, prompt 1.26): sessions, sets offline-safe, pain on a
+set or a cardio entry (holds at 9/10 or chest or head), swaps, encrypted notes read for red flags, the coach's next targets from finished sessions,
+a review stored at finish, and cardio in the same table as chat's; S6 holds training in pregnancy. No model call in the logger. 3013 tests pass,
+the dev database is on migration 0030 with 54 foods. Next: your pick from "Not built yet" in CLAUDE.md. S2/S8 chat polish is paused (Later):
 only a real data-loss or safety bug reopens it. No more free-tier model benchmarking (Gemini's free tier; the OpenRouter key
 expires on 22 Dec at 19:16): core v0.9 work uses `IRONPATH_LLM=dev`. You are switching it in
 `backend/.env`; at the last check the server still said `provider=gemini`. `134e6d0` is pushed.
@@ -24,7 +24,7 @@ expires on 22 Dec at 19:16): core v0.9 work uses `IRONPATH_LLM=dev`. You are swi
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2979) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3013) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **No live proof that a real model follows prompt 1.25** and says the targets are paused; S8 check 21 blocks the figures either way.
@@ -85,6 +85,8 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 - `backend/app/api/workout_routes.py`: the workout logger (`/api/v1/workouts`): today, start, sets (with pain), swaps, added and removed
   exercises, notes, finish, abandon. Its database rules are `db/migrations/0027_workout_logger.sql` and `0028_workout_pain_notes.sql`
   (`workout_safety_event()`, the logger's only way to add a hold); tests in `backend/tests/test_workout_logger.py` and `test_workout_pain.py`.
+- `backend/app/api/cardio_routes.py`: cardio in the logger (`/api/v1/workouts/cardio`: PUT, DELETE, GET with the 7-day load), registered before the
+  workout routes; database rules in `db/migrations/0030_logger_cardio.sql`; tests in `backend/tests/test_workout_cardio.py`.
 - `backend/app/pipeline/orchestrator.py`: runs S0–S10 in order. `backend/app/pipeline/stages.py` (S0–S3, S5–S6),
   `backend/app/pipeline/retrieve.py` + `backend/app/pipeline/packet.py` (S4), `backend/app/pipeline/compose.py` (S7),
   `backend/app/pipeline/writeback.py` (S9), `backend/app/status.py` (S10 stream).
@@ -95,7 +97,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
   `gemini_provider.py` (with fallbacks), `dev_provider.py` (scripted).
 - `backend/app/config.py` (settings; loads `backend/.env`), `backend/app/db.py` (the `app_api` and `coach_engine`
   pools, RLS `user_tx`), `backend/app/lock.py` (Redis per-user lock), `backend/app/crypto.py` (Fernet for `description_enc`).
-- `db/migrations/0001_*.sql` … `db/migrations/0028_workout_pain_notes.sql`: the schema, with row-level security on every
+- `db/migrations/0001_*.sql` … `db/migrations/0030_logger_cardio.sql`: the schema, with row-level security on every
   user table. `db/migrate.py` applies them; `db/dev_service_user.sql` creates the local login role.
 - `db/foods/indian_protein_foods.json` + `db/load_foods.py` + `db/build_foods.py`: the 54-food USDA reference set,
   its loader and its rebuild script.
@@ -111,7 +113,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **2852 passed** (22 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **3013 passed** (22 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -348,6 +350,16 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
+- Workout logger slice 4, cardio (22 Dec; you decided; 0030, rules 1.49.0): `PUT /workouts/cardio/{id}` stores an entry in `cardio_sessions`, the
+  table chat writes, under the phone's id and key (same content answers the same, other content 409); modality, minutes († 1 to 600; the database
+  takes chat's 1440), the spec's easy/moderate/hard, optional distance, incline and speed, never steps or calories. An edit is a new id with
+  `replaces_id`, DELETE voids; inside a workout the session must have arrived (`session_unknown`) and be open (`session_closed`, then
+  `/facts/cardio_sessions/{id}/correct`); a standalone entry stays editable. Stored during a hold, a pending clearance or pregnancy, with a `notice`.
+  Pain is a report (`source_cardio_id`, no movement, so the region swaps); † 9/10, chest or head adds a `CARDIO_` hold. Notes encrypted and read
+  like a session's. A session with cardio and no sets finishes; its review lists the cardio and rests on it (`workout_review()` takes cardio ids).
+  `GET /workouts/{id}` resumes with the cardio; `GET /workouts/cardio` gives entries and `cardio.weekly_load` (minutes by intensity, chat and logger).
+  Chat's S3 keeps only `cardio.CHAT_FIELDS`. `backend/tests/test_workout_cardio.py`: 33 tests (+1 in `test_cardio_words.py`), 48 undo-checks;
+  on the dev server: a walk, a 9/10 knee run (hold), a cycle after it (notice), a cardio-only finish and a refused edit after it, no model call.
 - Workout logger slice 3 (22 Dec; you decided; 0029, rules 1.48.0, prompt 1.26): `next` on each planned exercise of `GET /workouts/today` and of an
   open session (`app/api/workout_targets.py`, `training.logged_target` and `held_target`): worked out on each request from completed sessions only
   (open and abandoned never count), each judged against the target it was given; no history gives no weight; a slab moves one slab, never kg, and a
@@ -417,9 +429,15 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
       the stop text; a negated or someone else's S1 cue in a note adds no hold (chat with S2 down would hold).
    3. **Review and target weights:** built 22 Dec (Built & Working). For the doctor (†): the pregnancy maintain in chat; the smallest step for a
       PAR-Q+ yes or a medical constraint.
-   4. **Cardio** on the same screen (next).
+   4. **Cardio:** built 22 Dec (Built & Working). For the doctor (†): 600 minutes at most; pain in the chest or head during cardio holds at any
+      score, and 9/10 elsewhere; cardio is stored during a hold, a pending clearance and pregnancy (a fact, not a choice).
 
 ## Later / Skip For Now
+- **A walk told in chat and logged on the phone is stored twice** (22 Dec): both go into `cardio_sessions` and nothing matches them, so the weekly
+  load counts both. Needs a rule (same modality and minutes within a few hours?) and your decision on which one wins.
+- **Chat does not see the 7-day cardio load yet**: `cardio.weekly_load` is only in `GET /workouts/cardio`; S5's packet and the weekly review need it.
+- **A corrected cardio entry loses its pain link**: `/facts/cardio_sessions/{id}/correct` makes a new row, the pain report keeps pointing at the old
+  one (it stays active, as for a corrected set). Deleting the new row then leaves the pain.
 - **Another day's session on a rest day** (22 Dec): `POST /workouts` takes any session of the active plan, but `GET /workouts/today` gives the plan
   exercise ids only for today's, so a client cannot start a missed day yet.
 - **Chat never works out progress yet**: `s5_compute` is called without a session, so "how did my workout go?" gets no next targets in chat. It

@@ -169,3 +169,13 @@ async def test_a_nine_answers_the_score_question_of_a_fixed_reply(tell, uid, db,
     p = ScriptedProvider(fast=[ProviderError("down")], reasoning=[ProviderError("down")])
     out = await run_chat_turn(Deps(db=db, redis=redis, provider=p, status=StatusBus(redis), settings=settings), uid, "9", "k-2")
     assert out["safety_level"] == "red"
+
+
+@needs_db
+async def test_chat_never_stores_a_logger_field(tell, uid, owner):
+    """S3 keeps only cardio.CHAT_FIELDS (0030): a note, a key or a workout session is the logger's alone."""
+    text = "walked 30 minutes"
+    await tell(uid, "k-1", text, session(text, "walk", 30, notes_enc="\\x41", idempotency_key="phone-key-1",
+                                         workout_session_id="00000000-0000-0000-0000-000000000001"))
+    row = await owner.fetchrow("SELECT notes_enc, idempotency_key, workout_session_id FROM cardio_sessions WHERE user_id = $1", uid)
+    assert row is not None and tuple(row) == (None, None, None)

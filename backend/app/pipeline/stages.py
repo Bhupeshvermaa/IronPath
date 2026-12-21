@@ -878,6 +878,7 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
             if mins is None and not prior:            # the database needs them, and only the user may give them
                 out.clarifications.append(cardio.minutes_question(kind))
                 continue
+            payload = {k: v for k, v in payload.items() if k in cardio.CHAT_FIELDS}     # never a note, key or session
             payload.update(modality=kind, duration_min=mins, intensity=cardio.effort(payload.get("intensity")))
         elif f.table == "symptom_reports":
             if not payload.get("reported_at"):
@@ -983,7 +984,9 @@ HOLD_SYMPTOMS = {"BREATHING": "trouble breathing", "WEAKNESS": "sudden weakness"
 
 # Holds the workout logger adds (0028 workout_safety_event): pain on a set, or a note
 LOGGER_HOLDS = {"SET_SEVERE_PAIN": "severe pain logged in a workout", "SET_CHEST_PAIN": "chest pain logged in a workout",
-                "SET_HEAD_PAIN": "head pain logged in a workout", "NOTE_SEVERE_PAIN": "severe pain in a workout note"}
+                "SET_HEAD_PAIN": "head pain logged in a workout", "NOTE_SEVERE_PAIN": "severe pain in a workout note",
+                "CARDIO_SEVERE_PAIN": "severe pain logged during cardio", "CARDIO_CHEST_PAIN": "chest pain logged during cardio",
+                "CARDIO_HEAD_PAIN": "head pain logged during cardio"}
 
 
 def _hold_symptoms(reason_code: str) -> str:

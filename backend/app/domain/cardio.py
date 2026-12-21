@@ -88,3 +88,17 @@ def minutes_question(kind: str) -> str:
 
 def is_minutes_question(text: str) -> bool:
     return bool(_ASKED.search(text))
+
+
+# What chat may store about a cardio session (S3): never a note, an idempotency key or a workout session.
+CHAT_FIELDS = ("modality", "started_at", "duration_min", "distance_km", "incline_pct", "speed_kmh", "intensity")
+INTENSITIES = ("easy", "moderate", "hard")
+
+
+def weekly_load(sessions: list[tuple[str | None, float]]) -> dict[str, float]:
+    """Spec §1B: minutes by intensity over the sessions given (the caller picks the 7 days); walks and swims count.
+    A session told with no intensity is counted as unspecified, never guessed."""
+    out = {k: 0.0 for k in (*INTENSITIES, "unspecified")}
+    for intensity, minutes in sessions:
+        out[intensity if intensity in INTENSITIES else "unspecified"] += float(minutes)
+    return {**{k: round(v, 1) for k, v in out.items()}, "total": round(sum(out.values()), 1)}

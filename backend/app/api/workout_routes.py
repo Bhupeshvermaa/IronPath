@@ -181,9 +181,11 @@ async def _session_view(conn, user: UUID, session_id: UUID, tz: str, cipher: Any
     planned = {e["exercise_id"] for e in exercises}
     day = (ws["started_at"].astimezone(ZoneInfo(tz))).date()
     ctx = await targets.context(conn, user, datetime.now(ZoneInfo(tz)).date()) if ws["status"] == "in_progress" else None
+    from . import cardio_routes             # here: it imports this module
+    cardio = await cardio_routes.session_cardio(conn, session_id, cipher)
     return {"id": str(ws["id"]), "status": ws["status"], "plan_session_id": ws["plan_session_id"] and str(ws["plan_session_id"]),
             "started_at": ws["started_at"].isoformat(), "ended_at": ws["ended_at"] and ws["ended_at"].isoformat(),
-            "session_rpe": ws["session_rpe"], "notes": _notes(ws, cipher),
+            "session_rpe": ws["session_rpe"], "notes": _notes(ws, cipher), "cardio": cardio,
             "exercises": [{"id": str(e["id"]), "position": e["position"],
                            "exercise": {"id": str(e["exercise_id"]), "name": e["name"], "load_type": e["load_type"],
                                         "load_mode": e["load_mode"], "implement_count": e["implement_count"],
@@ -767,8 +769,9 @@ async def _close(conn, user: UUID, session_id: UUID, status: str, at: datetime |
         raise _refuse("bad_time", "That is more than 12 hours after the start.", 422)
     if status == "completed" and not await conn.fetchval(
             "SELECT EXISTS (SELECT 1 FROM exercise_sets s JOIN session_exercises se ON se.id = s.session_exercise_id "
-            "WHERE se.session_id = $1 AND s.voided_at IS NULL)", session_id):
-        raise _refuse("no_sets", "No sets are logged. To stop without any, abandon the session instead.",
+            "WHERE se.session_id = $1 AND s.voided_at IS NULL) OR EXISTS (SELECT 1 FROM cardio_sessions "
+            "WHERE workout_session_id = $1 AND voided_at IS NULL)", session_id):
+        raise _refuse("no_sets", "No sets or cardio are logged. To stop without any, abandon the session instead.",
                       use=f"/api/v1/workouts/{session_id}/abandon")
     effect = await _save_notes(conn, user, ws, notes, d) if notes else None
     await conn.execute("UPDATE workout_sessions SET status = $2, ended_at = $3, session_rpe = $4 WHERE id = $1",
