@@ -133,6 +133,13 @@ guarantees.
 - **The server asks its own question** (decided 21 Dec; `compose.with_server_question`, in `s7_compose` before S8): a waiting question is put in
   the draft in the server's words, whatever the model wrote there, and a copy standing as its own sentence leaves the message.
   S8's `PENDING_CLARIFICATION_NOT_ASKED` stays as a safety net.
+- **A walk is never lost** (decided 21 Dec; `domain/cardio.py`, in S3): the activity and effort words are put into the ones
+  `cardio_sessions` takes. The user's own words win over S2's word, an unknown one or a treadmill alone is `other`, and an effort
+  such as "brisk" is left out. Minutes are kept only when the user gave a time (not a distance, steps or a clock time), else the coach
+  asks "How many minutes was your walk?" and a bare "30" is about the activity named there. † A row in `tests/test_cardio_words.py`
+  for every change.
+- **A fixed reply is the coach's last message too** (found 21 Dec; `orchestrator._recent_turns`): it is stored with the role `template` and
+  handed on as `assistant`, else its question is forgotten and, with S2 down, a bare "9" answering a pain-score question was missed.
 - **"Dull" is stored only when the user says it** (decided 21 Dec; `health.says_dull`, in `with_known_kinds`): S2 can carry
   it over from an earlier turn, and with a low score it ends a sharp pain. It also stays when the coach's last message
   asked the soreness-or-pain question. "Sharp" and "joint" are never removed. † Word list: add a case to
@@ -199,7 +206,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 2223 passing when both are set.
+  Expect 2308 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.

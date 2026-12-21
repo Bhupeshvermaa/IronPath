@@ -16,7 +16,7 @@ import asyncpg
 from pydantic import ValidationError
 
 from ..crypto import FieldCipher
-from ..domain import diet, eating, health, progress, recovery, safety, training
+from ..domain import cardio, diet, eating, health, progress, recovery, safety, training
 from ..domain.decide import DecideInputs, decide
 from ..domain.types import Decision, DomainDecision, Readiness
 from ..llm.prompts import EXTRACT_SYSTEM_PROMPT
@@ -815,6 +815,14 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
         elif f.table == "cardio_sessions":
             if not payload.get("started_at"):
                 payload["started_at"] = now_iso
+            said = text or f.span
+            kind = cardio.activity(payload.get("modality"), f.span, said, asked)
+            alone = sum(x.table == "cardio_sessions" and not x.hypothetical for x in ex.facts) == 1
+            mins = cardio.minutes(payload.get("duration_min"), f.span, said, alone)
+            if mins is None and not prior:            # the database needs them, and only the user may give them
+                out.clarifications.append(cardio.minutes_question(kind))
+                continue
+            payload.update(modality=kind, duration_min=mins, intensity=cardio.effort(payload.get("intensity")))
         elif f.table == "symptom_reports":
             if not payload.get("reported_at"):
                 payload["reported_at"] = now_iso
@@ -1101,7 +1109,8 @@ async def pain_advice_due(conn: asyncpg.Connection, user_id: UUID, comp: Compute
         due |= {("swap", p) for p in comp.pain_flags}
     if not due:
         return False
-    if any(r["table"] in RECOVERY_OR_TRAINING for r in rec.receipts) or set(WELLNESS_QUESTIONS.values()) & set(rec.clarifications):
+    if any(r["table"] in RECOVERY_OR_TRAINING for r in rec.receipts) or any(
+            q in WELLNESS_QUESTIONS.values() or cardio.is_minutes_question(q) for q in rec.clarifications):
         return True
     rows = await conn.fetch("SELECT domain_decisions FROM coaching_events WHERE user_id = $1 AND trigger_type = 'chat' "
                             "AND occurred_at >= $2", user_id, datetime.combine(today, datetime.min.time(), ZoneInfo(tz)))

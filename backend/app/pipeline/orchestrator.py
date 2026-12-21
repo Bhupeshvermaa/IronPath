@@ -72,7 +72,9 @@ async def _recent_turns(conn, conversation_id: UUID, current: UUID) -> list[dict
         "                AND (later.id = m.id OR e.id::text = m.structured->>'event_id')) "
         "ORDER BY m.created_at DESC LIMIT 4", conversation_id, current)
     # the reply's question ("How bad is the sharp pain in your knee, from 0 to 10?") is part of what S2 must read
-    return [{"role": r["role"], "content": r["content"] + (f"\n\n{r['question']}" if r["question"] else "")}
+    # a fixed reply is stored as `template`: it is the coach's too, or its question would be forgotten (found 21 Dec)
+    return [{"role": "user" if r["role"] == "user" else "assistant",
+             "content": r["content"] + (f"\n\n{r['question']}" if r["question"] else "")}
             for r in reversed(rows)]
 
 

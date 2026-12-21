@@ -95,7 +95,8 @@ class Settings:
     # 1.31.0: with S2 down, a 9 plainly given as energy, stress or sleep quality is not a possible pain score
     # 1.32.0: the server puts its waiting question in the draft; leaving it out no longer rejects a reply
     # 1.33.0: active pain advice once a day and with every training or recovery message, whatever S2 called it
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.33.0"))
+    # 1.34.0: a cardio session's activity and effort are put into the database's words; missing minutes are asked for
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.34.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))
