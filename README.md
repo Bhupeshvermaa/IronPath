@@ -63,6 +63,7 @@ turns, and auth. Tests never call a real model.
 | `db/migrations/0015` | §1B, §2 | `load_kg` as the total weight, dumbbell count per exercise, slab numbers for unmarked stacks, pickable increments, four exercises, diet rules in one shape, `who_cooks` |
 | `db/migrations/0016`, `db/load_foods.py`, `db/foods/` | §1B, §2 | Diet groups, allergen words and cooked/dry state on `foods`; 54 Indian foods from USDA FoodData Central and package labels, and their loader |
 | `db/migrations/0017–0021` | §1B, §2 | Onboarding health screen (`parq_answers`; a PAR-Q+ yes writes `parq_positive`), the doctor-clearance card and `resolve_parq_clearance()`, and pain onset, quality and provoking movements on `symptom_reports` |
+| `db/migrations/0022` | §1B | One Confirm card resolves every record of the same pain or injury |
 | `backend/app/domain/` | §1B, §1C | Deterministic services: energy and targets, trends, double progression, readiness, safety pre-flag and gate, disordered-eating cues and gate (`eating.py`), per-domain S6, the S8 validator, the health screen and pain rules (`health.py`: PAR-Q+, pain flags, referrals), foods, allergens and supplements |
 | `backend/app/pipeline/` | §1A, §1C | S0 ingest, S2 extract, S3 record, S4 retrieval recipes and alias map, S5 compute, S7 compose, S9 write-back, orchestrator |
 | `backend/app/lock.py` | §1A | Redis per-user lock: owner token, 45 s TTL, Lua renew and compare-and-delete |

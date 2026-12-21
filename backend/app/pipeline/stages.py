@@ -361,14 +361,18 @@ async def _confirmation_for(conn: asyncpg.Connection, user_id: UUID, f: Extracte
             and p.get("kind") in (None, "pain"):
         # Only an injury or pain. A PAR-Q+ yes ends only with a confirmed confirm_clearance card (0018 refuses any
         # other way); a condition, a medicine or a pregnancy is never resolved from chat (how they end is open).
-        row = await conn.fetchrow(
+        rows = await conn.fetch(
             "SELECT lineage_id, constraint_type, body_region FROM health_constraints WHERE user_id = $1 "
-            "AND voided_at IS NULL AND status <> 'resolved' AND constraint_type = ANY($3::text[]) "
-            "AND ($2::text[] IS NULL OR body_region = ANY($2)) ORDER BY recorded_at DESC, id DESC LIMIT 1",
-            user_id, health.matching_regions(p.get("body_region")), list(CHAT_RESOLVABLE))
+            "AND voided_at IS NULL AND status <> 'resolved' AND constraint_type = ANY($2::text[]) "
+            "ORDER BY recorded_at DESC, id DESC", user_id, list(CHAT_RESOLVABLE))
+        wanted = health.matching_regions(p.get("body_region"))
+        row = next((r for r in rows if wanted is None or r["body_region"] in wanted), None)
         if row:
+            # A pain told twice is stored twice: the card names the newest and resolves every record of it (0022).
+            same = [str(r["lineage_id"]) for r in rows if r is row or health.same_problem(r, row)]
             what = " ".join(x for x in ((row["body_region"] or "").replace("_", " "), row["constraint_type"]) if x)
-            return {"kind": "resolve_constraint", "payload": {"constraint_lineage_id": str(row["lineage_id"])},
+            return {"kind": "resolve_constraint", "payload": {"constraint_lineage_id": str(row["lineage_id"]),
+                                                               "constraint_lineage_ids": same},
                     "summary": f"Mark your {what} as resolved?"}
     elif f.table == "diet_rules" and (rule := diet.normalise_rule(p)) and rule["rule_type"] == "weekday_pattern":
         # "Not vegetarian on Tuesdays": a rule of that pattern on an overlapping day, the exact one first. A rule

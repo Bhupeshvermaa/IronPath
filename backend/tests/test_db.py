@@ -156,6 +156,43 @@ async def test_confirm_resolves_constraint_and_lifts_restriction(db):
                 await c.fetchrow("SELECT * FROM apply_confirmation($1,'t','t')", used)
 
 
+async def test_a_resolve_card_may_name_several_constraints(db):
+    """0022: all of them or none; one already resolved is skipped; with none left the card is refused."""
+    a, b = await make_user(db), await make_user(db)
+
+    async def constraint(user, kind="pain"):
+        async with user_tx(db.api, user) as c:
+            return str(await c.fetchval(
+                "INSERT INTO health_constraints (user_id, constraint_type, body_region, description_enc, status, "
+                "capture_method) VALUES ($1,$2,'knee','\\x00','active','form') RETURNING id", user, kind))
+
+    async def tap(*lineages):
+        async with user_tx(db.engine, a) as c:
+            cid = await c.fetchval("INSERT INTO pending_confirmations (user_id, event_id, kind, payload) "
+                                   "VALUES ($1,$2,'resolve_constraint',$3) RETURNING id", a, await _event(c, a),
+                                   {"constraint_lineage_id": lineages[0], "constraint_lineage_ids": list(lineages)})
+        async with user_tx(db.api, a) as c:
+            await c.fetchrow("SELECT * FROM apply_confirmation($1,'t','t')", cid)
+
+    async def versions(user, lineage):
+        async with user_tx(db.api, user) as c:
+            return [r["status"] for r in await c.fetch(
+                "SELECT status FROM health_constraints WHERE lineage_id = $1::uuid ORDER BY recorded_at, voided_at NULLS LAST",
+                lineage)]
+
+    one, two, three, parq, theirs = [await constraint(a) for _ in range(3)] + [
+        await constraint(a, "parq_positive"), await constraint(b)]
+    await tap(one, theirs)                                            # another user's is never touched
+    assert await versions(a, one) == ["active", "resolved"] and await versions(b, theirs) == ["active"]
+    await tap(one, two, two)
+    assert len(await versions(a, one)) == 2 and await versions(a, two) == ["active", "resolved"]
+    with pytest.raises(asyncpg.RaiseError):
+        await tap(one, two)
+    with pytest.raises(asyncpg.InsufficientPrivilegeError):           # 0018's guard holds, and nothing is half done
+        await tap(three, parq)
+    assert await versions(a, three) == ["active"] and await versions(a, parq) == ["active"]
+
+
 async def test_open_session_can_finish_then_freezes(db):
     a = await make_user(db)
     async with user_tx(db.api, a) as c:

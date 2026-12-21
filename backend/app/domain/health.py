@@ -144,6 +144,14 @@ def region_side(region: Any) -> str | None:
     return sides.pop() if len(sides) == 1 else None
 
 
+def same_problem(a: Any, b: Any) -> bool:
+    """Two constraint rows that say the same thing, so one card may resolve both: type, region and side. "Knee" is
+    not "left knee" (the card would not say so), and with no region they may be different pains."""
+    return (a["constraint_type"] == b["constraint_type"] and bool(a["body_region"]) and bool(b["body_region"])
+            and canonical_region(a["body_region"]) == canonical_region(b["body_region"])
+            and region_side(a["body_region"]) == region_side(b["body_region"]))
+
+
 def _covers(region: Any) -> set[str]:
     """The canonical regions a report about this region speaks for ("back" speaks for both back regions)."""
     return {canonical_region(r) for r in (matching_regions(region) or [])} | {canonical_region(region)}

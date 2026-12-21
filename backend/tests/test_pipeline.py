@@ -183,17 +183,17 @@ async def test_event_and_estimate_store_the_prompt_and_rules_versions(db, redis,
     for key in ("RULES_VERSION", "ENGINE_VERSION"):
         monkeypatch.delenv(key, raising=False)
     s = Settings(database_url="unused", redis_url="unused", s2_timeout_s=1.0, s7_timeout_s=2.0, lock_wait_s=5.0)
-    assert (PROMPT_VERSION, s.prompt_version, s.rules_version) == ("1.15", "1.15", "1.16.0")
+    assert (PROMPT_VERSION, s.prompt_version, s.rules_version) == ("1.15", "1.15", "1.17.0")
     uid = await make_user(db, TZ)
     f = fact("recovery_logs", {"local_date": today_iso(), "sleep_hours": 5}, "Slept 5 hours")
     provider = ScriptedProvider(fast=[extraction(["recovery_check"], [f])], reasoning=grounded_composer)
     deps = Deps(db=db, redis=redis, provider=provider, status=StatusBus(redis), settings=s)
     out = await run_chat_turn(deps, uid, "Slept 5 hours", "key-versions")
     ev = await assert_validated(db, uid, out)
-    assert (ev["prompt_version"], ev["engine_version"], ev["rules_version"]) == ("1.15", "0.9.0", "1.16.0")
+    assert (ev["prompt_version"], ev["engine_version"], ev["rules_version"]) == ("1.15", "0.9.0", "1.17.0")
     async with user_tx(db.engine, uid) as c:
         assert await c.fetchval("SELECT method_version FROM estimates WHERE event_id = $1",
-                                UUID(out["event_id"])) == "1.16.0"
+                                UUID(out["event_id"])) == "1.17.0"
 
 
 async def test_red_flag_escalates_without_calling_the_composer_scenario_5(db, make_deps):
@@ -797,6 +797,56 @@ async def test_a_region_said_in_chat_finds_the_body_map_region(db, make_deps, sa
     out = await _say(make_deps, uid, f"key-region-{said}", f"My {said} is fine now", extraction(["constraint_change"], [f]))
     [c] = out["confirmations"]
     assert (c["kind"], c["summary"]) == ("resolve_constraint", f"Mark your {card} as resolved?")
+
+
+async def _knee_card(db, make_deps, uid, said="knee"):
+    f = fact("health_constraints", {"constraint_type": "pain", "body_region": said, "status": "resolved"},
+             "is fine now", change="relax_or_reset")
+    out = await _say(make_deps, uid, "key-dup-card", f"My {said} is fine now", extraction(["constraint_change"], [f]))
+    [card] = out["confirmations"]
+    return card
+
+
+async def _tap(db, uid, card):
+    async with user_tx(db.api, uid) as c:
+        await c.fetchrow("SELECT * FROM apply_confirmation($1,'t','t')", UUID(card["confirm_id"]))
+    return await _open_constraints(db, uid)
+
+
+async def _open_constraints(db, uid):
+    async with user_tx(db.api, uid) as c:
+        return sorted((r["constraint_type"], r["body_region"]) for r in await c.fetch(
+            "SELECT constraint_type, body_region FROM health_constraints WHERE voided_at IS NULL AND status <> 'resolved'"))
+
+
+async def test_one_card_resolves_every_record_of_the_same_pain(db, make_deps):
+    """Decided 21 Dec: the same type, region and side; what the card does not name stays."""
+    uid = await make_user(db, TZ)
+    keep = [("injury", "knee"), ("pain", "left knee"), ("pain", "low_back"), ("pain", "right knee")]
+    await _screened(db, uid, ("pain", "knee"), *keep, ("pain", "Knees"))
+    await _screened(db, uid, ("pain", "knee"))                       # the newest: the one the card names
+    card = await _knee_card(db, make_deps, uid)
+    assert card["summary"] == "Mark your knee pain as resolved?"
+    await _screened(db, uid, ("pain", "knee"))                       # told after the card was offered
+    assert await _tap(db, uid, card) == sorted([*keep, ("pain", "knee")])
+
+
+async def test_one_card_resolves_every_record_of_one_side(db, make_deps):
+    uid = await make_user(db, TZ)
+    await _screened(db, uid, ("pain", "knee"), ("pain", "left knee"), ("pain", "right knee"))
+    await _screened(db, uid, ("pain", "left knee"))                  # the newest: the one the card names
+    card = await _knee_card(db, make_deps, uid, "left knee")
+    assert card["summary"] == "Mark your left knee pain as resolved?"
+    assert await _tap(db, uid, card) == [("pain", "knee"), ("pain", "right knee")]
+
+
+async def test_pains_with_no_region_are_never_resolved_together(db, make_deps):
+    uid = await make_user(db, TZ)
+    await _screened(db, uid, ("pain", None), ("pain", None))
+    f = fact("health_constraints", {"constraint_type": "pain", "status": "resolved"}, "is fine now", change="relax_or_reset")
+    out = await _say(make_deps, uid, "key-dup-none", "The pain is fine now", extraction(["constraint_change"], [f]))
+    [card] = out["confirmations"]
+    assert await _tap(db, uid, card) == [("pain", None)]
 
 
 async def test_chat_never_writes_the_health_screen_answers(db, make_deps):

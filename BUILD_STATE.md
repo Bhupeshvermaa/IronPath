@@ -8,8 +8,8 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** The Confirm button on the dev chat page is done, verified (1570 tests pass, lint clean) and
-committed. The dev database is on migration 0021 with 54 foods. No uncommitted changes.
+**Where we stopped.** One resolve card now closes every record of the same pain: done, verified (1574 tests pass, lint
+clean) and committed. The dev database is on migration 0022 with 54 foods. No uncommitted changes.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -19,16 +19,16 @@ committed. The dev database is on migration 0021 with 54 foods. No uncommitted c
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1570) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1574) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **The main reply model is unreliable**: in 3 live turns on 21 Dec `gemini-4-hydrogen` timed out once, gave a 503 then timed
   out once (the backup answered both) and answered once, in 7 s.
 - **A reply can send the user to a physiotherapist without a referral decision** (seen live 21 Dec, day 3 of a pain). S8
   refused the model's referral recommendation, but no check covers the same advice in the reply text.
-- **Resolving a pain leaves its duplicates active.** Describing the same pain in two messages stores two constraints; the
-  card resolves only the newest (seen live 21 Dec). The pain flag does end (`active_pain` is empty), but the older
-  constraint still reaches the coach as active (`backend/app/pipeline/retrieve.py:93`).
+- **A reply can claim a pain is already resolved before you click Confirm** (seen live 21 Dec: "I have updated your records
+  to reflect that your knee pain is resolved"). Nothing had changed yet; no S8 check covers it.
+- **Describing a pain twice still stores two constraints**; one card now resolves them together (0022).
 - **Telling the coach the same weight twice in one day** stores two current weigh-ins (seen live 21 Dec, two separate
   messages). Not checked: whether the trend or the dashboard counts both.
 - **Correcting `local_date` does not move `measured_at`** (or the reverse): a client must send both.
@@ -61,7 +61,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
   `gemini_provider.py` (with fallbacks), `dev_provider.py` (scripted).
 - `backend/app/config.py` (settings; loads `backend/.env`), `backend/app/db.py` (the `app_api` and `coach_engine`
   pools, RLS `user_tx`), `backend/app/lock.py` (Redis per-user lock), `backend/app/crypto.py` (Fernet for `description_enc`).
-- `db/migrations/0001_*.sql` … `db/migrations/0021_pain_movements.sql`: the schema, with row-level security on every
+- `db/migrations/0001_*.sql` … `db/migrations/0022_resolve_every_match.sql`: the schema, with row-level security on every
   user table. `db/migrate.py` applies them; `db/dev_service_user.sql` creates the local login role.
 - `db/foods/indian_protein_foods.json` + `db/load_foods.py` + `db/build_foods.py`: the 54-food USDA reference set,
   its loader and its rebuild script.
@@ -77,7 +77,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **1570 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **1574 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -235,7 +235,7 @@ Verified on 19 Dec 2026:
   on that port. `.env.example` ships `gemini-3.1-flash-lite` as both backup models (decided 19 Dec).
   Reviewed by a 6-agent workflow: 27 findings (many overlapping), 21 confirmed, 5 refuted, 1 unsure; all confirmed
   fixed, plus the unsure one (README names Python 3.12). 8 mutations each fail a test.
-- The dev database is on migration 0021 with the 54 foods loaded (21 Dec).
+- The dev database is on migration 0022 with the 54 foods loaded (21 Dec).
 - Date corrections (21 Dec). `POST /facts/{table}/{id}/correct` parses dates, timestamps (timezone required) and times;
   a value it cannot read, a wrong type or a missing required value is a 422 and the old fact stays current (0019's
   onset CHECK still gives a 400). Every case was a 500 before. A test compares the route's field lists with the
@@ -254,13 +254,16 @@ Verified on 19 Dec 2026:
 - Confirm cards on `/dev/chat` (21 Dec): Confirm and Not now, with plain words for used or expired, no longer applies and
   no connection. Live: "my knee pain is gone" offered the card, one click resolved the constraint. One new test (owner
   only, once); the button states were checked in the browser with faked responses.
+- One card resolves every record of the same pain (21 Dec; you decided; 0022, rules 1.17.0): same type, region and side,
+  listed when the card is offered; one already resolved is skipped, none left is a 409, older cards still work. 4 tests,
+  8 undo-checks. Live on `/dev/chat`: two active knee records, one click, both resolved.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**One pain, one record.** Stop a repeated pain from storing a second active constraint, or have the resolve card close every
-matching one (see Broken right now). Your decision first, since it is a rule: which fix, and whether "knee" matches
-"left knee". Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
+**No "it's resolved" before Confirm.** While a card is waiting, the reply must not say the change was made (see Broken right
+now). A new S8 check like check 16, with tests, then one live turn. It changes the reply checker, so agree the wording
+first. Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the
