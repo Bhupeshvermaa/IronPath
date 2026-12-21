@@ -80,7 +80,8 @@ class Settings:
     # 1.16.0: S8 reads "5 out of 10" as a cited symptom's 5 on its scale, and "N out of 10" needs a source like "N/10"
     # 1.17.0: a chat "resolved?" card resolves every record of the same type, region and side (0022)
     # 1.18.0: S8 check 18: with a Confirm card waiting, the reply may not say its change was made
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.18.0"))
+    # 1.19.0: S3 stores the same weight told twice on one day once
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.19.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))

@@ -8,9 +8,8 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** The coach can no longer say a card's change is done before Confirm: done, verified (1631 tests pass,
-lint clean) and committed (prompt 1.16, rules 1.18.0). The dev database is on migration 0022 with 54 foods. No uncommitted
-changes.
+**Where we stopped.** The same weight told twice in one day is stored once: done, verified (1651 tests pass, lint clean)
+and committed (rules 1.19.0). The dev database is on migration 0022 with 54 foods. No uncommitted changes.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -20,7 +19,7 @@ changes.
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1631) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1651) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **The main reply model is unreliable**: in 3 live turns on 21 Dec `gemini-4-hydrogen` timed out once, gave a 503 then timed
@@ -30,8 +29,8 @@ changes.
 - **A softer early claim still passes check 18**: the live reply of 21 Dec said "I have noted this status update" before
   asking for Confirm. It does not say the change was made, so it is allowed; wording outside the patterns can slip through.
 - **Describing a pain twice still stores two constraints**; one card now resolves them together (0022).
-- **Telling the coach the same weight twice in one day** stores two current weigh-ins (seen live 21 Dec, two separate
-  messages). Not checked: whether the trend or the dashboard counts both.
+- **Sleep, waist and meals told twice are still stored twice** (weight is fixed; each needs its own rule). The throwaway
+  user's two 81.5 kg rows of 21 Dec, stored before the fix, are still there.
 - **Correcting `local_date` does not move `measured_at`** (or the reverse): a client must send both.
 - **Live chat uses the free-tier Gemini key** (`provider=gemini`): about 20 reasoning-model requests a day, then 429s
   and template fallbacks. Never put real user data through it.
@@ -78,7 +77,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **1631 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **1651 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -262,13 +261,16 @@ Verified on 19 Dec 2026:
   seven card kinds; the template now points at the card. 57 tests, 9 undo-checks. Of 77 stored replies only the false one
   is flagged. Live on `/dev/chat`: the reply asked for Confirm and the record stayed active. The retry and template paths
   are covered by tests only.
+- The same weight told twice in one day is one weigh-in (21 Dec; you decided same value, same day; rules 1.19.0). Before,
+  a repeat could complete a trend (3 real weigh-ins read as 4). 20 tests, undo-checks. Live on `/dev/chat`: the weight
+  told again stored no new row, and its receipt points at a stored one.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**The same weight told twice is one weigh-in.** Today it stores two (see Broken right now). Agree first what counts as the
-same: the same value on the same day, or any second weigh-in that day. Also waiting on you: what Undo restores, and where
-cuisine (stage 4) is stored.
+**No physiotherapist advice without a referral decision.** The reply can send the user to one when S6 decided no referral (see
+Broken right now). Agree first whether that is wrong at all: it is cautious advice, but S6 is meant to decide it. Also
+waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the

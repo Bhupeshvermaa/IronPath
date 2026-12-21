@@ -109,6 +109,9 @@ guarantees.
   2), never asked per set; per hand = `load_kg / implement_count`. `exercise_sets.load_unit` is how the equipment is
   marked (kg, lb or slab). A stack with slab numbers only stores `stack_slab` and no `load_kg`: its weight is
   unknown and never guessed, progress is one slab, and slab sets are never compared with kg sets. `training.next_load()` proposes only weights on the equipment's steps (`LOAD_STEPS`).
+- **The same weight told twice on one day is one weigh-in** (decided 21 Dec; `stages._same_weigh_in`, chat only): S3 keeps
+  the current row and its id is the receipt. Two different named times (morning, evening) are two weigh-ins, and a
+  repeat that first says when is stored, because the trend reads one series. Other facts told twice are stored twice.
 - **Progress needs the coach's weight.** Full reps below the target load keep the target (`BELOW_TARGET_LOAD`);
   at or above it, the next load steps up from the lightest working set.
 - **Diet rules have one stored shape** (`domain/diet.py`, enforced by a CHECK in 0015): vegetarian excludes
@@ -132,7 +135,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 1631 passing when both are set.
+  Expect 1651 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.

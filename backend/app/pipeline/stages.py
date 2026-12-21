@@ -7,6 +7,7 @@ import logging
 import re
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 from typing import Any
 from uuid import UUID
@@ -350,6 +351,22 @@ def _receipt_summary(f: ExtractedFact) -> str:
     return f.span.strip()
 
 
+async def _same_weigh_in(conn: asyncpg.Connection, user_id: UUID, payload: dict[str, Any]) -> UUID | None:
+    """The current weigh-in this one repeats (decided 21 Dec): the same value on the same local day. Two different
+    named times ("this morning", "this evening") are two weigh-ins, and so is a repeat that first says when: the
+    trend follows one series, so a morning weight must reach it. A payload it cannot read repeats nothing."""
+    if payload.get("metric") != "body_weight" or payload.get("unit") != "kg":
+        return None
+    try:
+        value, day = Decimal(str(payload.get("value"))), date.fromisoformat(str(payload.get("local_date")))
+    except (InvalidOperation, ValueError):
+        return None
+    return await conn.fetchval(
+        "SELECT id FROM measurements WHERE user_id = $1 AND metric = 'body_weight' AND voided_at IS NULL "
+        "AND local_date = $2 AND value = round($3::numeric, 2) AND ($4 = 'unspecified' OR series::text = $4) "
+        "ORDER BY recorded_at, id LIMIT 1", user_id, day, value, str(payload.get("series") or "unspecified"))
+
+
 CHAT_RESOLVABLE = ("injury", "pain")      # constraint types a chat Confirm card may resolve
 FORM_ONLY_ATTRIBUTES = ("parq_answers",)   # profile facts chat never writes (the health screen's answers)
 DAY_NAMES = {1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri", 6: "Sat", 7: "Sun"}     # ISO weekdays
@@ -582,12 +599,18 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
             # extraction found something the first did not.
             same = unmatched.get(_span_key(f.table, f.span))
             if not same:
+                repeat = await _same_weigh_in(conn, user_id, payload) if f.table == "measurements" else None
+                if repeat is not None:                # the earlier run stored nothing for it either
+                    out.receipts.append({"table": f.table, "id": str(repeat), "summary": _receipt_summary(f)})
+                    continue
                 log.info("s3_record: %s (%s) not recorded again on a retried turn", f.table, f.span)
                 continue
             r = same.pop(0)
             if r["voided"]:                           # undone or corrected since then: stays that way
                 continue
             fid = r["id"]
+        elif f.table == "measurements" and (repeat := await _same_weigh_in(conn, user_id, payload)) is not None:
+            fid = repeat                              # told twice: one weigh-in, still shown as logged
         else:
             try:
                 async with conn.transaction():          # savepoint: one bad fact never aborts the rest
