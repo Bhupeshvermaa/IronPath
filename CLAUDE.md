@@ -8,7 +8,7 @@ prompt wording or provider details, the code is newer. README.md covers setup, l
 guarantees.
 
 ## Architecture in one breath
-- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.16).
+- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.17).
 - Layer B: PostgreSQL structured memory (`db/migrations/`), RLS on every user table.
 - Layer C: chat pipeline S0–S10 in `backend/app/pipeline/orchestrator.py`:
   S0 ingest → S1 safety pre-flag → S2 extract (LLM fast tier) → safety gate → S3 record
@@ -80,6 +80,11 @@ guarantees.
   cautious); only the recommendation needs S6's decision.
   S9 stores one active `referral` recommendation per region (based on the pain reports), replaces only that region's,
   and expires it when the pain ends. Chest, head and belly pain are not referred here (S1 and the hold handle them).
+- **An active pain is never played down** (decided 21 Dec; prompt rule 8, S8 check 19 `PAIN_DISMISSED`): while S5 has an
+  active pain (`PacketView.pain_active`), "nothing to worry about", "your knee pain is normal", "it will go away on its
+  own" and "no need to see a doctor" are rejected, also before a referral is due. "See a physio if it gets worse" passes
+  until then, and so do a missed session or muscle soreness; an unclear "it" counts as the pain. † Word lists: a row in
+  `tests/test_pain_dismissed.py` for every change.
 - **A stated duration counts toward "lasting"** (decided 19 Dec; 0019 `symptom_reports.onset_date`). S2 gives
   `duration_days` (never a date); S3 turns it into `onset_date` counted back from the day the report is about
   (`health.stated_onset`, `stages._local_day`), floored at the birth date, never dropped. The form's stage 5 takes an
@@ -137,7 +142,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 1657 passing when both are set.
+  Expect 1709 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.

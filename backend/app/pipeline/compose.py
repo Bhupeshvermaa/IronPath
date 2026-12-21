@@ -42,6 +42,10 @@ REPAIR_HINTS = {
                                 "card clears it. Do not say they are cleared or can now train or exercise; say instead "
                                 "that nothing changes until they confirm the clearance card, and to confirm it only if a "
                                 "doctor has cleared them. Conditions are fine: 'once you confirm the card'."),
+    "PAIN_DISMISSED": ("The user has a pain on record that has not eased, so do not play it down: not \"nothing to worry "
+                       "about\", \"normal\", \"minor\", \"it will go away on its own\" or \"no need to see a doctor\". You cannot "
+                       "tell what it is. Say which movements to swap, to stop if it hurts, and to see a physiotherapist or "
+                       "doctor if it lasts or gets worse (at once if there is a referral decision)."),
     "CARD_NOT_CONFIRMED": ("A Confirm card is waiting under this reply, and nothing in it has happened yet: Nothing changes until they confirm. Do not say its "
                            "change was made (not \"I've marked it as resolved\", \"I've updated your records\" or \"your "
                            "goal is now ...\"). Say what the card would do and ask them to confirm it: \"Confirm the card "

@@ -8,8 +8,9 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** Early physiotherapist advice in the reply text is recorded as allowed: verified (1657 tests pass, lint
-clean) and committed. The dev database is on migration 0022 with 54 foods. No uncommitted changes.
+**Where we stopped.** The coach may not play down an active pain: committed (prompt 1.17, rules 1.20.0), 1709 tests pass,
+lint clean. Check 19 itself was not exercised live, because the pain was not saved (see Broken right now). The dev
+database is on migration 0022 with 54 foods. No uncommitted changes.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -19,13 +20,15 @@ clean) and committed. The dev database is on migration 0022 with 54 foods. No un
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1657) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1709) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **The main reply model is unreliable**: in 3 live turns on 21 Dec `gemini-4-hydrogen` timed out once, gave a 503 then timed
   out once (the backup answered both) and answered once, in 7 s.
-- **With no referral decision, a reply may still say a pain is "nothing to worry about"**: check 12 bars those words only
-  beside a referral decision (checked against S8 on 21 Dec; not seen in a live reply).
+- **A new pain told in chat can be lost** (seen live 21 Dec, 2 of 2 messages: "My knee pain is 5/10 today, a dull ache" and
+  "My knee pain is 5 out of 10 today"). S2 gave a `kind` that `symptom_reports_kind_check` refuses, so S3 dropped the
+  report and asked "Could you say that again". No pain flag, no swap, and S8 check 19 stays off. The refused word is not
+  logged, so it is not known.
 - **A softer early claim still passes check 18**: the live reply of 21 Dec said "I have noted this status update" before
   asking for Confirm. It does not say the change was made, so it is allowed; wording outside the patterns can slip through.
 - **Describing a pain twice still stores two constraints**; one card now resolves them together (0022).
@@ -77,7 +80,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **1657 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **1709 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -266,13 +269,16 @@ Verified on 19 Dec 2026:
   told again stored no new row, and its receipt points at a stored one.
 - The reply text may suggest a physiotherapist or doctor before the rules do (21 Dec; you decided); only the stored
   recommendation needs S6's referral decision. 6 tests.
+- An active pain is never played down (21 Dec; prompt 1.17 rule 8, S8 check 19, rules 1.20.0). 52 tests, undo-checks; none
+  of the 79 stored replies is flagged. Live, the prompt half worked ("I cannot tell if it is serious. Please have a
+  physiotherapist or doctor look at your knee."); check 19 is covered by tests only.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**Never wave a pain away.** While a pain is active, the reply should not say it is "nothing to worry about", even before a
-referral is due (see Broken right now). Extends check 12's words to any active pain; agree it first. Also waiting on you:
-what Undo restores, and where cuisine (stage 4) is stored.
+**Never lose a pain the user told us.** Read S2's unknown `kind` words as pain (or soreness, stiffness) instead of dropping the
+report (see Broken right now), then repeat the live check of S8 check 19. Also waiting on you: what Undo restores, and
+where cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the

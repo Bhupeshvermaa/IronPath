@@ -26,6 +26,7 @@ class Packet:
     unknowns: list[str] = field(default_factory=list)
     recent_turns: list[dict[str, str]] = field(default_factory=list)
     # server-side only
+    pain_active: bool = False                          # S5 found a pain that still flags (S8 check 19)
     alias_map: dict[str, str] = field(default_factory=dict)
     guards: dict[str, Any] = field(default_factory=dict)
     _counters: dict[str, int] = field(default_factory=lambda: {"f": 0, "r": 0, "e": 0})
@@ -105,6 +106,7 @@ class Packet:
             diet_patterns=set(self.guards.get("diet_patterns", ())),
             unavailable_exercises=set(self.guards.get("unavailable_exercises", ())),
             supportive=self.supportive,
+            pain_active=self.pain_active,
             pending_cards={p["kind"] for p in self.pending_confirmations},
         )
 

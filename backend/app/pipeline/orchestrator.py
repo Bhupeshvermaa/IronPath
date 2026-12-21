@@ -218,6 +218,7 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
             asks = stages.score_questions(comp.active_pain)        # a sharp pain's score comes first
             pkt.pending_clarifications = [*asks, *(c for c in rec.clarifications if c not in asks)][:1]
             pkt.pending_confirmations = rec.confirmations
+            pkt.pain_active = bool(comp.active_pain)
             if pkt.supportive and exit_status:
                 pkt.user["supportive_exit"] = exit_status
             held = bool(pkt.safety["holds"])

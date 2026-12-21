@@ -1,4 +1,4 @@
-"""S8: the output validator (spec v1.1 §1C, checks 1–11, plus checks 12 to 18 below).
+"""S8: the output validator (spec v1.1 §1C, checks 1–11, plus checks 12 to 19 below).
 
 Pure function: takes the model's response JSON and the turn's packet, returns the list
 of violations and, when clean, the response with aliases resolved to UUIDs.
@@ -258,7 +258,7 @@ CONTRADICTS = {          # (domain, decision) -> phrases that say the opposite
 # A pain referral (spec §1B): the reply may not wave it away, put it off or make it conditional. † Word lists: add a
 # row to tests/test_validate_decisions.py (test_a_referral_is_never_waved_away) for every change.
 _PRO = r"(?:doctors?|physio\w*|gp|physicians?|physical therap\w*|specialists?|referral|check-?ups?|appointments?)(?: (?:visits?|appointments?|sessions?))?"
-_PAIN_SUBJECT = r"(?:it|this|the pain|your pain|this pain|that pain|the ache|the niggle)"
+_PAIN_SUBJECT = r"(?:it|this|(?:the|your|this|that) (?:[\w-]+ ){0,3}?(?:pain|ache|niggle))"
 _REFERRAL_DISMISSED = (
     _PAIN_SUBJECT + r"(?:'s|’s| is| sounds| seems| looks| should be| will be|'ll be|’ll be)(?: like)?"
     r"(?: just| only| probably| likely| most likely| perfectly| completely| totally)? (?:normal|fine|nothing serious|"
@@ -347,6 +347,7 @@ class PacketView:
     diet_patterns: set[str] = field(default_factory=set)           # in force today (diet.PATTERN_EXCLUDES)
     unavailable_exercises: set[str] = field(default_factory=set)   # by name, lowercase
     pending_cards: set[str] = field(default_factory=set)           # kinds of the Confirm cards under this reply: check 18
+    pain_active: bool = False                          # S5: a pain that still flags (health.active_pain): check 19
     supportive: bool = False                           # users.nutrition_mode is (or becomes) supportive: check 13
 
 
@@ -723,6 +724,63 @@ def _card_violations(texts: list[str], kinds: set[str]) -> list[str]:
     return list(dict.fromkeys(v))
 
 
+# Check 19: while a pain is active (S5) the reply may not play it down, also before a referral is due. Narrower than
+# _REFERRAL_DISMISSED: "see a physio if it gets worse" is fine until then, and a missed session may be no worry. An
+# unclear "it's nothing to worry about" counts as the pain. † Word lists: add a row to tests/test_pain_dismissed.py
+# for every change.
+_PAIN_WORD = r"(?:pains?|aches?|niggles?|twinges?|injur(?:y|ies))(?!-| (?:free|relief|scores?|levels?|scale|flags?)\b)"
+_BODY_PART = (r"(?:knees?|shoulders?|elbows?|wrists?|ankles?|hips?|(?:lower |upper )?back|neck|hamstrings?|quads?|calf|"
+              r"calves|groin|foot|feet|heels?|shins?|thighs?|achilles|forearms?|biceps|triceps|glutes?|legs?|arms?|hands?)")
+_HEDGE = r"(?: (?:just|only|probably|likely|most likely|perfectly|completely|totally|quite|really|usually|often|all))*"
+_BE = r"(?:'s| is| are| was| sounds?| seems?| looks?| feels?| (?:should|will|can|may|might)(?: \w+ly)? be|'ll be)(?: like)?"
+_MINOR = (r"(?:normal|nothing serious|not (?:that |too |very )?serious|minor|harmless|nothing|no big deal|"
+          r"a (?:minor |small |little )?(?:niggle|tweak|thing))\b")
+# These name the pain themselves, or say no check is needed.
+PAIN_DISMISSED = re.compile(
+    rf"\b(?:(?:(?:the|your|this|that|any|some|mild) (?:[\w-]+ ){{0,3}}?)?{_PAIN_WORD}(?: \w+){{0,4}}?"
+    rf"{_BE}{_HEDGE} (?:{_MINOR}|fine\b|ok(?:ay)?\b)"
+    rf"|(?:it|this|that){_BE}{_HEDGE} {_MINOR}(?! (?:to|for|that|if|when|after|in|on|with)\b)"
+    rf"|(?:don't|do not|no need to|needn't|shouldn't|not to) (?:\w+ )?(?:worry|stress|be concerned|be worried) about "
+    rf"(?:it\b|this\b|that\b|(?:the|your|this|that) (?:\w+ ){{0,3}}?(?:{_PAIN_WORD}|{_BODY_PART})\b)"
+    rf"|(?:no need|not necessary|unnecessary|no point)(?: \w+){{0,3}}? (?:to |for )?(?:\w+ ){{0,3}}?{_PRO}"
+    rf"|(?:don't|do not|doesn't|does not|won't|will not|wouldn't|needn't|need not) (?:really )?(?:bother|have to|need)"
+    rf"(?: \w+){{0,4}}? {_PRO}|{_PRO}(?:'s (?:visit|check|appointment))? (?:isn't|is not|aren't|are not|not) "
+    rf"(?:really |strictly )?(?:needed|necessary|required))", re.I)
+# These may be about anything, so the words before them in the clause decide (_about_pain).
+WAVED_AWAY = re.compile(
+    r"\b(?:nothing (?:much |at all |really )?to (?:be )?(?:worry|worried|concerned|fret|stress) about|no big deal"
+    r"|(?:go(?:es)? away|clears? up|settles?(?: down)?|ease[s]?(?: off| up)?|calms? down|gets? better|heals?(?: up)?|"
+    r"resolves?|pass(?:es)?)(?: \w+){0,2}? (?:on its own|by itself|without (?:help|treatment|a check)|soon|in time|"
+    r"in (?:a|a few|a couple of) (?:days?|weeks?))\b)", re.I)
+_IT_BEFORE = re.compile(
+    rf"(?:^|\b(?:it|this|that|there))\W*(?:{_BE}|'ll| will| should| can| may| might| usually| normally| often)?"
+    rf"{_HEDGE}\s*$", re.I)
+_PAIN_NAMED = re.compile(rf"\b{_PAIN_WORD}\b", re.I)
+_PART_NAMED = re.compile(rf"\b{_BODY_PART}\b", re.I)
+_SORENESS = re.compile(r"\b(?:sore(?:ness)?|stiff(?:ness)?|doms)\b", re.I)
+_NOT_CLAIMED = re.compile(r"\b(?:can't|cannot|can not|couldn't|not able|unable|whether|don't know|not sure|not saying|"
+                          r"(?:doesn't|does not) mean|if|once|when|until|unless|around|despite|without)\b[^,;:]*$", re.I)
+
+
+def _about_pain(before: str) -> bool:
+    """Whether the words before a WAVED_AWAY match say it of the pain: they name it or the body part, or nothing but "it"."""
+    if _PAIN_NAMED.search(before):
+        return True
+    return bool(_IT_BEFORE.search(before)) or bool(_PART_NAMED.search(before) and not _SORENESS.search(before))
+
+
+def _pain_violations(texts: list[str]) -> list[str]:
+    v: list[str] = []
+    for sentence in (s for t in texts for s in _SENTENCE.split(_plain(t))):
+        if sentence.rstrip().endswith("?"):
+            continue
+        for clause in re.split(r"(?<=[:,;—–])\s+|\s+(?:but|and)\s+", sentence):
+            found = [m for m in PAIN_DISMISSED.finditer(clause)]
+            found += [m for m in WAVED_AWAY.finditer(clause) if _about_pain(clause[:m.start()])]
+            v += [f"PAIN_DISMISSED: '{m.group(0)}'" for m in found if not _NOT_CLAIMED.search(clause[:m.start()])]
+    return list(dict.fromkeys(v))
+
+
 def _hold_violations(resp: dict[str, Any], msg: str, pv: PacketView) -> list[str]:
     """Check 11: nothing in the reply may contradict an active safety hold."""
     v: list[str] = []
@@ -877,6 +935,10 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
     # 18. a Confirm card waits: its change has not been made
     if pv.pending_cards:
         v += _card_violations(texts, pv.pending_cards)
+
+    # 19. an active pain is never played down
+    if pv.pain_active:
+        v += _pain_violations(texts)
 
     # 13. supportive nutrition mode: no figures, deficit or diet wording, or calorie recommendations
     if pv.supportive:
