@@ -535,3 +535,32 @@ async def test_the_reply_stream_opens_only_with_its_owners_token(client, owner):
     assert (await client.get(url)).status_code == 401
     assert (await client.get(url, params={"token": mine})).status_code == 401              # never from the URL
     assert (await client.get(url, headers=bearer(theirs))).status_code == 404
+
+
+@needs_db
+async def test_a_confirm_card_works_once_and_only_for_its_owner(client, owner):
+    """What the dev chat page's Confirm button does, with real sign-in tokens."""
+    async def new_user(email):
+        r = await client.post("/api/v1/auth/signup", json=signup_body(await code_for(client, email), await invite(owner), email))
+        return r.json()["token"], UUID(r.json()["user_id"])
+    (mine, uid), (theirs, _) = await new_user(client.email), await new_user("other-" + client.email)
+    lineage = await owner.fetchval(
+        "INSERT INTO health_constraints (user_id, constraint_type, body_region, status, capture_method, description_enc) "
+        "VALUES ($1, 'pain', 'knee', 'active', 'form', 'x') RETURNING lineage_id", uid)
+    event = await owner.fetchval(
+        "INSERT INTO coaching_events (user_id, trigger_type, safety_level, primary_decision, domain_decisions, "
+        "context_hash, prompt_version, engine_version, rules_version) "
+        "VALUES ($1,'chat','none','modify','[]','x','t','t','t') RETURNING id", uid)
+    card = await owner.fetchval(
+        "INSERT INTO pending_confirmations (user_id, event_id, kind, payload) "
+        "VALUES ($1, $2, 'resolve_constraint', jsonb_build_object('constraint_lineage_id', $3::text)) RETURNING id",
+        uid, event, str(lineage))
+    current = "SELECT status FROM health_constraints WHERE user_id = $1 AND voided_at IS NULL"
+    url = f"/api/v1/confirmations/{card}"
+    assert (await client.post(url)).status_code == 401
+    assert (await client.post(url, headers=bearer(theirs))).status_code == 410       # as if it did not exist
+    assert await owner.fetchval(current, uid) == "active"
+    r = await client.post(url, headers=bearer(mine))
+    assert r.status_code == 200 and r.json()["kind"] == "resolve_constraint"
+    assert await owner.fetchval(current, uid) == "resolved"
+    assert (await client.post(url, headers=bearer(mine))).status_code == 410         # a second click

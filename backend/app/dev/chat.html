@@ -10,6 +10,7 @@
   input, textarea, button { font: inherit; padding: .5rem; }
   .msg { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #ccc; border-radius: 6px; padding: .75rem; margin: .75rem 0; }
   .user { background: #eef3f8; }
+  .actions { display: flex; gap: .5rem; margin-top: .5rem; }
   .card { border-left: 4px solid #8a6d00; }
   .steps, .note { color: #555; font-size: .9rem; }
   .error { color: #a40000; }
@@ -117,10 +118,44 @@ async function follow(eventId) {
   }
 }
 
+// Nothing changes until Confirm. The page sends only the card's id: the server stored what the card does.
+function addConfirmCard(card) {
+  const el = add("msg card", card.summary);
+  const row = document.createElement("div"), note = document.createElement("div");
+  row.className = "actions";
+  note.setAttribute("role", "status");
+  const button = label => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    row.append(b);
+    return b;
+  };
+  const yes = button("Confirm"), no = button("Not now");
+  const settle = text => { row.remove(); note.className = "note"; note.textContent = text; };
+  yes.addEventListener("click", async () => {
+    yes.disabled = no.disabled = true;
+    note.className = "note";
+    note.textContent = "Saving…";
+    try {
+      await post("/confirmations/" + card.confirm_id, {});
+      settle("Done.");
+    } catch (err) {
+      if (err.status === 401) { signedOut(); settle("Not saved: sign in again."); return; }
+      if (err.status === 410) { settle("This card was already used or has expired."); return; }
+      if (err.status === 409) { settle("This card no longer applies. Nothing was changed."); return; }
+      yes.disabled = no.disabled = false;           // it may or may not have been saved; a card works only once
+      note.className = "error";
+      note.textContent = err.status ? err.message : "Could not reach the server. Try again.";
+    }
+  });
+  no.addEventListener("click", () => settle("Not now. Nothing was changed."));
+  el.append(row, note);
+}
+
 function showReply(p) {
   add("msg coach", p.message_markdown || "(no text)");
   for (const card of [p.support, p.relief]) if (card && card.text) add("msg card", card.text);
-  for (const c of p.confirmations || []) add("msg card", "Confirm card (not usable here): " + c.summary);
+  for (const c of p.confirmations || []) addConfirmCard(c);
   if (p.question) add("msg coach", p.question);
 }
 

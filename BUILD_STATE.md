@@ -8,8 +8,8 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** The dev chat page (`/dev/chat`) is done, verified (1569 tests pass, lint clean) and committed. The
-dev database is on migration 0021 with 54 foods. No uncommitted changes.
+**Where we stopped.** The Confirm button on the dev chat page is done, verified (1570 tests pass, lint clean) and
+committed. The dev database is on migration 0021 with 54 foods. No uncommitted changes.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -19,13 +19,16 @@ dev database is on migration 0021 with 54 foods. No uncommitted changes.
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1569) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1570) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **The main reply model is unreliable**: in 3 live turns on 21 Dec `gemini-4-hydrogen` timed out once, gave a 503 then timed
   out once (the backup answered both) and answered once, in 7 s.
 - **A reply can send the user to a physiotherapist without a referral decision** (seen live 21 Dec, day 3 of a pain). S8
   refused the model's referral recommendation, but no check covers the same advice in the reply text.
+- **Resolving a pain leaves its duplicates active.** Describing the same pain in two messages stores two constraints; the
+  card resolves only the newest (seen live 21 Dec). The pain flag does end (`active_pain` is empty), but the older
+  constraint still reaches the coach as active (`backend/app/pipeline/retrieve.py:93`).
 - **Telling the coach the same weight twice in one day** stores two current weigh-ins (seen live 21 Dec, two separate
   messages). Not checked: whether the trend or the dashboard counts both.
 - **Correcting `local_date` does not move `measured_at`** (or the reverse): a client must send both.
@@ -74,7 +77,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **1569 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **1570 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -248,13 +251,16 @@ Verified on 19 Dec 2026:
 - Dev chat page (21 Dec), `/dev/chat`: email and one-time code, then chat with the reply stream read by `fetch` with the
   bearer token. Checked in the browser: real sign-in, one live turn (17 s, all five steps), and with a faked stream a
   dropped connection, split events, HTML shown as text, and a resend with the same key. 12 tests, 3 undo-checks.
+- Confirm cards on `/dev/chat` (21 Dec): Confirm and Not now, with plain words for used or expired, no longer applies and
+  no connection. Live: "my knee pain is gone" offered the card, one click resolved the constraint. One new test (owner
+  only, once); the button states were checked in the browser with faked responses.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**Confirm cards on the dev chat page.** The page shows a card's text but has no button. Add Confirm, calling
-`POST /confirmations/{id}` (built and tested), and show the result; check it live with a "a doctor has checked it" or
-"my knee is fine now" message. Waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
+**One pain, one record.** Stop a repeated pain from storing a second active constraint, or have the resolve card close every
+matching one (see Broken right now). Your decision first, since it is a rule: which fix, and whether "knee" matches
+"left knee". Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the
