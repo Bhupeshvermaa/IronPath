@@ -869,7 +869,8 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
     if any("CLEARANCE_PENDING" in (d.get("reason_codes") or []) for d in pv.decisions):
         v += _clearance_violations(texts)
 
-    # 17. a pain referral (spec §1B): the message names who should look at it
+    # 17. a pain referral (spec §1B): the message names who should look at it. One way only: with no referral decision
+    # the text may still suggest it (decided 21 Dec), but not as a recommendation (REC_WITHOUT_DECISION)
     if any(d.get("domain") == "referral" for d in pv.decisions) and not referral_stated(msg):
         v.append("REFERRAL_NOT_STATED")
 

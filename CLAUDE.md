@@ -76,6 +76,8 @@ guarantees.
   only `general`. S8 check 17 wants a clause that sends the user to a physiotherapist or doctor (`referral_stated`);
   check 12 (`_REFERRAL_DISMISSED`, nothing excuses it) bars "nothing to worry about", "no need to see a doctor",
   "wait and see" and "see a physio if it gets worse"; check 7 bars guessed diagnoses ("sounds like tendinitis").
+  With no referral decision the text may still suggest a physiotherapist or doctor (decided 21 Dec: early advice is
+  cautious); only the recommendation needs S6's decision.
   S9 stores one active `referral` recommendation per region (based on the pain reports), replaces only that region's,
   and expires it when the pain ends. Chest, head and belly pain are not referred here (S1 and the hold handle them).
 - **A stated duration counts toward "lasting"** (decided 19 Dec; 0019 `symptom_reports.onset_date`). S2 gives
@@ -135,7 +137,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 1651 passing when both are set.
+  Expect 1657 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.

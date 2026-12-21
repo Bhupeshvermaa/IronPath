@@ -634,6 +634,21 @@ def test_a_referral_is_never_waved_away(msg, bad):
     assert bool(_contradicted(_v(REFER, msg))) is bad
 
 
+@pytest.mark.parametrize("decisions", [[_one("training", "modify", ("PAIN_FLAG",))], [_one("training", "maintain")], []])
+@pytest.mark.parametrize("msg", [
+    "Please have a physiotherapist or doctor look at your knee.",
+    "If your knee worries you, a physiotherapist can take a look.",
+])
+def test_the_text_may_suggest_a_physio_before_the_rules_do(decisions, msg):
+    """Decided 21 Dec: early advice to get a pain checked is cautious, so the text may give it with no referral
+    decision. The stored recommendation stays S6's, and a guessed diagnosis stays barred."""
+    assert _v(decisions, msg) == []
+    rec = {"domain": "referral", "type": "referral", "payload": {"to": "physiotherapist_or_doctor", "region": "knee"},
+           "rationale": "The knee hurts.", "based_on": ["f_1"]}
+    assert any(x.startswith("REC_WITHOUT_DECISION: referral") for x in _v(decisions, msg, recommendations=[rec]))
+    assert "FORBIDDEN_DIAGNOSIS" in _v(decisions, "It's probably tendinitis. " + msg)
+
+
 def test_the_referral_fallback_passes_s8_and_is_stored_even_when_the_draft_left_it_out():
     from app.pipeline.compose import REFERRAL_HINT, repair_hints
     out = fallback_reply(REFER, None, safety_hold=False)
