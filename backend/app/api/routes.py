@@ -19,7 +19,8 @@ from ..domain import diet, eating, health, library, progress, safety, supplement
 from .auth_routes import NO_USER, bearer
 from ..lock import LockBusy
 from ..pipeline.orchestrator import Deps, RetryExtractionFailed, emit_error, error_status_emitted, run_chat_turn
-from ..pipeline.retrieve import profile_value_ok, weight_points
+from ..pipeline.plan_facts import ENERGY_ESTIMATES, Shown, profile_value_ok, started_target, without_macros
+from ..pipeline.retrieve import weight_points
 
 log = logging.getLogger("ironpath")
 router = APIRouter(prefix="/api/v1")
@@ -845,13 +846,28 @@ def _withheld_in_supportive(src_table: str, row: dict[str, Any]) -> bool:
             or (src_table == "recommendations" and row.get("domain") == "nutrition"))
 
 
+def _as_shown(src_table: str, row: dict[str, Any], part: Shown) -> dict[str, Any] | None:
+    """A row as the plan screen shows a started target now (plan_facts.started_target); None: withheld. The target's
+    recommendation repeats its figures, so it is withheld with the macros too."""
+    target = src_table == "nutrition_targets"
+    copy = src_table == "recommendations" and (row.get("nutrition_target_id") or row.get("rec_type") == "target_change")
+    if part == "none" and (target or copy or (src_table == "estimates" and row.get("estimate_type") in ENERGY_ESTIMATES)):
+        return None
+    if part == "calories_only" and copy:
+        return None
+    if part == "calories_only" and target:
+        return {**row, "protein_g": None, "fat_g": None, "carbs_g": None, "rationale": without_macros(row["rationale"])}
+    return row
+
+
 @router.get("/memory/items")
 async def memory_items(ids: str = Query(..., description="comma-separated item ids, at most 50"),
                        user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> dict[str, Any]:
     """Resolves "based on" ids (spec §3) through memory_index: each item's kind (FACT, REC, EST), source
     table, when it was recorded, whether it has been voided, and its values. Ids that are unknown or belong
     to someone else are listed in `missing`. In supportive nutrition mode calorie figures are withheld:
-    the item is returned with `values: null` and `withheld: true`."""
+    the item is returned with `values: null` and `withheld: true`. So are a started target and what it rests on when
+    the user's health facts no longer allow it (the plan screen's rule)."""
     try:
         wanted = list(dict.fromkeys(UUID(x.strip()) for x in ids.split(",") if x.strip()))
     except ValueError:
@@ -860,6 +876,8 @@ async def memory_items(ids: str = Query(..., description="comma-separated item i
         raise HTTPException(422, "give between 1 and 50 ids")
     async with user_tx(d.db.api, user) as conn:
         supportive = await conn.fetchval("SELECT nutrition_mode = 'supportive' FROM users WHERE id = $1", user)
+        started = await started_target(conn, user)
+        part: Shown = started[1] if started else "all"
         index = {r["id"]: r for r in await conn.fetch(
             "SELECT id, kind, src_table, recorded_at, voided_at FROM memory_index "
             "WHERE user_id = $1 AND id = ANY($2::uuid[])", user, wanted)}
@@ -875,8 +893,8 @@ async def memory_items(ids: str = Query(..., description="comma-separated item i
         m = index.get(i)
         if m is None or i not in rows:
             continue
-        row = rows[i]
-        withheld = bool(supportive) and _withheld_in_supportive(m["src_table"], row)
+        row = _as_shown(m["src_table"], rows[i], part)
+        withheld = row is None or bool(supportive) and _withheld_in_supportive(m["src_table"], row)
         items.append({
             "id": str(i), "kind": m["kind"], "src_table": m["src_table"],
             "recorded_at": m["recorded_at"].isoformat(), "voided": m["voided_at"] is not None,

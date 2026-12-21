@@ -14,7 +14,7 @@ import asyncpg
 import pytest
 
 from app.db import user_tx
-from app.domain import eating, safety
+from app.domain import eating, health, safety
 from app.domain.recovery import ReadinessResult
 from app.domain.types import Decision, DomainDecision, Readiness
 from app.domain.validate import PacketView, supportive_numbers, validate
@@ -113,9 +113,25 @@ async def _seed_targets(db, owner, uid):
         await owner.execute("INSERT INTO estimates (user_id, estimate_type, value, low, high, unit, method, "
                             "method_version, inputs) VALUES ($1, $2, $3, $4, $5, 'kcal/day', 'mifflin_st_jeor', "
                             "'1', '{}')", uid, kind, v, v * 0.9, v * 1.1)
-    await owner.execute("INSERT INTO nutrition_targets (user_id, kcal, protein_g, fat_g, carbs_g, floor_applied, "
-                        "basis_estimate_ids, rationale, status, valid_from) "
-                        "VALUES ($1, 1850, 140, 60, 180, false, '{}', 'seed', 'active', current_date)", uid)
+    # with the facts and the recommendation a started target has: without them it is not shown (plan_facts.shown_part)
+    async with user_tx(db.api, uid) as c:
+        await c.execute("INSERT INTO measurements (user_id, metric, value, unit, measured_at, local_date, series, capture_method) "
+                        "VALUES ($1,'body_weight',80,'kg', now() - interval '60 days', current_date - 60, 'unspecified', 'form')", uid)
+        for attribute, value in (("height_cm", 175), ("sex_for_energy", "male"), ("training_days", 4),
+                                 ("occupation_activity", "light"), ("parq_answers", dict.fromkeys(health.PARQ_QUESTIONS, False))):
+            await c.execute("INSERT INTO profile_facts (user_id, attribute, value, capture_method) VALUES ($1,$2,$3,'form')",
+                            uid, attribute, value)
+    async with owner.transaction():
+        target = await owner.fetchval(
+            "INSERT INTO nutrition_targets (user_id, kcal, protein_g, fat_g, carbs_g, floor_applied, basis_estimate_ids, rationale, "
+            "status, valid_from) VALUES ($1, 1850, 140, 60, 180, false, '{}', 'seed', 'active', current_date) RETURNING id", uid)
+        await owner.execute(
+            "WITH e AS (INSERT INTO coaching_events (user_id, trigger_type, safety_level, primary_decision, domain_decisions, "
+            "context_hash, prompt_version, engine_version, rules_version) "
+            "VALUES ($1,'plan_request','none','none','[]','x','t','t','t') RETURNING id) "
+            "INSERT INTO recommendations (user_id, event_id, domain, rec_type, payload, rationale, based_on, status, nutrition_target_id) "
+            "SELECT $1, id, 'nutrition', 'nutrition_target', '{\"max_deficit\": 0.25}', 'seed', ARRAY[$2::uuid], 'active', $2 FROM e",
+            uid, target)
 
 
 async def _age_events(owner, uid, days):

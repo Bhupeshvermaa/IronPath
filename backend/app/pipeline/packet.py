@@ -116,6 +116,8 @@ class Packet:
             unavailable_exercises=set(self.guards.get("unavailable_exercises", ())),
             supportive=self.supportive,
             pain_active=self.pain_active,
+            targets_hidden=self.user.get("targets_hidden"),
+            hidden_kcal=set(self.guards.get("hidden_kcal", ())),
             pending_cards={p["kind"] for p in self.pending_confirmations},
         )
 

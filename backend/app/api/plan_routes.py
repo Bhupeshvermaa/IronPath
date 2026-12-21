@@ -20,12 +20,11 @@ from ..db import user_tx
 from ..domain import energy, health, library
 from ..domain import plan as planner
 from ..domain.assessment import (MEDICAL_NOTE, OUTDATED_NOTE, REVIEW_NOTE, SUPPORTIVE_NOTE, Assessment, Facts, adjust, assess,
-                                 max_deficit, still_fits)
-from ..domain.foods import MEDICAL_CONSTRAINTS
+                                 max_deficit)
 from ..llm.prompts import PROMPT_VERSION
 from ..lock import LockBusy, user_lock
 from ..pipeline.orchestrator import Deps
-from ..pipeline.retrieve import _age, profile_value_ok
+from ..pipeline.plan_facts import PlanFacts, read_facts, shown_part, without_macros
 from ..pipeline.stages import active_pain
 from ..pipeline.writeback import supersede
 from .routes import ONBOARDING_STAGES, GoalType, _save_profile_fact, _value, current_user, deps
@@ -95,63 +94,11 @@ class AssessmentIn(BaseModel):
     avg_steps: int | None = Field(default=None, ge=0, le=60000, strict=True)
 
 
-@dataclass
-class _Read:
-    onboarding_stage: int
-    facts: Facts | None                       # None when something is missing
-    missing: list[str]
-    inputs: dict[str, Any]                    # the two answers, as the API shows them
-    supportive: bool                          # known also when a fact is missing
-    used: list[UUID] = field(default_factory=list)      # the rows the figures rest on
-
-
-async def _read(conn, user: UUID) -> _Read:
-    u = await conn.fetchrow("SELECT birth_date, onboarding_stage, nutrition_mode = 'supportive' AS supportive, "
-                            "(now() AT TIME ZONE timezone)::date AS today FROM users WHERE id = $1", user)
-    if u is None:
+async def _read(conn, user: UUID) -> PlanFacts:
+    r = await read_facts(conn, user)
+    if r is None:
         raise HTTPException(404)
-    profile = {r["attribute"]: r for r in await conn.fetch(
-        "SELECT id, attribute, value, recorded_at FROM profile_current WHERE user_id = $1", user)}
-    goal = await conn.fetchrow("SELECT id, goal_type FROM goals WHERE user_id = $1 AND voided_at IS NULL "
-                               "AND status = 'active' ORDER BY priority, recorded_at LIMIT 1", user)
-    weight = await conn.fetchrow(
-        "SELECT id, value FROM measurements WHERE user_id = $1 AND voided_at IS NULL AND metric = 'body_weight' "
-        "ORDER BY local_date DESC, measured_at DESC, id DESC LIMIT 1", user)
-    constraints = await conn.fetch(
-        "SELECT id, constraint_type FROM health_constraints WHERE user_id = $1 AND voided_at IS NULL "
-        "AND status <> 'resolved' AND constraint_type = ANY($2::text[])", user,
-        [*MEDICAL_CONSTRAINTS, "parq_positive"])
-
-    # The onboarding form's own bounds: chat can store a value the form would refuse, and none is ever guessed.
-    ok = {"goal": goal is not None and goal["goal_type"] in GoalType.__args__,
-          "weight_kg": weight is not None and 30 <= weight["value"] <= 300}
-    checks = {"height_cm": lambda v: type(v) in (int, float) and 120 <= v <= 230,
-              "sex_for_energy": lambda v: v in ("female", "male", "undisclosed"),
-              "training_days": lambda v: type(v) is int and 1 <= v <= 7,
-              "parq_answers": health.parq_ok,
-              "occupation_activity": lambda v: profile_value_ok("occupation_activity", v)}
-    ok |= {k: k in profile and check(profile[k]["value"]) for k, check in checks.items()}
-    steps = profile.get("avg_steps")
-    if steps is not None and not profile_value_ok("avg_steps", steps["value"]):
-        steps = None
-    shown = {"occupation_activity": profile["occupation_activity"] if ok["occupation_activity"] else None,
-             "avg_steps": steps}
-    out = _Read(u["onboarding_stage"], None, sorted(k for k, good in ok.items() if not good),
-                {k: _value(r["value"], "FACT", r["id"], r["recorded_at"]) if r else None for k, r in shown.items()}, u["supportive"])
-    if out.missing:
-        return out
-    kinds = {c["constraint_type"] for c in constraints}
-    out.facts = Facts(
-        goal_type=goal["goal_type"], weight_kg=float(weight["value"]), height_cm=float(profile["height_cm"]["value"]),
-        age=_age(u["birth_date"], u["today"]), sex_for_energy=profile["sex_for_energy"]["value"],
-        occupation_activity=profile["occupation_activity"]["value"], avg_steps=steps["value"] if steps else None,
-        training_days=profile["training_days"]["value"], medical=frozenset(kinds - {"parq_positive"}),
-        parq_yes=any(profile["parq_answers"]["value"].values()), clearance_pending="parq_positive" in kinds,
-        supportive=u["supportive"])
-    out.used = [goal["id"], weight["id"], *(profile[k]["id"] for k in checks), *([steps["id"]] if steps else [])]
-    if out.facts.supportive or out.facts.clearance_pending or out.facts.medical:
-        out.used += [c["id"] for c in constraints]
-    return out
+    return r
 
 
 async def _stored(conn, user: UUID) -> dict[str, Any]:
@@ -203,13 +150,14 @@ def _target_view(t: Any, macros: bool = True) -> dict[str, Any]:
     first = t["payload"]["suggested"] if t["payload"]["chosen"] else None
     if first and not macros:
         first = {**first, **dict.fromkeys(MACROS[1:])}
-    rationale = t["rationale"] if macros else t["rationale"].split(" Protein is ")[0]
+    rationale = t["rationale"] if macros else without_macros(t["rationale"])
     return _value({**shown, "floor_applied": t["floor_applied"], "status": t["status"], "rationale": rationale,
                    "suggested": first}, "REC", t["id"], t["occurred_at"])
 
 
-def _view(r: _Read, stored: dict[str, Any], started: dict[str, Any] | None) -> dict[str, Any]:
-    out: dict[str, Any] = {"state": "not_started", "inputs": r.inputs, "estimates": {"bmr": None, "tdee": None},
+def _view(r: PlanFacts, stored: dict[str, Any], started: dict[str, Any] | None) -> dict[str, Any]:
+    out: dict[str, Any] = {"state": "not_started", "estimates": {"bmr": None, "tdee": None},
+                           "inputs": {k: x and _value(x["value"], "FACT", x["id"], x["recorded_at"]) for k, x in r.answers.items()},
                            "targets": None, "notes": [], "based_on": [],
                            "started_on": started and started["started_on"] and started["started_on"].isoformat()}
     if r.onboarding_stage < ONBOARDING_STAGES:
@@ -221,10 +169,10 @@ def _view(r: _Read, stored: dict[str, Any], started: dict[str, Any] | None) -> d
         t = stored["target"]
         if started["targets_id"] is None:     # started in supportive mode: the plan alone
             return {**out, "state": "started"}
-        fits = still_fits(r.facts, t["kcal"], t["payload"]["max_deficit"])
-        if fits == "no":
+        part = shown_part(r, t["kcal"], t["payload"])
+        if part == "none":
             return {**out, "state": "started", "notes": [REVIEW_NOTE]}
-        medical = fits == "calories_only"
+        medical = part == "calories_only"
         return {**out, "state": "started", "estimates": _estimates(stored), "targets": _target_view(t, not medical),
                 "notes": [MEDICAL_NOTE] if medical else [], "based_on": [str(i) for i in t["based_on"]]}
     if stored["bmr"] is None and stored["tdee"] is None:
@@ -235,7 +183,7 @@ def _view(r: _Read, stored: dict[str, Any], started: dict[str, Any] | None) -> d
             "estimates": _estimates(stored), "targets": _target_view(stored["target"]) if a.targets else None}
 
 
-async def _write(conn, user: UUID, r: _Read, a: Assessment, stored: dict[str, Any], versions: tuple[str, str]) -> None:
+async def _write(conn, user: UUID, r: PlanFacts, a: Assessment, stored: dict[str, Any], versions: tuple[str, str]) -> None:
     """One audit event, then the estimates and (when there are any) the proposed targets, replacing the last ones."""
     reason = "TARGETS_PROPOSED" if a.targets else "CLEARANCE_PENDING"
     digest = hashlib.sha256(json.dumps({**asdict(r.facts), "medical": sorted(r.facts.medical)}, sort_keys=True)
@@ -257,7 +205,7 @@ async def _write(conn, user: UUID, r: _Read, a: Assessment, stored: dict[str, An
     await _propose_target(conn, user, event, r, a, a.targets, None, basis, old)
 
 
-async def _propose_target(conn, user: UUID, event: UUID, r: _Read, a: Assessment, t: energy.NutritionTargets,
+async def _propose_target(conn, user: UUID, event: UUID, r: PlanFacts, a: Assessment, t: energy.NutritionTargets,
                           chosen: dict[str, int | None] | None, basis: list[UUID], old: Any) -> None:
     """A proposed target and its recommendation, which keeps the coach's own figures (`suggested`), what the user set
     (`chosen`, null when nothing) and the largest deficit their health allowed."""

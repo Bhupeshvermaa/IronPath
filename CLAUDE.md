@@ -8,7 +8,7 @@ prompt wording or provider details, the code is newer. README.md covers setup, l
 guarantees.
 
 ## Architecture in one breath
-- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.24).
+- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.25).
 - Layer B: PostgreSQL structured memory (`db/migrations/`), RLS on every user table.
 - Layer C: chat pipeline S0–S10 in `backend/app/pipeline/orchestrator.py`:
   S0 ingest → S1 safety pre-flag → S2 extract (LLM fast tier) → safety gate → S3 record
@@ -225,6 +225,11 @@ guarantees.
   limits: an edit alone is never `outdated`. `POST /plan/start` locks the `users` row, checks everything again and makes plan, targets and both
   recommendations active, or nothing; refused in pregnancy (†); in supportive mode the plan starts alone. Once started, only a health change
   hides the figures (`assessment.still_fits`), never a new weight.
+- **Chat and "based on" show a started target only as the plan screen does** (decided 22 Dec; `pipeline/plan_facts.py`, the one reader of these
+  facts). `started_target()` says all, calories only or none; `build_packet` leaves the rest out (BMR and TDEE too) and sets `user.targets_hidden`,
+  `/memory/items` withholds it. Prompt rule 15: the targets are paused, ask a doctor or dietitian, never "not set up". S8 check 21 `TARGET_HIDDEN`
+  rejects any calorie or macro figure to eat, also one the user typed; a food's own values pass. No planned session in the packet in pregnancy.
+  A row in `tests/test_targets_hidden.py` for every change.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -258,7 +263,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 2818 passing when both are set.
+  Expect 2852 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.

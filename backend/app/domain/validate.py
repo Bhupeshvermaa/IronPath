@@ -373,6 +373,8 @@ class PacketView:
     pending_cards: set[str] = field(default_factory=set)           # kinds of the Confirm cards under this reply: check 18
     pain_active: bool = False                          # S5: a pain that still flags (health.active_pain): check 19
     supportive: bool = False                           # users.nutrition_mode is (or becomes) supportive: check 13
+    targets_hidden: str | None = None                  # "all" or "macros": a started target health no longer allows: check 21
+    hidden_kcal: set[float] = field(default_factory=set)           # its calories and the estimates behind it
 
 
 @dataclass
@@ -731,6 +733,32 @@ def supportive_numbers(text: str) -> list[str]:
             if not any(s < m.end() and m.start() < e for s, e, _ in found):
                 found.append((m.start(), m.end(), m.group(0).strip()))
     return [q for _, _, q in sorted(found)]
+
+
+_LOSS_RATE = re.compile(r"\b(?:kg|kgs|kilos?|lbs?|pounds?)\b|%\s*(?:/|per|a|an|each|every)\s", re.I)
+_CALORIES = re.compile(rf"{_KCAL}|\b(?:tdee|bmr|maintenance|deficit|surplus)\b", re.I)
+_AS_A_TARGET = re.compile(r"\b(?:targets?|goals?|aim\w*|daily|(?:a|per|each|every) day|limit|cap|budget|intake|stay\w*|stick\w*|hit)\b", re.I)
+_BIG_NUMBER = re.compile(r"(?<![\w.])\d[\d,]{2,}(?:\.\d+)?(?!\s*(?:steps|m\b|ml\b|metres|meters))", re.I)
+
+
+def _hidden_target_violations(texts: list[str], pv: PacketView) -> list[str]:
+    """Check 21. A figure passes only as a food's own value ("about 18 g of protein"), never as an amount to eat. With only
+    the macros hidden, calories are check 2's. The hidden calories are caught without a unit too ("stay on 1,750"): the
+    user may have typed them, and check 2 lets a number through when the cited item holds none."""
+    foods_say = {n for i in pv.items.values() if i.get("kind") == "FOOD" for n in _item_numbers(i)}
+    v: list[str] = []
+    for sentence in (s for t in texts for s in _SENTENCE.split(_plain(t))):
+        for q in supportive_numbers(sentence):
+            if _LOSS_RATE.search(q) and not re.search(r"\bg|gram", q, re.I):
+                continue                                                   # the weight trend stays
+            if pv.targets_hidden == "macros" and _CALORIES.search(q):
+                continue
+            if _AS_A_TARGET.search(sentence) or not all(any(_close(n, f) for f in foods_say) for n in _numbers(q)):
+                v.append(f"TARGET_HIDDEN: '{q}'")
+        for m in _BIG_NUMBER.finditer(sentence):
+            if _numbers(m[0])[0] in pv.hidden_kcal:
+                v.append(f"TARGET_HIDDEN: '{m[0]}'")
+    return list(dict.fromkeys(v))
 
 
 def _supportive_violations(resp: dict[str, Any], texts: list[str]) -> list[str]:
@@ -1204,6 +1232,10 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
 
     # 20. no internal label in anything the user reads (bracketed ones are already out: without_labels)
     v += label_violations(texts)
+
+    # 21. a started target that today's health facts no longer allow is not shown, nor any figure in its place
+    if pv.targets_hidden:
+        v += _hidden_target_violations(texts, pv)
 
     # 13. supportive nutrition mode: no figures, deficit or diet wording, or calorie recommendations
     if pv.supportive:

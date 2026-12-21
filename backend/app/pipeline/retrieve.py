@@ -21,30 +21,7 @@ from ..domain import foods, health, supplements
 from ..domain.diet import PATTERN_EXCLUDES, rule_foods
 from ..domain.energy import RULES as ENERGY_RULES
 from .packet import Packet
-
-
-def _age(birth: date, today: date) -> int:
-    return today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
-
-
-# The schemas in profile_attributes (0009, 0015) for the attributes onboarding's food stage writes. Chat
-# (record_extracted_fact) does not check them yet, so readers drop a value outside them.
-FOOD_PROFILE_VALUES = {"who_cooks": {"self", "family_or_cook", "mess_or_tiffin", "order_in"},
-                       "food_budget": {"low", "medium", "high"}}
-
-
-def profile_value_ok(attribute: str, value: Any) -> bool:
-    if attribute in FOOD_PROFILE_VALUES:
-        return value in FOOD_PROFILE_VALUES[attribute]
-    if attribute == "meal_frequency":
-        return type(value) is int and 1 <= value <= 8
-    if attribute == "parq_answers":
-        return health.parq_ok(value)
-    if attribute == "occupation_activity":
-        return isinstance(value, str) and value in ENERGY_RULES["occupation_pal"]
-    if attribute == "avg_steps":
-        return type(value) is int and 0 <= value <= 60000
-    return True
+from .plan_facts import ENERGY_ESTIMATES, _age, profile_value_ok, started_target
 
 
 def supportive_past_decisions(decisions: Any) -> Any:
@@ -135,13 +112,21 @@ async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[st
             diet_patterns.add(v["pattern"])
     pkt.guards.update(excluded_foods=excluded, allergies=allergies, diet_patterns=diet_patterns)
 
-    tgt = await conn.fetchrow(
-        "SELECT id, kcal, protein_g, fat_g, carbs_g, valid_from FROM nutrition_targets "
-        "WHERE user_id = $1 AND status = 'active'", user_id)
-    if tgt and not supportive:
-        pkt.add("REC", tgt["id"], "nutrition_target",
-                {k: tgt[k] for k in ("kcal", "protein_g", "fat_g", "carbs_g") if tgt[k] is not None},   # 0023
-                status="active", since=tgt["valid_from"].isoformat() if tgt["valid_from"] else None)
+    # The started target as the plan screen shows it: after a health change calories alone, or nothing (decided 22 Dec).
+    started = None if supportive else await started_target(conn, user_id)
+    hidden = False
+    if started:
+        tgt, part = started
+        hidden = part == "none"
+        if part != "all":
+            pkt.user["targets_hidden"] = "all" if hidden else "macros"            # prompt rule 15, S8 check 21
+        if hidden:
+            pkt.guards["hidden_kcal"] = {float(tgt["kcal"])}
+        else:
+            pkt.add("REC", tgt["id"], "nutrition_target",
+                    {k: tgt[k] for k in (("kcal", "protein_g", "fat_g", "carbs_g") if part == "all" else ("kcal",))
+                     if tgt[k] is not None},   # 0023
+                    status="active", since=tgt["valid_from"].isoformat() if tgt["valid_from"] else None)
 
     # Calorie floor (spec §1B †): the higher of the BMR estimate and the sex-based floor. The sex
     # floor applies on its own when there is no BMR estimate; an unknown sex uses the undisclosed one.
@@ -150,9 +135,11 @@ async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[st
     pkt.guards["kcal_floor"] = float(floors.get(sex if isinstance(sex, str) else "undisclosed", floors["undisclosed"]))
     for r in await conn.fetch(
             "SELECT id, estimate_type, value, low, high, unit, method, computed_at FROM estimates "
-            "WHERE user_id = $1 AND superseded_by IS NULL AND estimate_type IN ('bmr','tdee_formula','tdee_adaptive') "
-            "ORDER BY computed_at DESC", user_id):
-        if not supportive:
+            "WHERE user_id = $1 AND superseded_by IS NULL AND estimate_type = ANY($2::text[]) "
+            "ORDER BY computed_at DESC", user_id, list(ENERGY_ESTIMATES)):
+        if hidden:
+            pkt.guards["hidden_kcal"].add(float(r["value"]))
+        elif not supportive:
             pkt.add("EST", r["id"], r["estimate_type"], float(r["value"]), low=float(r["low"]), high=float(r["high"]),
                     method=r["method"], as_of=r["computed_at"].date().isoformat())
         if r["estimate_type"] == "bmr":
@@ -167,7 +154,7 @@ async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[st
     plan_session = await conn.fetchrow(
         "SELECT ps.id, ps.name, ps.est_minutes FROM plan_sessions ps JOIN workout_plans wp ON wp.id = ps.plan_id "
         "WHERE wp.user_id = $1 AND wp.status = 'active' AND ps.day_of_week = $2", user_id, weekday)
-    if plan_session:
+    if plan_session and not any(r["constraint_type"] == "pregnancy" for r in constraints):   # no plan then (domain/plan.py)
         pkt.add("REC", plan_session["id"], "planned_session", plan_session["name"], **{"for": today.isoformat()})
 
     if {"recovery_check", "log_workout", "review_workout"} & set(intents):

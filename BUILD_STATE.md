@@ -8,8 +8,8 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then go on with onboarding stage 6 (Next Up) from the agreed plan, one slice at a time, and wait for my go.
 
-**Where we stopped.** Stage 6, slice 4 (adjust targets, start the plan, the accept gap) is built (rules 1.44.0), 2818 tests pass, the dev
-database is on migration 0026 with 54 foods. Next is the small safety fix: chat must not show a started target after a later pregnancy. S2/S8 chat polish is paused (Later):
+**Where we stopped.** Stage 6 is done, and chat hides a started target after a health change (prompt 1.25, rules 1.45.0). 2852 tests pass, the
+dev database is on migration 0026 with 54 foods. Next is the workout logger. S2/S8 chat polish is paused (Later):
 only a real data-loss or safety bug reopens it. No more free-tier model benchmarking (Gemini's free tier; the OpenRouter key
 expires on 22 Dec at 19:16): core v0.9 work uses `IRONPATH_LLM=dev`. You are switching it in
 `backend/.env`; at the last check the server still said `provider=gemini`. `134e6d0` is pushed.
@@ -22,9 +22,10 @@ expires on 22 Dec at 19:16): core v0.9 work uses `IRONPATH_LLM=dev`. You are swi
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2818) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2852) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
+- **No live proof that a real model follows prompt 1.25** and says the targets are paused; S8 check 21 blocks the figures either way.
 - **No live proof that a real model reports the training place** as prompt 1.24 asks (scripted tests only; you decided 22 Dec to skip live calls).
 - **Both reply models failed on the last 2 live turns of 21 Dec** (timeouts, 503): the user got the template.
 - **The main reply model is unreliable**: in 3 live turns on 21 Dec `gemini-4-hydrogen` timed out once, gave a 503 then timed
@@ -105,7 +106,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **2818 passed** (22 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **2852 passed** (22 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -342,6 +343,9 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
+- Chat and "based on" hide a started target as the plan screen does (22 Dec; you decided; prompt 1.25, rules 1.45.0): `backend/app/pipeline/plan_facts.py`,
+  S8 check 21. `backend/tests/test_targets_hidden.py`: 34 tests, 24 undo-checks; seen on the dev server and in the packet built for a made-up user,
+  with no model call.
 - Adjust, start and the accept gap (22 Dec; you decided; 0026, rules 1.44.0): `POST /plan/targets/adjust` and `POST /plan/start` in `backend/app/api/plan_routes.py`,
   limits in `backend/app/domain/energy.py`, both GETs answer `started`, `/recommendations/{id}/respond` refuses plan and target rows. `backend/tests/test_start_plan.py`:
   32 tests, 34 undo-checks; adjusted and started over the API on the dev server with a made-up user.
@@ -377,9 +381,9 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
    calories. For the doctor and physiotherapist (†): the plan rules for a pregnancy a doctor has cleared; until they exist, start refuses in pregnancy.
 
 **Then, in this order (you decided 22 Dec):**
-1. **Chat after a later pregnancy:** `retrieve.build_packet` still gives chat the started target after a pregnancy, a new condition or a PAR-Q+ yes, while
-   the plan screen hides it. Use the same rule, `assessment.still_fits`, in both places.
-2. **The workout logger** (offline set logging from the start).
+1. **Chat after a later pregnancy:** built 22 Dec (Built & Working).
+2. **The workout logger** (offline set logging from the start). Settle first: S6 has no pregnancy rule, so once workouts are logged it could still
+   suggest progress in pregnancy (†, with the doctor's review).
 
 ## Later / Skip For Now
 - **Targets after supportive mode ends** (22 Dec): a user who started the plan alone has no way to get targets later; `POST /plan/assessment` answers

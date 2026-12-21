@@ -75,6 +75,9 @@ REPAIR_HINTS = {
                    "field the user reads, even in a warning such as \"don't push through the pain\"; write "
                    "\"stop if it hurts\" instead. Never agree with a plan to skip food or do extra cardio "
                    "after eating."),
+    "TARGET_HIDDEN": ("The user's food targets are paused until a doctor or dietitian has looked at their health information (user.targets_hidden). "
+                      f"In {VISIBLE}, remove the figures named in previous_reply_failed_validation, even when the user wrote them. "
+                      "A food's own value from a FOOD item is fine, but never as an amount to eat in a day."),
     "SUPPORTIVE_": (f"Supportive nutrition mode is on, so calorie targets and diet talk are hidden. In {VISIBLE}, "
                     "write no calorie, kcal, macro or gram figures, no deficit and no weight-loss rate, and none of "
                     "these words: deficit, cut calories, eat less, lose weight or fat, burn it off, make up for, skip "

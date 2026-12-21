@@ -74,6 +74,7 @@ turns, and auth. Tests never call a real model.
 | `backend/app/status.py` | §1A | Per-event Redis stream behind the SSE endpoint; status events, then the validated payload |
 | `backend/app/api/routes.py` | §3 | me, chat, stream, history, confirmations (list, confirm), memory items, dashboard, profile (onboarding stages 1–5), correct, undo, respond, healthz |
 | `backend/app/api/plan_routes.py`, `backend/app/domain/assessment.py` | §1B, §3 | Onboarding stage 6 so far: `GET`/`POST /plan/assessment` (BMR, TDEE, proposed targets) |
+| `backend/app/pipeline/plan_facts.py` | §1B | Which part of a started target may be shown today: one rule for the plan screen, chat and "based on" |
 | `backend/app/domain/plan.py` (routes in `plan_routes.py`) | §1B, §3 | `GET`/`POST /plan/training`: the proposed week, built by fixed rules from the exercise library |
 | `backend/app/api/plan_routes.py` | §3 | `POST /plan/targets/adjust` (the user's own figures, inside the limits) and `POST /plan/start` (plan and targets active together) |
 | `backend/app/api/auth_routes.py`, `backend/app/auth.py` | — | `/auth/code`, `/auth/login`, `/auth/signup`, `/auth/logout`; bearer sessions; startup checks for secrets |
