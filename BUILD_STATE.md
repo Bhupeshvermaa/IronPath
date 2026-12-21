@@ -6,11 +6,12 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 ## Resume here (updated 22 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose workout logger slice 3 (Next Up), and wait for my go.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose workout logger slice 4 (Next Up), and wait for my go.
 
-**Where we stopped.** Workout logger slices 1 and 2 are built (0027, 0028, rules 1.47.0, prompt 1.25): sessions, sets offline-safe, pain on a
-set (holds at 9/10 or chest or head), swaps, added and removed exercises, encrypted notes read for red flags; no model call. 2946 tests pass,
-the dev database is on migration 0028 with 54 foods. Next is logger slice 3 (the coach's next weights, the S6 pregnancy rule). S2/S8 chat polish is paused (Later):
+**Where we stopped.** Workout logger slices 1 to 3 are built (0027 to 0029, rules 1.48.0, prompt 1.26): sessions, sets offline-safe, pain on a
+set (holds at 9/10 or chest or head), swaps, encrypted notes read for red flags, the coach's next targets from finished sessions and a review
+stored at finish; S6 holds training in pregnancy. No model call in the logger. 2979 tests pass, the dev database is on migration 0029 with
+54 foods. Next is logger slice 4 (cardio). S2/S8 chat polish is paused (Later):
 only a real data-loss or safety bug reopens it. No more free-tier model benchmarking (Gemini's free tier; the OpenRouter key
 expires on 22 Dec at 19:16): core v0.9 work uses `IRONPATH_LLM=dev`. You are switching it in
 `backend/.env`; at the last check the server still said `provider=gemini`. `134e6d0` is pushed.
@@ -23,7 +24,7 @@ expires on 22 Dec at 19:16): core v0.9 work uses `IRONPATH_LLM=dev`. You are swi
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2946) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2979) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **No live proof that a real model follows prompt 1.25** and says the targets are paused; S8 check 21 blocks the figures either way.
@@ -98,7 +99,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
   user table. `db/migrate.py` applies them; `db/dev_service_user.sql` creates the local login role.
 - `db/foods/indian_protein_foods.json` + `db/load_foods.py` + `db/build_foods.py`: the 54-food USDA reference set,
   its loader and its rebuild script.
-- `backend/tests/`: 52 test modules (`test_*.py`, `conftest.py`); `backend/tests/data/s1_labelled.tsv` and
+- `backend/tests/`: 53 test modules (`test_*.py`, `conftest.py`); `backend/tests/data/s1_labelled.tsv` and
   `backend/tests/data/ed_labelled.tsv` are the labelled safety and eating phrase sets.
 - `backend/scripts/`: `create_invite.py`, `gen_secrets.py`, `live_hold_test.sh`, `probe_models.py`, `attempt_stats.sql`.
 - Config and tooling: `.env.example` (template), `backend/.env` (secrets; never read or printed),
@@ -347,6 +348,17 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
+- Workout logger slice 3 (22 Dec; you decided; 0029, rules 1.48.0, prompt 1.26): `next` on each planned exercise of `GET /workouts/today` and of an
+  open session (`app/api/workout_targets.py`, `training.logged_target` and `held_target`): worked out on each request from completed sessions only
+  (open and abandoned never count), each judged against the target it was given; no history gives no weight; a slab moves one slab, never kg, and a
+  change between slabs and kg starts over; lb steps shown in lb; bodyweight and band raise the rep ceiling, timed holds and carries add seconds
+  (a carry keeps its weight). Readiness not green holds the weight with 3 reps left (yellow: 40% fewer sets); † a PAR-Q+ yes or a medical
+  constraint takes the smallest step, no first-set jump, 3 reps left; pain that rules out the exercise gives `swap` and no target; a block gives
+  none. `finish` stores a `session_review` (sets, volume with slab sets apart, reps left, pain, swaps, next targets) through `workout_review()`, the
+  only way in; the finish answer, `GET /workouts/{id}`, the dashboard's coach note and `/memory/items` hide its targets once training is blocked.
+  Chat's progress reads completed sessions and the one judged. S6: pregnancy gives training and cardio maintain `PREGNANCY_REVIEW` (†) after a
+  pending clearance and before pain and progress; the referral stays. `backend/tests/test_workout_targets.py`: 30 tests, 51 undo-checks (one
+  equivalent); two finished sessions on the dev server stepped 20 to 22.5 to 25 kg, no model call.
 - Workout logger slice 2 (22 Dec; you decided; 0028, rules 1.47.0): pain on a set is a `symptom_reports` row (`source_set_id`) that chat's pain
   rules read; † 9/10 or more, or chest or head at any score, adds a hold through `workout_safety_event()`, 4/10 or more or sharp or joint lists the
   swaps with `PAIN_RELIEF_TEXT`; later sets are stored with `after_hold`. `GET …/exercises/{id}/swaps`, `POST …/exercises` (swap or add, only from
@@ -403,15 +415,19 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
    1. **Today, start, sets, finish:** built 22 Dec (Built & Working).
    2. **Pain on a set, swaps, notes:** built 22 Dec (Built & Working). For the doctor (†): pain in the chest or head on a set holds at any score;
       the stop text; a negated or someone else's S1 cue in a note adds no hold (chat with S2 down would hold).
-   3. **Review and target weights (next):** the coach's next weight from the logged sets (`training.next_load`), shown on today's screen, and the S6
-      pregnancy rule (†, doctor's review) before any progress is suggested.
-   4. **Cardio** on the same screen.
+   3. **Review and target weights:** built 22 Dec (Built & Working). For the doctor (†): the pregnancy maintain in chat; the smallest step for a
+      PAR-Q+ yes or a medical constraint.
+   4. **Cardio** on the same screen (next).
 
 ## Later / Skip For Now
 - **Another day's session on a rest day** (22 Dec): `POST /workouts` takes any session of the active plan, but `GET /workouts/today` gives the plan
   exercise ids only for today's, so a client cannot start a missed day yet.
-- **Chat's progress rules read open sessions** (`stages._session_progressions`: completed and in_progress); the logger's "last time" reads completed
-  only. Settle in logger slice 3.
+- **Chat never works out progress yet**: `s5_compute` is called without a session, so "how did my workout go?" gets no next targets in chat. It
+  needs prompt work: its own slice.
+- **The coach's weight stays when the user lifted more** (22 Dec): full reps under the top at a heavier weight than the coach's keep the coach's
+  ("same weight: one more rep"); only a session at the top steps up from what was lifted. Decide whether "same weight" should be what they used.
+- **A review is never redone**: a set corrected after finish changes `/today`'s targets at once, not the stored review.
+- **`based_on` set ids already resolve** in `GET /memory/items` (exercise_sets is a fact table): nothing to add for the client.
 - **Pain on a set uses the sync time** as `reported_at` (no client time yet), so a set queued offline for a day counts its pain from the sync.
 - **A note is not read for pain facts**: "knee 5/10" in a note saves nothing (the answer says to tell the coach in chat).
 - **A finished session is corrected only set by set** through `/facts/exercise_sets/{id}/correct`; the logger refuses changes once it is closed.

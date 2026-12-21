@@ -756,6 +756,7 @@ async def dashboard(user: UUID = Depends(current_user), d: Deps = Depends(deps))
     """Spec §3 Screen 2, cards in their fixed order. Built so far: the safety banner (null when there is
     no active safety hold), readiness, the coach note and progress. "Today" is the user's local date, taken from the
     database clock so it agrees with the rows' own timestamps."""
+    from . import workout_targets           # here: it imports the plan routes, which import this module
     async with user_tx(d.db.api, user) as conn:
         u = await conn.fetchrow("SELECT timezone, (now() AT TIME ZONE timezone)::date AS today, "
                                 "nutrition_mode = 'supportive' AS supportive FROM users WHERE id = $1", user)
@@ -781,6 +782,7 @@ async def dashboard(user: UUID = Depends(current_user), d: Deps = Depends(deps))
             "WHERE user_id = $1 AND status IN ('proposed','active') AND (valid_until IS NULL OR valid_until > now()) "
             "AND plan_id IS NULL AND nutrition_target_id IS NULL "      # the plan and targets have their own screen
             "AND NOT ($2 AND domain = 'nutrition') ORDER BY valid_from DESC, id DESC LIMIT 1", user, u["supportive"])
+        paused = rec is not None and rec["rec_type"] == "session_review" and await workout_targets.blocked_now(conn, user)
         series = {} if u["supportive"] else await weight_points(conn, user, u["today"])
         waist = await conn.fetchrow(
             "SELECT id, value, unit, local_date FROM measurements WHERE user_id = $1 AND voided_at IS NULL "
@@ -796,6 +798,8 @@ async def dashboard(user: UUID = Depends(current_user), d: Deps = Depends(deps))
         "sleep_hours": _value(float(sleep["sleep_hours"]), "FACT", sleep["id"], sleep["local_date"]) if sleep else None,
     }
     coach_note = {"state": "empty", "recommendation": None, "based_on": []}   # "Log your first session…"
+    if rec and rec["rec_type"] == "session_review":       # its targets for next time are hidden once training is blocked
+        rec = {**rec, "payload": workout_targets.shown_review(rec["payload"], paused)}
     if rec:
         coach_note = {"state": "ready",
                       "recommendation": _value({"domain": rec["domain"], "type": rec["rec_type"], "status": rec["status"],
@@ -874,10 +878,12 @@ async def memory_items(ids: str = Query(..., description="comma-separated item i
         raise HTTPException(422, "ids must be comma-separated UUIDs")
     if not 1 <= len(wanted) <= 50:
         raise HTTPException(422, "give between 1 and 50 ids")
+    from . import workout_targets           # here: it imports the plan routes, which import this module
     async with user_tx(d.db.api, user) as conn:
         supportive = await conn.fetchval("SELECT nutrition_mode = 'supportive' FROM users WHERE id = $1", user)
         started = await started_target(conn, user)
         part: Shown = started[1] if started else "all"
+        paused: bool | None = None
         index = {r["id"]: r for r in await conn.fetch(
             "SELECT id, kind, src_table, recorded_at, voided_at FROM memory_index "
             "WHERE user_id = $1 AND id = ANY($2::uuid[])", user, wanted)}
@@ -887,7 +893,12 @@ async def memory_items(ids: str = Query(..., description="comma-separated item i
                 raise HTTPException(500, "bad memory index row")
             for r in await conn.fetch(f'SELECT id, to_jsonb(t) AS row FROM "{table}" t WHERE id = ANY($1::uuid[])',
                                       [i for i, m in index.items() if m["src_table"] == table]):
-                rows[r["id"]] = r["row"]
+                if table == "recommendations" and r["row"].get("rec_type") == "session_review":
+                    if paused is None:
+                        paused = await workout_targets.blocked_now(conn, user)
+                    rows[r["id"]] = {**r["row"], "payload": workout_targets.shown_review(r["row"]["payload"], paused)}
+                else:
+                    rows[r["id"]] = r["row"]
     items = []
     for i in wanted:
         m = index.get(i)

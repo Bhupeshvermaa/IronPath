@@ -244,6 +244,12 @@ guarantees.
   replaced set voids its report, never its hold. Sets are stored during a hold (`after_hold`); swaps and adds are refused, and only exercises
   `library.allowed()` gives may be added. Notes are Fernet-encrypted in `notes_enc` (plain `notes` is barred) and read by S1 (live red cues, and a
   possible 9 or 10 beside a pain or body part: `NOTE,…` hold) and the eating cues (a strong one enters supportive mode). A note is never a fact.
+- **The coach's next target comes from finished sessions, and today can only hold it** (decided 22 Dec; 0029, `api/workout_targets.py`). `next` is
+  worked out on each request (REC, `based_on` the newest session's sets), never put in a set; no history gives no weight. `training.logged_target`
+  judges each session against the target it was given; `held_target` holds for readiness not green and, †, takes the smallest step with 3 reps
+  left for a PAR-Q+ yes or a medical constraint. A slab is never kg. Finish stores one `session_review` only through `workout_review()`; it
+  replaces nothing, and its targets are hidden once training is blocked. Chat's progress reads completed sessions only (plus the one judged).
+  † S6 gives training and cardio maintain `PREGNANCY_REVIEW` in pregnancy (prompt rule 20), after a pending clearance, before pain and progress.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -277,7 +283,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 2946 passing when both are set.
+  Expect 2979 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -346,7 +352,7 @@ guarantees.
 
 ## Not built yet (v0.9 weeks 2–5)
 The client app (and CORS), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets, the workout
-logger after slice 2 (target weights, cardio), meal endpoints, weekly review job, the dashboard's Today, Food and Week cards, an email provider for login
+logger after slice 3 (cardio), meal endpoints, weekly review job, the dashboard's Today, Food and Week cards, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until
 ICMR-NIN permission is in writing.

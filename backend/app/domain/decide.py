@@ -27,6 +27,9 @@ HOLD_REASON = "SAFETY_HOLD_ACTIVE"
 # A PAR-Q+ yes at onboarding (an active parq_positive constraint): no new, longer or harder training or cardio
 # until a doctor clears it (spec §3 stage 5). MAINTAIN with no changes; check 12 lets the reply say to rest.
 CLEARANCE_REASON = "CLEARANCE_PENDING"
+# † An active pregnancy constraint, also once the PAR-Q+ clearance is confirmed (decided 22 Dec 2026): no more weight,
+# reps or harder cardio until a doctor has reviewed the plan; the plan screen shows no plan and the logger starts none.
+PREGNANCY_REASON = "PREGNANCY_REVIEW"
 
 INTENT_DOMAINS = {
     "log_workout": {"training"}, "review_workout": {"training"}, "recovery_check": {"training", "cardio"},
@@ -42,6 +45,7 @@ class DecideInputs:
     safety_level: str = "none"
     safety_hold: bool = False                                    # an unlifted hold from an earlier turn
     clearance_pending: bool = False                              # an active parq_positive constraint
+    pregnant: bool = False                                       # an active pregnancy constraint
     readiness: Readiness = Readiness.GREEN
     pain_flags: list[str] = field(default_factory=list)          # movement patterns with pain today
     constraint_changed: set[str] = field(default_factory=set)    # {"training"} / {"nutrition"}
@@ -96,6 +100,8 @@ def decide(x: DecideInputs) -> list[DomainDecision]:
             out.append(DomainDecision(d, Decision.ESCALATE, (HOLD_REASON,)))
         elif x.clearance_pending and d in HOLD_DOMAINS:       # before pain, progress and plan changes
             out.append(DomainDecision(d, Decision.MAINTAIN, (CLEARANCE_REASON,)))
+        elif x.pregnant and d in HOLD_DOMAINS:                # the same place: before pain, progress and plan changes
+            out.append(DomainDecision(d, Decision.MAINTAIN, (PREGNANCY_REASON,)))
         elif d == "training":
             out.append(_training(x))
         elif d == "nutrition":

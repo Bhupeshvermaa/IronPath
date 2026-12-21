@@ -136,6 +136,33 @@ async def test_a_numbers_only_stack_moves_up_one_slab_and_claims_no_weight(db, p
 
 
 @needs_db
+async def test_progress_reads_finished_sessions_and_the_one_judged(db):
+    """Decided 22 Dec 2026: an open or abandoned session never counts towards progress; the session being judged does,
+    open or not. An intermediate needs two sessions at the top."""
+    uid = await make_user(db)
+    async with user_tx(db.api, uid) as c:
+        plan = await _plan(c, uid, "Leg curl", 25)
+        sid = await _session(c, uid, "Leg curl", [(25, 10, 3)] * 2, plan=plan)
+        older = await _session(c, uid, "Leg curl", [(25, 10, 3)] * 2, day=3, plan=plan, close=False)
+    async with user_tx(db.engine, uid) as c:
+        (p,), _ = await _session_progressions(c, uid, sid, "intermediate", False)
+    assert p.decision is Decision.MAINTAIN                                    # the open one is not the second session
+    async with user_tx(db.api, uid) as c:
+        await c.execute("UPDATE workout_sessions SET status = 'abandoned', ended_at = started_at + interval '1 hour' "
+                        "WHERE id = $1", older)
+    async with user_tx(db.engine, uid) as c:
+        (p,), _ = await _session_progressions(c, uid, sid, "intermediate", False)
+    assert p.decision is Decision.MAINTAIN
+    uid = await make_user(db)
+    async with user_tx(db.api, uid) as c:
+        plan = await _plan(c, uid, "Leg curl", 25)
+        open_ = await _session(c, uid, "Leg curl", [(25, 10, 3)] * 2, plan=plan, close=False)
+    async with user_tx(db.engine, uid) as c:
+        (p,), _ = await _session_progressions(c, uid, open_, "beginner", False)
+    assert p.decision is Decision.PROGRESS                                    # the one judged counts while open
+
+
+@needs_db
 @pytest.mark.parametrize("before,after", [(("kg", 25), ("slab", 5)), (("slab", 5), ("kg", 25))])
 async def test_slab_numbers_are_never_compared_with_weights(db, before, after):
     """25 kg then slab 5 is another machine, not an 80% drop; the old sets do not count towards progress."""

@@ -310,6 +310,9 @@ LINES = {
     ("training", "maintain", "CLEARANCE_PENDING"): ("Your health screen needs a doctor's clearance first, so I'm not "
                                                     "adding or increasing any training until then."),
     ("cardio", "maintain", "CLEARANCE_PENDING"): "No new or harder cardio until your doctor has cleared you either.",
+    ("training", "maintain", "PREGNANCY_REVIEW"): ("While you're pregnant, I'm not adding weight or harder training: your "
+                                                   "plan waits for a doctor's review."),
+    ("cardio", "maintain", "PREGNANCY_REVIEW"): "No longer or harder cardio for now either.",
     ("nutrition", "maintain", "RECOMP_GUARD"): "Your calories stay the same: your waist and strength are moving the right way.",
 }
 

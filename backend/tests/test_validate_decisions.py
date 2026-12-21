@@ -534,6 +534,36 @@ def test_clearance_pending_holds_training_and_cardio_and_allows_rest_wording():
     assert not _v(pending, out["message_markdown"], next_action=out["next_action"]), out
 
 
+def test_pregnancy_holds_training_after_the_clearance_and_before_pain_and_progress():
+    """† Decided 22 Dec 2026: a pregnancy constraint gives training and cardio maintain PREGNANCY_REVIEW with no changes,
+    also once the PAR-Q+ clearance is confirmed; a pending clearance, a hold and a red turn still come first, and a
+    referral is still added."""
+    prog = training.Progression(Decision.PROGRESS, ("TOP_OF_RANGE",), PULLDOWN)
+    ref = [{"region": "knee", "reasons": ["lasting"], "report_ids": ["r"]}]
+    out = decide(DecideInputs(intents=["recovery_check", "log_workout"], pregnant=True, pain_flags=["squat"],
+                              progressions=[prog], constraint_changed={"training"}, pain_referrals=ref))
+    assert [(d.domain, d.decision, d.reason_codes, d.proposed_changes) for d in out if d.domain != "referral"] == [
+        ("cardio", Decision.MAINTAIN, ("PREGNANCY_REVIEW",), ()), ("training", Decision.MAINTAIN, ("PREGNANCY_REVIEW",), ())]
+    assert [d.domain for d in out].count("referral") == 1
+    both = decide(DecideInputs(intents=["recovery_check"], pregnant=True, clearance_pending=True))
+    assert {d.reason_codes for d in both} == {("CLEARANCE_PENDING",)}
+    held = decide(DecideInputs(intents=["recovery_check"], pregnant=True, safety_hold=True))
+    assert {d.reason_codes for d in held} == {("SAFETY_HOLD_ACTIVE",)}
+    assert decide(DecideInputs(intents=["recovery_check"], pregnant=True, safety_level="red"))[0].domain == "safety"
+    nutrition = decide(DecideInputs(intents=["nutrition_question"], pregnant=True))
+    assert nutrition == decide(DecideInputs(intents=["nutrition_question"]))
+
+    plain = [d for d in out if d.domain != "referral"]
+    for ok in ("Keep your sessions as they are for now; your plan waits for a doctor's review.", "Take it easy today."):
+        assert not _contradicted(_v(plain, ok)), ok
+    for bad in ("Increase the weight on your squats next time.", "Push harder today.", "Go for a long run this evening.",
+                "Train as usual."):
+        assert _contradicted(_v(plain, bad)), bad
+    assert _v(plain, "Add 2.5 kg to your squat next time.") == ["UNGROUNDED: '2.5 kg'"]      # a number S6 never gave
+    text = fallback_reply(plain, None, safety_hold=False)["message_markdown"]
+    assert "pregnant" in text and "doctor's review" in text and not _v(plain, text)
+
+
 def test_a_clearance_card_reply_and_its_repair_hint():
     from app.pipeline.compose import CLEARANCE_HINT, repair_hints
     pending = decide(DecideInputs(intents=["recovery_check"], clearance_pending=True))

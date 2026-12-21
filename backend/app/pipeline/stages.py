@@ -1115,9 +1115,9 @@ async def _session_progressions(conn, user_id: UUID, session_id: UUID, experienc
             "es.pain_score, es.is_warmup, es.completed FROM workout_sessions ws "
             "JOIN session_exercises se ON se.session_id = ws.id JOIN exercise_sets es ON es.session_exercise_id = se.id "
             "WHERE ws.user_id = $1 AND ws.voided_at IS NULL AND se.voided_at IS NULL AND es.voided_at IS NULL "
-            "AND ws.status IN ('completed','in_progress') AND se.exercise_id = $2 AND ws.started_at >= $3 "
+            "AND (ws.status = 'completed' OR ws.id = $5) AND se.exercise_id = $2 AND ws.started_at >= $3 "
             "AND ws.started_at <= $4 ORDER BY ws.started_at DESC, es.set_index", user_id, r["exercise_id"], since,
-            cur["started_at"])
+            cur["started_at"], session_id)       # finished sessions only, and the one being judged (decided 22 Dec)
         # How the machine they used last is marked. A slab number and a weight cannot be compared, so on a
         # change between the two, earlier sets with the other marking are left out of the history.
         unit = hist_rows[0]["load_unit"] if hist_rows else "kg"
@@ -1184,15 +1184,15 @@ async def pain_advice_due(conn: asyncpg.Connection, user_id: UUID, comp: Compute
 
 def s6_decide(intents: list[str], gate: safety.GateResult, comp: Computed, rec: Recorded,
               weekly: dict[str, Any] | None = None, *, safety_hold: bool, nutrition_mode: str,
-              clearance_pending: bool, ed: eating.EdGate = eating.NO_SIGNAL,
+              clearance_pending: bool, pregnant: bool, ed: eating.EdGate = eating.NO_SIGNAL,
               advice_due: bool = False) -> list[DomainDecision]:
-    """safety_hold, nutrition_mode and clearance_pending have no default on purpose: a caller that forgets one must fail,
+    """safety_hold, nutrition_mode, clearance_pending and pregnant have no default on purpose: a caller that forgets one must fail,
     not ignore the hold or give a supportive user standard nutrition rules (the weekly review's
     calorie target_change included).
     Compensatory exercise adds a cardio decision only on a signal turn: a weak cue alone (S2 silent)
     is no signal, and "extra cardio" talk on its own is ordinary training talk."""
     x = DecideInputs(intents=intents, safety_level=gate.level, safety_hold=safety_hold,
-                     clearance_pending=clearance_pending, readiness=comp.readiness.level,
+                     clearance_pending=clearance_pending, pregnant=pregnant, readiness=comp.readiness.level,
                      pain_flags=comp.pain_flags,          # S5 reads every stored report, this turn's included
                      constraint_changed=rec.restriction_domains,
                      progressions=comp.progressions, nutrition_mode=nutrition_mode, eating_signal=ed.signal,

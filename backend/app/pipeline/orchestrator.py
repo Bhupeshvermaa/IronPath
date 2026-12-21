@@ -256,7 +256,8 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                 due = await stages.pain_advice_due(conn, user_id, comp, rec, today, tz, paused=held or clearance)
             decisions = stages.s6_decide(intents, gate, comp, rec, safety_hold=held,
                                          nutrition_mode=pkt.user["nutrition_mode"],
-                                         clearance_pending=clearance, ed=ed, advice_due=due)
+                                         clearance_pending=clearance, pregnant=bool(pkt.guards.get("pregnant")),
+                                         ed=ed, advice_due=due)
             decisions = stages.with_eating_codes(decisions, ed)
             pkt.decisions = [x.as_dict() for x in decisions]
             for x in decisions:                      # the rules engine's numbers become citable RULE items

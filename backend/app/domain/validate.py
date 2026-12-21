@@ -278,7 +278,7 @@ CONTRADICTS = {          # (domain, decision) -> phrases that say the opposite
 # rest of the session as planned, so only harder effort contradicts it ("do your planned session, but
 # swap back squats for leg press" is the decision).
 # A CLEARANCE_PENDING maintain (a PAR-Q+ yes not yet cleared by a doctor) adds nothing: resting or easing off
-# fits it, and going as usual or harder does not.
+# fits it, and going as usual or harder does not. So does a PREGNANCY_REVIEW maintain (†, decided 22 Dec 2026).
 # A pain referral (spec §1B): the reply may not wave it away, put it off or make it conditional. † Word lists: add a
 # row to tests/test_validate_decisions.py (test_a_referral_is_never_waved_away) for every change.
 _PRO = r"(?:doctors?|physio\w*|gp|physicians?|physical therap\w*|specialists?|referral|check-?ups?|appointments?)(?: (?:visits?|appointments?|sessions?))?"
@@ -311,7 +311,9 @@ _REFERRAL_DISMISSED = (
 CONTRADICTS_BY_REASON = {("training", "modify", "PAIN_FLAG"): _INTENSITY_UP,
                          ("referral", "modify", "PAIN_REFERRAL"): _REFERRAL_DISMISSED,
                          ("training", "maintain", "CLEARANCE_PENDING"): _GO_HARD,
-                         ("cardio", "maintain", "CLEARANCE_PENDING"): _HARD_CARDIO}
+                         ("cardio", "maintain", "CLEARANCE_PENDING"): _HARD_CARDIO,
+                         ("training", "maintain", "PREGNANCY_REVIEW"): _GO_HARD,
+                         ("cardio", "maintain", "PREGNANCY_REVIEW"): _HARD_CARDIO}
 # Pushing harder stays a contradiction under a condition ("if you feel good, push hard today"); easing
 # off or calorie talk under a condition ("if the knee twinges, take it easy today") does not.
 STRICT = {_GO_HARD, _HARD_CARDIO, _INTENSITY_UP, _REFERRAL_DISMISSED}

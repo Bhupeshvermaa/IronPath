@@ -74,6 +74,7 @@ async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[st
             "FROM health_constraints WHERE user_id = $1 AND voided_at IS NULL AND status <> 'resolved'", user_id)
     # a PAR-Q+ yes not yet cleared by a doctor: S6 adds no training or cardio (decide.CLEARANCE_REASON)
     pkt.guards["clearance_pending"] = any(r["constraint_type"] == "parq_positive" for r in constraints)
+    pkt.guards["pregnant"] = any(r["constraint_type"] == "pregnancy" for r in constraints)     # S6: PREGNANCY_REVIEW
     parq = profile.get("parq_answers")
     if pkt.guards["clearance_pending"] and parq and health.parq_ok(parq["value"]) and any(parq["value"].values()):
         # which PAR-Q+ questions were answered yes, while a doctor's clearance is pending (prompt rule 20)

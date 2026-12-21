@@ -31,6 +31,7 @@ from ..domain import eating, health, library, safety, training
 from ..domain import plan as planner
 from ..pipeline import compose
 from ..pipeline.orchestrator import Deps
+from . import workout_targets as targets
 from .plan_routes import _exercises, _plan_view, _read_plan, _started, _stored_plan
 from .routes import current_user, deps
 
@@ -104,7 +105,7 @@ async def _plan_session(conn, user: UUID, plan_session_id: UUID) -> list[asyncpg
     """The exercises of a session of the user's active plan, in order; [] when it is not one."""
     return await conn.fetch(
         "SELECT pe.id AS plan_exercise_id, pe.exercise_id, pe.position, pe.sets, pe.rep_low, pe.rep_high, pe.target_seconds, "
-        "pe.target_rir, pe.rest_seconds, e.name, e.library_key, e.load_type, e.load_mode, e.implement_count, "
+        "pe.target_rir, pe.rest_seconds, e.name, e.library_key, e.load_type, e.load_mode, e.implement_count, e.load_increment_kg, "
         "ps.name AS session_name, ps.est_minutes FROM plan_sessions ps JOIN workout_plans wp ON wp.id = ps.plan_id "
         "JOIN plan_exercises pe ON pe.plan_session_id = ps.id JOIN exercises e ON e.id = pe.exercise_id "
         "WHERE ps.id = $1 AND wp.user_id = $2 AND wp.status = 'active' ORDER BY pe.position", plan_session_id, user)
@@ -151,7 +152,7 @@ async def _last_time(conn, user: UUID, exercise_id: UUID, planned: set[UUID], pl
 
 
 def _target(r: Any) -> dict[str, Any]:
-    """The coach's target. No weight yet (slice 3 works it out from history), and never the last session's."""
+    """The plan's target. Its weight is always blank: the coach's next weight is `next` (workout_targets), never this."""
     return {"plan_exercise_id": str(r["plan_exercise_id"]), "exercise_id": str(r["exercise_id"]), "name": r["name"],
             "load_type": r["load_type"], "load_mode": r["load_mode"], "implement_count": r["implement_count"],
             "per_side": r["library_key"] in planner.PER_SIDE, "sets": r["sets"], "rep_low": r["rep_low"],
@@ -170,7 +171,7 @@ async def _session_view(conn, user: UUID, session_id: UUID, tz: str, cipher: Any
     exercises = await conn.fetch(
         "SELECT se.id, se.position, se.plan_exercise_id, se.substituted_for_id, se.substitution_reason, pe.sets, pe.rep_low, "
         "pe.rep_high, pe.target_seconds, pe.target_rir, pe.rest_seconds, e.id AS exercise_id, e.name, e.library_key, "
-        "e.load_type, e.load_mode, e.implement_count FROM session_exercises se JOIN exercises e ON e.id = se.exercise_id "
+        "e.load_type, e.load_mode, e.implement_count, e.load_increment_kg FROM session_exercises se JOIN exercises e ON e.id = se.exercise_id "
         "LEFT JOIN plan_exercises pe ON pe.id = se.plan_exercise_id "
         "WHERE se.session_id = $1 AND se.voided_at IS NULL ORDER BY se.position, se.recorded_at", session_id)
     sets: dict[UUID, list[Any]] = {}
@@ -179,6 +180,7 @@ async def _session_view(conn, user: UUID, session_id: UUID, tz: str, cipher: Any
         sets.setdefault(s["session_exercise_id"], []).append(s)
     planned = {e["exercise_id"] for e in exercises}
     day = (ws["started_at"].astimezone(ZoneInfo(tz))).date()
+    ctx = await targets.context(conn, user, datetime.now(ZoneInfo(tz)).date()) if ws["status"] == "in_progress" else None
     return {"id": str(ws["id"]), "status": ws["status"], "plan_session_id": ws["plan_session_id"] and str(ws["plan_session_id"]),
             "started_at": ws["started_at"].isoformat(), "ended_at": ws["ended_at"] and ws["ended_at"].isoformat(),
             "session_rpe": ws["session_rpe"], "notes": _notes(ws, cipher),
@@ -189,6 +191,8 @@ async def _session_view(conn, user: UUID, session_id: UUID, tz: str, cipher: Any
                            "substituted_for_id": e["substituted_for_id"] and str(e["substituted_for_id"]),
                            "substitution_reason": e["substitution_reason"],
                            "target": _target(e) if e["plan_exercise_id"] else None,
+                           "next": await targets.next_target(conn, user, ctx, e, planned, ws["plan_session_id"], day, tz,
+                                                             before=ws["id"]) if ctx and e["plan_exercise_id"] else None,
                            "sets": [_set_view(s) for s in sets.get(e["id"], [])],
                            "last_time": await _last_time(conn, user, e["exercise_id"], planned, ws["plan_session_id"], day, tz,
                                                          before=ws["id"])}
@@ -224,10 +228,13 @@ async def today(user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> 
             else:
                 items = await _plan_session(conn, user, UUID(ps["id"]))
                 planned = {i["exercise_id"] for i in items}
+                ctx = await targets.context(conn, user, u["today"])
                 out["state"], out["planned"] = "ready", {
                     "plan_session_id": ps["id"], "name": ps["name"], "est_minutes": ps["est_minutes"],
                     "exercises": [{**_target(i), "last_time": await _last_time(
-                        conn, user, i["exercise_id"], planned, UUID(ps["id"]), u["today"], u["timezone"])} for i in items]}
+                        conn, user, i["exercise_id"], planned, UUID(ps["id"]), u["today"], u["timezone"]),
+                                   "next": await targets.next_target(conn, user, ctx, i, planned, UUID(ps["id"]), u["today"],
+                                                                     u["timezone"])} for i in items]}
         if opened:
             out["state"] = "in_progress"
         elif any(r["status"] == "completed" for r in rows):
@@ -240,6 +247,8 @@ async def get_session(session_id: UUID, user: UUID = Depends(current_user), d: D
     async with user_tx(d.db.api, user) as conn:
         tz = await conn.fetchval("SELECT timezone FROM users WHERE id = $1", user)
         got = await _session_view(conn, user, session_id, tz, d.cipher)
+        if got is not None and got["status"] == "completed":
+            got |= await _stored_review(conn, user, session_id)
     if got is None:
         raise HTTPException(404)
     return got
@@ -748,6 +757,7 @@ async def _close(conn, user: UUID, session_id: UUID, status: str, at: datetime |
         if (ws["status"] == status and (at is None or at == ws["ended_at"]) and rpe == ws["session_rpe"]
                 and (notes is None or _notes(ws, d.cipher) == notes)):
             view = await _session_view(conn, user, session_id, tz, d.cipher)     # the same call again
+            view = {**view, **await _stored_review(conn, user, session_id)} if status == "completed" else view
             return {**view, "note_effect": _note_effect(*note_checks(notes), d)} if notes else view
         raise _refuse("session_closed", f"This session is already {ws['status']}.")
     end = _when(at, "finished_at" if status == "completed" else "abandoned_at") if at else _now()
@@ -764,7 +774,20 @@ async def _close(conn, user: UUID, session_id: UUID, status: str, at: datetime |
     await conn.execute("UPDATE workout_sessions SET status = $2, ended_at = $3, session_rpe = $4 WHERE id = $1",
                        session_id, status, end, rpe)
     view = await _session_view(conn, user, session_id, tz, d.cipher)
+    if status == "completed":
+        payload, based_on = await targets.review(conn, user, session_id, tz, datetime.now(ZoneInfo(tz)).date())
+        rec = await conn.fetchval("SELECT workout_review($1, $2, $3, $4, $5, $6)", user, session_id, payload, based_on,
+                                  d.settings.engine_version, d.settings.rules_version)
+        view = {**view, "review": {"id": str(rec), "kind": "REC", "value": payload}}
     return {**view, "note_effect": effect} if effect else view
+
+
+async def _stored_review(conn, user: UUID, session_id: UUID) -> dict[str, Any]:
+    r = await conn.fetchrow("SELECT id, payload FROM recommendations WHERE session_id = $1", session_id)
+    if r is None:                    # finished before slice 3: never worked out afterwards
+        return {"review": None}
+    return {"review": {"id": str(r["id"]), "kind": "REC",
+                       "value": targets.shown_review(r["payload"], await targets.blocked_now(conn, user))}}
 
 
 @router.post("/{session_id}/finish")

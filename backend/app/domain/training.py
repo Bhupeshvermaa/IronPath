@@ -232,3 +232,66 @@ def substitute(exercise: Exercise, rows: Iterable[Exercise], kit: Iterable[str],
         return 2 * len(r.primary & exercise.primary) + len(r.secondary & exercise.secondary)
     found = [r for r in allowed(rows, kit, level, pain) if r.pattern == exercise.pattern and r.name != exercise.name]
     return sorted(found, key=lambda r: (-shared(r), r.name))[:limit]
+
+
+# ---------- the logger's next target (workout logger slice 3, decided 22 Dec 2026) ----------
+CAUTIOUS_MIN_RIR = 3          # † a PAR-Q+ yes (also once cleared) or a medical constraint: reps left at least this
+NOT_GREEN_MIN_RIR = 3         # S6's lighter day (decide.RULES["yellow_min_rir"])
+YELLOW_SETS_PCT = -40         # S6's lighter day (decide.RULES["yellow_sets_change_pct"])
+
+
+def _lightest(s: SessionLog, sets: int) -> float | None:
+    loads = [x.load for x in s.working[:sets] if x.load is not None]
+    return min(loads) if loads else None
+
+
+def logged_target(plan: Target, sessions: list[SessionLog], experience: str,
+                  in_deficit: bool) -> tuple[Progression, Target]:
+    """The coach's next target from finished sessions only (oldest first), and the target the newest one was given.
+    Each session is judged against the target it was given, which comes from the ones before it: the plan's, with the
+    weight first used when the plan names none. Only the weight, the rep ceiling and the seconds carry from one session to
+    the next; sets and reps left are always the plan's. With no session: the plan's target and no weight (never guessed)."""
+    if not sessions:
+        return Progression(Decision.MAINTAIN, ("NO_HISTORY",), plan), plan
+    faced = plan
+    p = Progression(Decision.MAINTAIN, ("NO_HISTORY",), plan)
+    for i, s in enumerate(sessions):
+        if i:
+            nt = p.next_target
+            faced = replace(plan, load_kg=nt.load_kg, slab=nt.slab, rep_high=nt.rep_high, target_seconds=nt.target_seconds)
+        p = next_targets(faced, sessions[i::-1], experience, Readiness.GREEN, in_deficit)
+        if p.next_target.load is None and plan.load_mode is not None:      # no weight named yet: the one they used
+            used = _lightest(s, plan.sets)
+            if used is not None:
+                p = replace(p, next_target=replace(
+                    p.next_target, **({"slab": int(used)} if plan.load_unit == "slab" else {"load_kg": used})))
+    return p, faced
+
+
+def held_target(p: Progression, faced: Target, last: SessionLog | None, *, readiness: Readiness,
+                cautious: bool) -> Progression:
+    """What today's state allows of a logged target: it can only hold or lower one, never raise it.
+    Readiness not green: no step up, at least 3 reps left; yellow also takes 40% of the sets off (S6's lighter day).
+    cautious (†): the smallest step only, never a first-set jump, at least 3 reps left."""
+    t = p.next_target
+    kept = faced                         # the weight stays: the coach's, else the one used last time
+    if faced.load is None and faced.load_mode is not None and last is not None and (used := _lightest(last, faced.sets)) is not None:
+        kept = replace(faced, **({"slab": int(used)} if faced.load_unit == "slab" else {"load_kg": used}))
+    if readiness is not Readiness.GREEN:
+        if p.decision is Decision.PROGRESS:
+            p, t = Progression(Decision.MAINTAIN, ("READINESS_NOT_GREEN",), kept), kept
+        t = replace(t, target_rir=max(t.target_rir, NOT_GREEN_MIN_RIR))
+        if readiness is Readiness.YELLOW:
+            t = replace(t, sets=min(t.sets, max(1, round(faced.sets * (1 + YELLOW_SETS_PCT / 100)))))
+        return replace(p, next_target=t)
+    if not cautious:
+        return p
+    if p.decision is Decision.PROGRESS and t.set_loads is not None:           # a first-set jump
+        p, t = Progression(Decision.MAINTAIN, ("CAUTIOUS",), kept), kept
+    elif p.decision is Decision.PROGRESS and "ADD_INCREMENT" in p.reason_codes and last is not None:
+        base = max(faced.load or 0, _lightest(last, faced.sets) or 0)
+        step = next_load(replace(faced, increment_kg=1e-6), base) if LOAD_STEPS.get((faced.load_mode or "", faced.load_unit)) \
+            or faced.load_unit == "slab" else t.load
+        t = replace(t, **({"slab": int(step)} if t.load_unit == "slab" else {"load_kg": step}))
+        p = replace(p, reason_codes=(*p.reason_codes, "CAUTIOUS"))
+    return replace(p, next_target=replace(t, target_rir=max(t.target_rir, CAUTIOUS_MIN_RIR)))
