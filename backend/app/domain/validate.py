@@ -956,6 +956,74 @@ def _reported_change(a: float, b: float, part: str | None, items: dict[str, dict
     return refs
 
 
+# A single score of ten is the latest one for the body part its sentence names (1.39.0; decided 21 Dec). † Word lists: a row in
+# tests/test_pain_score_part.py for every change
+_PART_CLAUSE = re.compile(r"[,;:()—–]|\s(?:and|but|while|whereas|although|though|so)\s", re.I)
+_BESIDE = re.compile(r"\s*(?:in|for|on)\b", re.I)
+_SAYS_PAIN = re.compile(r"\b(?:pains?|painful|hurts?|hurting|ach(?:e|es|ing|y))\b", re.I)
+_SAYS_SORENESS = re.compile(r"\b(?:soreness|doms|stiff(?:ness)?|tight(?:ness)?)\b", re.I)
+_OTHER_SCORE = re.compile(r"\b(?:energy|stress|sleep|slept|effort|rpe|mood|motivation|readiness)\b", re.I)
+_DAY = r"(?:mon|tues|wednes|thurs|fri|satur|sun)day"
+_IN_THE_PAST = re.compile(
+    rf"\b(?:was|were|(?<!['’]ve )(?<!have )had|earlier|previous(?:ly)?|yesterday|ago|on\s+{_DAY}|"
+    rf"last\s+(?:time|week|night|report|score|message|{_DAY}))\b", re.I)
+_YOU_SAID = re.compile(r"\b(?:reported|told|said|logged|mentioned)\b", re.I)      # past, but not "you said your knee is 4/10"
+_IS = re.compile(r"\b(?:is|are)\b|['’]s\s+(?:at|still|a|an|\d)", re.I)
+_RIGHT_NOW = re.compile(r"\b(?:now|today|currently|at\s+the\s+moment)\b", re.I)
+
+
+def _about_score(sentence: str, start: int, end: int) -> tuple[str, str | None]:
+    """(the clause a score stands in, the body part it is about or None): "3/10 in your shoulder", else the last one named
+    before it in its clause, the next one there, and then the same in the whole sentence."""
+    cuts = [m for m in _PART_CLAUSE.finditer(sentence)]
+    lo = max((m.end() for m in cuts if m.end() <= start), default=0)
+    hi = min((m.start() for m in cuts if m.start() >= end), default=len(sentence))
+    parts = health.body_parts(sentence)
+    after = [(i, p) for i, p in parts if i >= end]
+    if after and after[0][0] - end <= 15 and _BESIDE.match(sentence, end):
+        return sentence[lo:hi], after[0][1]
+    before = [(i, p) for i, p in parts if i < start]
+    near = [p for i, p in before if i >= lo][-1:] + [p for i, p in after if i < hi][:1]
+    return sentence[lo:hi], next(iter(near + [p for _, p in before[-1:]] + [p for _, p in after[:1]]), None)
+
+
+def _score_violations(texts: list[str], pv: PacketView) -> list[str]:
+    """A score of ten must be one the user gave for that body part and side, for pain or for soreness as the text says, and
+    the latest one unless its clause is about the past. When two sides or places differ, the text must say which."""
+    told = [i["value"] for i in pv.items.values()                                      # the packet lists the newest first
+            if i.get("type") == "symptom" and isinstance(i.get("value"), dict) and i["value"].get("intensity") is not None]
+    v: list[str] = []
+    if not told:
+        return v                                           # nothing to compare with: a score then has no source either
+    for t in texts:
+        plain = _plain(t)
+        for start, end, *_ in pain_changes(plain):         # judged by _check_changes
+            plain = plain[:start] + " " * (end - start) + plain[end:]
+        for sentence in re.split(r"(?<=[.!?;])(?=\s)|\n", plain):
+            for m in SCORE_OF_TEN.finditer(sentence):
+                clause, part = _about_score(sentence, m.start(), m.end())
+                where = next((s for s in (clause, sentence) if _SAYS_PAIN.search(s) or _SAYS_SORENESS.search(s)), "")
+                if _OTHER_SCORE.search(clause) and not health.body_parts(clause) and not _SAYS_PAIN.search(clause):
+                    continue
+                here = [x for x in told if part is None or health.regions_meet(part, x.get("region"))]
+                pains = [x for x in here if x.get("kind") == "pain"]
+                if _SAYS_PAIN.search(where):
+                    here = pains
+                elif _SAYS_SORENESS.search(where):
+                    here = [x for x in here if x.get("kind") != "pain"]
+                else:
+                    here = pains or here
+                past = _IN_THE_PAST.search(clause) or (_YOU_SAID.search(clause) and not _IS.search(clause))
+                if not past or _RIGHT_NOW.search(clause):
+                    here = [x for n, x in enumerate(here) if not any(
+                        y.get("kind") == x.get("kind") and health.regions_meet(y.get("region"), x.get("region")) for y in here[:n])]
+                    if part is not None and len({x["intensity"] for x in here}) > 1:
+                        here = []                          # left 2, right 6: "your knee" does not say which
+                if float(m[1]) not in {float(x["intensity"]) for x in here}:
+                    v.append(f"MISMATCH: '{m[0]}' is not the user's latest pain score" + (f" for the {part}" if part else ""))
+    return list(dict.fromkeys(v))
+
+
 def _check_changes(texts: list[str], claims: list[dict[str, Any]], pv: PacketView) -> tuple[list[str], list[str], list[set[float]]]:
     """(violations, the texts without the changes that are true and cite one of their reports, those changes' scores)."""
     v: list[str] = []
@@ -992,7 +1060,7 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
     # 2 + 3. quantity grounding and estimate wording
     claims = resp.get("claims") or []
     changes, unread, changed = _check_changes(texts, claims, pv)
-    v += changes
+    v += changes + _score_violations(texts, pv)
     for q in dict.fromkeys(q for t in unread for q in quantities(t)):
         nq = _norm(q)
         if not any(nq in _norm(c.get("text", "")) or _norm(c.get("text", "")) in nq for c in claims):

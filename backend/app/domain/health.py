@@ -200,10 +200,18 @@ def names_body_part(text: str) -> bool:
     return bool(_BODY_WORDS.search(text))
 
 
+# † Not a body part: an exercise named after one ("leg press", "shoulder work") and "on the other hand"
+_EXERCISE_AFTER = re.compile(r"[\s-]+(?:press(?:es)?|raises?|curls?|extensions?|thrusts?|day|work|workouts?|training|sessions?|"
+                             r"exercises?|movements?)\b", re.I)
+_ON_ONE_HAND = re.compile(r"\bon\s+(?:the\s+(?:other|one)|one)\s+$", re.I)
+
+
 def body_parts(text: str) -> list[tuple[int, str]]:
     """The body parts a text names, each with its side when one is said: [(position, "left knee")]."""
     out = []
     for m in _BODY_WORDS.finditer(text):
+        if _EXERCISE_AFTER.match(text, m.end()) or (m[0].lower() == "hand" and _ON_ONE_HAND.search(text[:m.start()])):
+            continue
         side = re.search(r"\b(left|right)\s+$", text[:m.start()], re.I)
         out.append((m.start(), f"{side[1]} {m[0]}" if side else _OWNER.sub("", m[0].lower())))
     return out

@@ -9,7 +9,7 @@ from app.domain.validate import PacketView, scores_of_five, validate
 
 ITEMS = {"f_1": {"type": "recovery_log", "kind": "FACT", "value": {"sleep_hours": 4, "energy": 2}},
          "f_2": {"type": "recovery_log", "kind": "FACT", "value": {"sleep_quality": 3, "stress": 5}},
-         "f_3": {"type": "symptom", "kind": "FACT", "value": {"body_region": "knee", "intensity": 5}}}
+         "f_3": {"type": "symptom", "kind": "FACT", "value": {"region": "knee", "kind": "pain", "intensity": 5}}}
 
 
 def check(text, *claims):

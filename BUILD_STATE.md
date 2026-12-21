@@ -1,6 +1,6 @@
 # Iron Path — build state
 
-Last checked: 21 Dec 2026, on `main`; everything is committed. The repo has no git remote, so it exists only on this Mac.
+Last checked: 22 Dec 2026, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
 Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 ## Resume here (updated 21 Dec 2026)
@@ -8,10 +8,8 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** S8 reads a change in a pain score ("from 4/10 to 6/10") as one statement and checks it against both reports: committed
-(rules 1.38.0), 2543 tests pass, lint clean, not yet seen live. No uncommitted changes. The dev database is on migration 0022 with 54 foods. The
-OpenRouter account has $0 credit; its key expires on 22 Dec at 19:16. The server runs with `IRONPATH_LLM=gemini` and `S7_TIMEOUT_S=15` (free
-key, made-up test people only).
+**Where we stopped.** S8 checks that a single pain score is the latest one for the body part and side named: committed (rules 1.39.0), 2613 tests
+pass, lint clean, not yet seen live. The dev database is on migration 0022 with 54 foods.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -21,14 +19,15 @@ key, made-up test people only).
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2543) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2613) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **Both reply models failed on the last 2 live turns of 21 Dec** (timeouts, 503): the user got the template.
 - **The main reply model is unreliable**: in 3 live turns on 21 Dec `gemini-4-hydrogen` timed out once, gave a 503 then timed
   out once (the backup answered both) and answered once, in 7 s.
 - **Card names can reach the user**: 2 old replies in the dev database say `lift_hold`. Check 20 looks only for ids like `f_1`.
-- **S8 lets a pain score through for the wrong body part**: "Your knee pain is 3/10" passes when the model cites the shoulder report.
+- **S8 does not read a pain score without its scale**: "Your knee pain is a 3" passes with no source at all.
+- **"Your knee and shoulder pain are 6/10 and 3/10" is rejected** though it is right: each score goes with the part named closest. It costs a repair.
 - **S8 does not compare the word with the numbers**: "eased from 4/10 to 6/10" passes when 4 then 6 was reported.
 - **The dev chat page says "Facts saved" when nothing was** (22:30, reading failed); the reply under it is right.
 - **Small wording slips remain** (23:00): "about 4 hours" or "estimated at 6 out of 10" for a number the user gave, and "keep the intensity easy".
@@ -102,7 +101,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **2543 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **2613 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -341,11 +340,11 @@ Verified on 19 Dec 2026:
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**Check that a single pain score belongs to the body part named.** "Your knee pain is 3/10" passes today when the model cites the shoulder
-report. After that: "eased" beside a rise, and the wrong "Facts saved" label (Broken right now). Also waiting on you: what Undo restores, and
-where cuisine (stage 4) is stored.
+**Read a pain score written without "out of 10".** "Your knee pain is a 3" passes today with no source at all. After that: "eased" beside a rise,
+and the wrong "Facts saved" label (Broken right now). Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
+- A single pain score must be the latest for the body part and side named (21 Dec; rules 1.39.0): 70 tests, 21 undo-checks.
 - A change in a pain score is checked against both reports (21 Dec; rules 1.38.0): 64 tests, 15 undo-checks.
 - Every copy of the waiting question leaves the message before S8 (21 Dec; rules 1.37.0): 9 undo-checks.
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the
