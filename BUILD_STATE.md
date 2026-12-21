@@ -3,30 +3,48 @@
 Last checked: 22 Dec 2026, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
 Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
-## Resume here (updated 22 Dec 2026)
+## Resume here (updated 22 Dec 2026, end of day)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the next item (Next Up: the workout logger is done, so it is your pick), and wait for my go.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up and that `git status` is clean, then propose the next smallest slice from "Not built yet" in CLAUDE.md, and wait for my go.
 
 **Where we stopped.** The workout logger is built, slices 1 to 4 (0027 to 0030, rules 1.49.0, prompt 1.26): sessions, sets offline-safe, pain on a
 set or a cardio entry (holds at 9/10 or chest or head), swaps, encrypted notes read for red flags, the coach's next targets from finished sessions,
 a review stored at finish, and cardio in the same table as chat's; S6 holds training in pregnancy. No model call in the logger. 3013 tests pass,
-the dev database is on migration 0030 with 54 foods. Next: your pick from "Not built yet" in CLAUDE.md. S2/S8 chat polish is paused (Later):
-only a real data-loss or safety bug reopens it. No more free-tier model benchmarking (Gemini's free tier; the OpenRouter key
-expires on 22 Dec at 19:16): core v0.9 work uses `IRONPATH_LLM=dev`. You are switching it in
-`backend/.env`; at the last check the server still said `provider=gemini`. `134e6d0` is pushed.
+lint is clean, the dev database is on migration 0030 with 54 foods. Last commit: `c7ab28f` "Workout logger slice 4: cardio (0030)", on local `main`.
+Next: your pick from "Not built yet" in CLAUDE.md (the logger is done). S2/S8 chat polish is paused (Later): only a real data-loss or safety bug
+reopens it. No more free-tier model benchmarking: core v0.9 work uses `IRONPATH_LLM=dev`; the server's last startup line still says
+`provider=gemini` (you switch it in `backend/.env` yourself).
+
+**Uncommitted changes: none.** Everything from today is in commits on local `main`. This Mac's copy of `origin/main` still points at `2e6f1af`, so
+`9fa69b4`, `8b24039`, `7e1aa7d`, `0242a8a` and `c7ab28f` look unpushed from here; if you pushed some from another window, `git fetch` will show it.
+Push `c7ab28f` yourself when you are ready: `cd /Users/bhupesh/Downloads/ironpath && git push`.
+
+**Files from the last four slices**
+- `/Users/bhupesh/Downloads/ironpath/backend/app/api/workout_routes.py`: today, start, sets, pain, swaps, notes, finish, abandon.
+- `/Users/bhupesh/Downloads/ironpath/backend/app/api/workout_targets.py`: next targets and the session review.
+- `/Users/bhupesh/Downloads/ironpath/backend/app/api/cardio_routes.py`: cardio PUT, DELETE, GET (registered before the workout routes in `backend/app/main.py`).
+- `/Users/bhupesh/Downloads/ironpath/backend/app/domain/training.py` (`logged_target`, `held_target`), `backend/app/domain/cardio.py` (`weekly_load`, `CHAT_FIELDS`).
+- `/Users/bhupesh/Downloads/ironpath/db/migrations/0027_workout_logger.sql` … `0030_logger_cardio.sql`.
+- Tests: `/Users/bhupesh/Downloads/ironpath/backend/tests/test_workout_logger.py`, `test_workout_pain.py`, `test_workout_targets.py`, `test_workout_cardio.py`.
 
 **What is running now and how to start it again**
-- Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
-- Dev server, running since 19 Dec 01:10 IST (PID 6613) in a zsh window outside Claude's Terminal panel, from `backend/`:
-  `.venv/bin/uvicorn app.main:app --reload --reload-include .env 2>&1 | tee -a logs/server.log`.
+- Docker (from the repo root): `cd /Users/bhupesh/Downloads/ironpath && docker compose up -d`. Postgres (`ironpath-postgres-1`) is on localhost:5433,
+  Redis (`ironpath-redis-1`) on 6379. Both are up now (3 days).
+- Dev server: PID 70874, started 21 Dec 20:17, in a window outside Claude's Terminal panel, from `backend/`:
+  `cd /Users/bhupesh/Downloads/ironpath/backend && .venv/bin/uvicorn app.main:app --reload --reload-include .env 2>&1 | tee -a logs/server.log`.
   It reloads on code and `backend/.env` changes; stop it with Ctrl-C in that window. Log: `backend/logs/server.log`.
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
-- Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
+- Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
+- Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
   TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3013) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
+- **A walk told in chat and logged on the phone is stored twice** (slice 4): the weekly cardio load counts both. Needs your rule (Later).
+- **A corrected cardio entry or set keeps its pain report on the old row**: the pain stays active, and deleting the corrected row leaves it.
+- **Pain on a set uses the sync time**; pain on a cardio entry uses the entry's `started_at`. A set queued offline for a day counts its pain from the sync.
+- **A missed day's session cannot be started** from `/workouts/today` (it gives only today's plan exercise ids).
 - **No live proof that a real model follows prompt 1.25** and says the targets are paused; S8 check 21 blocks the figures either way.
 - **No live proof that a real model reports the training place** as prompt 1.24 asks (scripted tests only; you decided 22 Dec to skip live calls).
 - **Both reply models failed on the last 2 live turns of 21 Dec** (timeouts, 503): the user got the template.
