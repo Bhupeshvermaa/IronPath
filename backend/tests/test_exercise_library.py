@@ -228,10 +228,10 @@ async def test_onboarding_takes_the_new_words(db, redis, settings):
 @pytest.mark.parametrize("told, stored", [(["dumbbells"], ["dumbbell", "dumbbells"]), ("resistance bands", ["band"])])
 async def test_the_chat_equipment_card_counts_a_pair_as_one_too(db, told, stored):
     from app.llm.schemas import ExtractedFact
-    from app.pipeline.stages import _confirmation_for
+    from app.pipeline.stages import _setup_card
     uid = await make_user(db)
     fact = ExtractedFact(table="profile_facts", span="I have dumbbells", confidence=0.95, change="log",
                          payload={"attribute": "equipment", "value": told})
     async with user_tx(db.engine, uid) as c:
-        card = await _confirmation_for(c, uid, fact)
+        card, _ = await _setup_card(c, uid, fact, True)
     assert (card["kind"], card["payload"]) == ("change_equipment", {"equipment": stored})

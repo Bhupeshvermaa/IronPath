@@ -63,6 +63,7 @@ turns, and auth. Tests never call a real model.
 | `db/migrations/0015` | §1B, §2 | `load_kg` as the total weight, dumbbell count per exercise, slab numbers for unmarked stacks, pickable increments, four exercises, diet rules in one shape, `who_cooks` |
 | `db/migrations/0016`, `db/load_foods.py`, `db/foods/` | §1B, §2 | Diet groups, allergen words and cooked/dry state on `foods`; 54 Indian foods from USDA FoodData Central and package labels, and their loader |
 | `db/migrations/0017–0021` | §1B, §2 | Onboarding health screen (`parq_answers`; a PAR-Q+ yes writes `parq_positive`), the doctor-clearance card and `resolve_parq_clearance()`, and pain onset, quality and provoking movements on `symptom_reports` |
+| `db/migrations/0025` | §1C, §2 | The Confirm card for where the user trains, apart from home equipment |
 | `db/migrations/0024`, `backend/app/domain/library.py` | §1B, §2 | 48 exercises, fixed equipment words, a pain tag for every body region (†), and the filter that reads them |
 | `db/migrations/0023` | §1B, §3 | A nutrition target may hold calories only (no protein amount while a medical constraint is active) |
 | `db/migrations/0022` | §1B | One Confirm card resolves every record of the same pain or injury |

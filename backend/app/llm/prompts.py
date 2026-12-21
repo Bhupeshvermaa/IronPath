@@ -32,9 +32,10 @@ rule 14 says plainly that rules 15 to 18 do not apply in supportive mode.
 1.20: S2 reads facts and spans from message alone; recent_turns is background.
 1.21: an item id is never written in text the user reads (S8 check 20).
 1.22: rule 21, a referred pain whose score has gone down since (eased) is not "getting worse".
-1.23: plain words (STYLE, rule 3): no RIR, readiness colour, "substitution" or "pattern"; user facts without "about"."""
+1.23: plain words (STYLE, rule 3): no RIR, readiness colour, "substitution" or "pattern"; user facts without "about".
+1.24: S2 reports where the user trains and their home equipment as two profile facts with fixed words."""
 
-PROMPT_VERSION = "1.23"
+PROMPT_VERSION = "1.24"
 
 COACH_SYSTEM_PROMPT = """You are the Iron Path coach: an evidence-informed coach for strength training, cardio,
 nutrition and recovery. You coach adults. You are an AI, not a doctor, dietitian or
@@ -272,6 +273,13 @@ word, never from recent_turns: those facts are already saved. If message states 
      rule_type weekday_pattern: {"pattern": ..., "weekdays": [1-7]}, Monday is 1
      rule_type allergy|intolerance|exclude_food|like|dislike: {"food": "peanuts"}, one fact per food
      strictness is medical|strict|preference
+   - profile_facts: only these two, always relax_or_reset, one fact each:
+     {"attribute": "training_location", "value": gym|home|both|other}: where they train from now on. other when it is
+       somewhere else, or when they only say where they no longer train. Not for a single day ("home workout today").
+     {"attribute": "equipment", "value": [...]}: the equipment they have at home, in these words where they fit: none,
+       dumbbell (one), dumbbells (a pair), bench, barbell, rack, box, backpack, band, pull_up_bar. A gym is never
+       equipment: "I joined a gym" is training_location gym.
+     A short answer to the coach's question about either ("home", "just a band") is that fact.
 3. safety_assessment: is the user describing a medical red flag about themselves right now?
    level none|caution|red; negated true when they say they do NOT have it; subject self|other.
 4. medical_check: only when the message says whether a doctor has examined someone about a symptom or

@@ -21,6 +21,23 @@ _WORDS = {"bands": "band", "resistance band": "band", "resistance bands": "band"
           "pullup bar": "pull_up_bar", "chin up bar": "pull_up_bar", "backpacks": "backpack", "benches": "bench",
           "barbells": "barbell", "squat rack": "rack", "bodyweight": "none", "nothing": "none",
           **{e.replace("_", " "): e for e in EQUIPMENT}}
+_PLACES = {"gym": "gym", "the gym": "gym", "a gym": "gym", "at the gym": "gym", "full gym": "gym", "commercial gym": "gym",
+           "gym access": "gym", "gym membership": "gym", "home": "home", "at home": "home", "home gym": "home", "both": "both",
+           "gym and home": "both", "home and gym": "both"}
+
+
+def _plain(told: Any) -> list[str]:
+    """The words of an answer (one string or a list), in lower case; anything else in it is an empty word."""
+    words = [told] if isinstance(told, str) else told if isinstance(told, (list, tuple)) else ()
+    return [" ".join(w.lower().replace("-", " ").replace("_", " ").split()) if isinstance(w, str) else "" for w in words]
+
+
+def place(told: Any) -> str | None:
+    """gym, home or both; None when any word is something else ("park"), so the coach asks instead of guessing."""
+    found = {_PLACES.get(w) for w in _plain(told)}
+    if not found or None in found:
+        return None
+    return found.pop() if len(found) == 1 else "both"
 
 
 @dataclass(frozen=True)
@@ -45,12 +62,9 @@ def from_row(r: Any) -> Exercise:
 
 def home_kit(told: Any) -> list[str]:
     """Home equipment in the library's words, sorted. A pair of dumbbells also serves one-dumbbell exercises. A word the
-    library does not have is kept as said (it is the user's fact); available_kit() ignores it."""
-    out = set()
-    for w in [told] if isinstance(told, str) else told if isinstance(told, (list, tuple)) else ():
-        if isinstance(w, str) and w.strip():
-            plain = " ".join(w.lower().replace("-", " ").replace("_", " ").split())
-            out.add(_WORDS.get(plain, plain))
+    library does not have is kept as said (it is the user's fact); available_kit() ignores it. A place ("gym") is no
+    equipment and is left out."""
+    out = {_WORDS.get(w, w) for w in _plain(told) if w and w not in _PLACES}
     if "dumbbells" in out:
         out.add("dumbbell")
     return sorted(out - {"none"}) or (["none"] if out else [])

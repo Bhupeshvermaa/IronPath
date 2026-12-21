@@ -660,12 +660,58 @@ async def _confirmation_for(conn: asyncpg.Connection, user_id: UUID, f: Extracte
         return {"kind": "change_goal",
                 "payload": {"goal_type": p["goal_type"], "replaces_goal_lineage_id": str(current) if current else None},
                 "summary": f"Change your goal to {p['goal_type'].replace('_', ' ')}?"}
-    elif f.table == "profile_facts" and p.get("attribute") in ("equipment", "training_location"):
-        told = p.get("value")
-        kit = (library.home_kit(told) or told) if p["attribute"] == "equipment" else told
-        return {"kind": "change_equipment", "payload": {"equipment": kit},
-                "summary": "Update your equipment and rebuild the plan?"}
     return None
+
+
+TRAINING_SETUP = ("equipment", "training_location")      # profile facts only a Confirm card changes (0007, 0025)
+WHERE_TRAIN_QUESTION = "Do you train at a gym, at home, or both?"
+HOME_KIT_QUESTION = "What equipment do you have at home?"
+
+
+def _is_setup(f: ExtractedFact) -> bool:
+    return f.table == "profile_facts" and f.payload.get("attribute") in TRAINING_SETUP
+
+
+def _kit_words(kit: list[str]) -> str:
+    """Home equipment as the user reads it: a pair of dumbbells is stored with `dumbbell` too, and named once."""
+    names = ["pull-up bar" if k == "pull_up_bar" else k.replace("_", " ") for k in kit
+             if k != "none" and not (k == "dumbbell" and "dumbbells" in kit)]
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+
+
+async def _setup_card(conn: asyncpg.Connection, user_id: UUID, f: ExtractedFact, kit_told: bool,
+                      ) -> tuple[dict[str, Any] | None, str | None]:
+    """The Confirm card for where the user trains or what they have at home, or the question to ask when it cannot be
+    read; neither when that is what is stored. The two are stored apart, so a gym never replaces the home list.
+    kit_told: this message also gives the home equipment, so the location card says nothing about the stored list."""
+    told = f.payload.get("value")
+    stored = {r["attribute"]: r["value"] for r in await conn.fetch(
+        "SELECT attribute, value FROM profile_current WHERE user_id = $1 AND attribute = ANY($2::text[])",
+        user_id, list(TRAINING_SETUP))}
+    has = _kit_words(library.home_kit(stored.get("equipment")))
+    where = library.place(told)
+    if f.payload["attribute"] == "training_location" or where:
+        if where is None:
+            return None, WHERE_TRAIN_QUESTION
+        if where == stored.get("training_location"):
+            return None, None
+        summary = {"gym": "Change where you train to the gym?", "home": "Change where you train to home?",
+                   "both": "Change where you train to both the gym and home?"}[where]
+        if where == "gym" and has:
+            summary += " Your home equipment list stays saved."
+        elif where == "home" and not kit_told:
+            summary = (f"Change where you train to home, with your {has}?" if has else
+                       f"{summary} You'll get bodyweight exercises until you tell me what equipment you have.")
+        return {"kind": "change_equipment", "payload": {"training_location": where}, "summary": summary}, None
+    kit = library.home_kit(told)
+    if not kit:
+        return None, HOME_KIT_QUESTION
+    if kit == stored.get("equipment"):
+        return None, None
+    summary = f"Set your home equipment to {_kit_words(kit) or 'none, for bodyweight exercises only'}?"
+    if stored.get("equipment"):
+        summary += " This replaces your current list."
+    return {"kind": "change_equipment", "payload": {"equipment": kit}, "summary": summary}, None
 
 
 async def _only_safety_holds(conn: asyncpg.Connection, user_id: UUID) -> bool:
@@ -742,6 +788,8 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
         _receipts_for_unmatched(out, unmatched)
         return out
     only_holds: bool | None = None
+    kit_told = any(_is_setup(f) and f.payload["attribute"] == "equipment" and not f.hypothetical
+                   and f.confidence >= min_conf and library.home_kit(f.payload.get("value")) for f in ex.facts)
     for f in ex.facts:
         if f.hypothetical:
             continue                                  # what-ifs and targets are never facts
@@ -752,8 +800,14 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
                 and unmatched.get(_span_key("symptom_reports", f.span))):
             # the earlier run recorded this as a pain score (_pain_gone): reuse that row below, ask nothing
             f = f.model_copy(update={"table": "symptom_reports", "change": "log"})
-        if f.change == "relax_or_reset" or f.table == "goals" or (
-                f.table == "profile_facts" and f.payload.get("attribute") in ("equipment", "training_location")):
+        if _is_setup(f):
+            c, ask = await _setup_card(conn, user_id, f, kit_told)
+            if c and c not in out.confirmations:
+                out.confirmations.append(c)
+            if ask and ask not in out.clarifications:
+                out.clarifications.append(ask)
+            continue
+        if f.change == "relax_or_reset" or f.table == "goals":
             c = await _confirmation_for(conn, user_id, f)
             if c:
                 out.confirmations.append(c)

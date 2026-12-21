@@ -8,7 +8,7 @@ prompt wording or provider details, the code is newer. README.md covers setup, l
 guarantees.
 
 ## Architecture in one breath
-- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.23).
+- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.24).
 - Layer B: PostgreSQL structured memory (`db/migrations/`), RLS on every user table.
 - Layer C: chat pipeline S0–S10 in `backend/app/pipeline/orchestrator.py`:
   S0 ingest → S1 safety pre-flag → S2 extract (LLM fast tier) → safety gate → S3 record
@@ -207,6 +207,10 @@ guarantees.
   † Tag when in doubt (a physiotherapist reviews every tag before the pilot). A pain told by movement takes out that pattern, else the
   region's tag does. Leg press is the weight stack only: a sled's own weight is unknown. A carry is `timed` with a weight and grows by
   time. Never change a row's id, or its `implement_count` once sets are logged. S6 does not read the library: it swaps patterns.
+- **Where the user trains and what they have at home are two facts, one card each** (decided 22 Dec; 0025, `stages._setup_card`, kind
+  `change_equipment`): the payload holds only `training_location` (gym, home, both) or only `equipment`, and `apply_confirmation` refuses anything
+  else. A place is never stored as equipment (`library.place`); a gym leaves the home list saved. An unclear place is asked about, and no card
+  comes when nothing would change. An equipment card replaces the whole list, and its text says so.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -240,7 +244,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 2673 passing when both are set.
+  Expect 2748 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.

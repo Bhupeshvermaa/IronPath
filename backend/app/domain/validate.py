@@ -776,7 +776,9 @@ _CARD_DID = {
     "change_goal": rf"(?:changed|updated|switched|set|moved)\s+{_YOUR}[^.!?;\n]{{0,25}}?\bgoal\b",
     "remove_diet_rule": rf"(?:removed|dropped|deleted|lifted|changed|updated)\s+{_YOUR}[^.!?;\n]{{0,40}}?"
                         r"\b(?:rule|restriction|preference|diet|allergy|intolerance)\b",
-    "change_equipment": rf"(?:(?:updated|changed|set)\s+{_YOUR}[^.!?;\n]{{0,25}}?\b(?:equipment|gym|setup)\b|rebuilt\s+{_YOUR}[^.!?;\n]{{0,20}}?\bplan\b)",
+    "change_equipment": rf"(?:(?:updated|changed|set|switched)\s+{_YOUR}[^.!?;\n]{{0,25}}?\b(?:equipment|gym|setup|location)\b"
+                        r"|(?:updated|changed|set)\s+where\s+you\s+train\b|(?:switched|moved)\s+you\s+(?:over\s+)?to\b"
+                        rf"|rebuilt\s+{_YOUR}[^.!?;\n]{{0,20}}?\bplan\b)",
     "end_supportive_mode": r"(?:(?:turned|switched|brought|put)\b[^.!?;\n]{0,30}?\btargets?\b[^.!?;\n]{0,15}?\b(?:on|back)\b"
                            r"|(?:turned|switched)\s+(?:back\s+)?on\b[^.!?;\n]{0,20}?\btargets?\b|restored\b[^.!?;\n]{0,20}?\btargets?\b)",
 }
@@ -787,7 +789,7 @@ _CARD_IS = {
     "confirm_clearance": rf"\bclearance{_IS}(?:confirmed|recorded|saved|noted|on file)\b",
     "change_goal": rf"\bgoal(?:(?:\s+is|'s)\s+now\b|{_IS}(?:changed|updated|switched|set)\b)|\bnew goal\s+is\b",
     "remove_diet_rule": rf"\b(?:rule|restriction|preference){_IS}(?:removed|dropped|deleted|lifted|gone|changed|updated)\b",
-    "change_equipment": rf"\b(?:equipment|setup){_IS}(?:updated|changed|set)\b|\bplan{_IS}rebuilt\b",
+    "change_equipment": rf"\b(?:equipment|setup|location)(?:(?:\s+is|'s)\s+now\b|{_IS}(?:updated|changed|set)\b)|\bplan{_IS}rebuilt\b",
     "end_supportive_mode": rf"\btargets?{_IS}(?:(?:switched|turned|brought)\s+)?(?:back|on|restored)\b"
                            rf"|\bsupportive mode{_IS}(?:off|over|ended|turned off|switched off)\b",
 }

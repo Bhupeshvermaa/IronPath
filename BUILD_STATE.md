@@ -8,8 +8,8 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then go on with onboarding stage 6 (Next Up) from the agreed plan, one slice at a time, and wait for my go.
 
-**Where we stopped.** Stage 6, slice 2 (the 48-exercise library) is built and committed (rules 1.41.0), 2673 tests pass, the dev database is on
-migration 0024 with 54 foods. Slice 1 is `903c9aa`. Next is slice 3, the plan generator. S2/S8 chat polish is paused (Later):
+**Where we stopped.** The "I train at the gym now" card is fixed and committed (0025, rules 1.42.0, prompt 1.24), 2748 tests pass, the dev database
+is on migration 0025 with 54 foods. Stage 6 slices 1 and 2 are `903c9aa` and `2b8b17a`. Next is slice 3, the plan generator. S2/S8 chat polish is paused (Later):
 only a real data-loss or safety bug reopens it. No more free-tier model benchmarking (Gemini's free tier; the OpenRouter key
 expires on 22 Dec at 19:16): core v0.9 work uses `IRONPATH_LLM=dev`. You are switching it in
 `backend/.env`; at the last check the server still said `provider=gemini`. `134e6d0` is pushed.
@@ -22,11 +22,10 @@ expires on 22 Dec at 19:16): core v0.9 work uses `IRONPATH_LLM=dev`. You are swi
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2673) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2748) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
-- **"I train at the gym now" in chat breaks the equipment fact**: its Confirm card stores the place as the equipment (`"gym"`) and never changes
-  `training_location` (`stages._confirmation_for`, `apply_confirmation`). The new filter then allows bodyweight only. Fix before slice 3 reads it.
+- **No live proof that a real model reports the training place** as prompt 1.24 asks (scripted tests only; you decided 22 Dec to skip live calls).
 - **Both reply models failed on the last 2 live turns of 21 Dec** (timeouts, 503): the user got the template.
 - **The main reply model is unreliable**: in 3 live turns on 21 Dec `gemini-4-hydrogen` timed out once, gave a 503 then timed
   out once (the backup answered both) and answered once, in 7 s.
@@ -90,7 +89,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
   `gemini_provider.py` (with fallbacks), `dev_provider.py` (scripted).
 - `backend/app/config.py` (settings; loads `backend/.env`), `backend/app/db.py` (the `app_api` and `coach_engine`
   pools, RLS `user_tx`), `backend/app/lock.py` (Redis per-user lock), `backend/app/crypto.py` (Fernet for `description_enc`).
-- `db/migrations/0001_*.sql` … `db/migrations/0024_exercise_library.sql`: the schema, with row-level security on every
+- `db/migrations/0001_*.sql` … `db/migrations/0025_training_place_card.sql`: the schema, with row-level security on every
   user table. `db/migrate.py` applies them; `db/dev_service_user.sql` creates the local login role.
 - `db/foods/indian_protein_foods.json` + `db/load_foods.py` + `db/build_foods.py`: the 54-food USDA reference set,
   its loader and its rebuild script.
@@ -106,7 +105,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **2673 passed** (22 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **2748 passed** (22 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -264,7 +263,7 @@ Verified on 19 Dec 2026:
   on that port. `.env.example` ships `gemini-3.1-flash-lite` as both backup models (decided 19 Dec).
   Reviewed by a 6-agent workflow: 27 findings (many overlapping), 21 confirmed, 5 refuted, 1 unsure; all confirmed
   fixed, plus the unsure one (README names Python 3.12). 8 mutations each fail a test.
-- The dev database is on migration 0024 with the 54 foods loaded (22 Dec).
+- The dev database is on migration 0025 with the 54 foods loaded (22 Dec).
 - Date corrections (21 Dec). `POST /facts/{table}/{id}/correct` parses dates, timestamps (timezone required) and times;
   a value it cannot read, a wrong type or a missing required value is a 422 and the old fact stays current (0019's
   onset CHECK still gives a 400). Every case was a 500 before. A test compares the route's field lists with the
@@ -343,6 +342,8 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
+- Training place card (22 Dec; you decided; 0025, rules 1.42.0, prompt 1.24): "I train at the gym now" changes `training_location` and keeps the home
+  equipment list; `stages._setup_card`, `library.place`, S8 check 18. `backend/tests/test_training_place.py`, 24 undo-checks, one card confirmed over the API.
 - Exercise library (22 Dec; you decided; 0024, rules 1.41.0): 48 exercises, `backend/app/domain/library.py` (what a user may be given) and
   `training.substitute`, new and with no caller until slice 3. Stage 3 takes `band` and `pull_up_bar`, stage 5 takes every movement; both checked by
   tests, the first seen live. 43 tests, 22 undo-checks. The pike push-up is intermediate on purpose.
@@ -370,6 +371,8 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
    `POST /recommendations/{id}/respond`: accept must not mark a plan or target recommendation `active` outside the atomic start.
 
 ## Later / Skip For Now
+- **"I bought a band" replaces the whole home equipment list** (22 Dec): the card says so before Confirm; adding or removing one item needs its own
+  small slice (S2 must tell "I have" from "I also got", and the card must show the list it will save).
 - **Paused, S2/S8 chat polish** (22 Dec; reopen only for a real data-loss or safety bug): read a pain score written without "out of 10" ("your
   knee pain is a 3" passes with no source); "eased" beside a rise ("eased from 4/10 to 6/10" passes); the `/dev/chat` "Facts saved" label when
   nothing was saved.
