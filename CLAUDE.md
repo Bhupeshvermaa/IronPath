@@ -206,7 +206,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 2308 passing when both are set.
+  Expect 2322 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -222,6 +222,9 @@ guarantees.
 - Pilot invites: `ADMIN_DATABASE_URL=<owner dsn> .venv/bin/python scripts/create_invite.py "tester 03"`.
 - Model stats from live turns (as the table owner, with the container's psql; host psql is not installed):
   `docker compose exec -T postgres psql -U postgres -d ironpath < scripts/attempt_stats.sql`.
+- Compare OpenRouter models at writing replies: `.venv/bin/python scripts/compare_models.py` is a dry run with fake replies (no key, nothing
+  sent). `--live` sends paid requests and needs the user's yes each time: made-up messages, `deny`, stops before `--cap` ($2). It uses its
+  own database (`ironpath_compare`, dropped afterwards) and writes the blind replies page and results to `backend/logs/`.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Auth (pilot)

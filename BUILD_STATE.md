@@ -8,11 +8,10 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** A walk, run or other activity is saved whatever word is used, and missing minutes are asked for: committed (rules
-1.34.0), 2308 tests pass, lint clean. Live 21:15: "Went for a walk this evening" asked for the minutes, "30 minutes" stored a 30-minute
-walk. Also fixed: after a fixed reply the app forgot its own question, so with S2 down a "9" for a pain not yet stored was missed. The dev
-database is on migration 0022 with 54 foods. No uncommitted changes.
-The server runs with `IRONPATH_LLM=openrouter`, `allow` and `S7_TIMEOUT_S=45`: testing only, made-up test people only.
+**Where we stopped.** The script that compares models at writing replies (`backend/scripts/compare_models.py`) is committed and dry-run with
+fake replies; **no paid request has been sent**. 2322 tests pass, lint clean. Rules 1.34.0; the dev database is on migration 0022 with 54
+foods. No uncommitted changes. The server runs with `IRONPATH_LLM=openrouter`, `allow` and `S7_TIMEOUT_S=45`: testing only, made-up test
+people only.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -22,7 +21,7 @@ The server runs with `IRONPATH_LLM=openrouter`, `allow` and `S7_TIMEOUT_S=45`: t
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2308) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2322) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **Both reply models failed on the last 2 live turns of 21 Dec** (timeouts, 503): the user got the template.
@@ -99,7 +98,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **2308 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **2322 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -329,13 +328,16 @@ Verified on 19 Dec 2026:
   recovery message; other small talk gets "Got it." (21 Dec; you decided; rules 1.33.0). 15 tests, 13 undo-checks.
 - A walk or other activity is saved whatever word is used, and missing minutes are asked for; the coach remembers the question of a fixed
   reply (21 Dec; you decided; rules 1.34.0; checked live). 85 tests, 14 undo-checks.
+- `backend/scripts/compare_models.py` compares OpenRouter models at writing replies: six made-up conversations, the app's own rules and
+  checks, a spending cap, replies under letters (21 Dec). 14 tests, 11 undo-checks, dry run only.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**Compare faster models for writing replies.** Both free OpenRouter models fail at it every time, so every reply is the fixed one. Needs you:
-which models, and a small budget or Gemini billing. No code change expected. Also waiting on you: what Undo restores, and where cuisine
-(stage 4) is stored.
+**Run the paid comparison.** Needs you first: credit on OpenRouter ($5 is enough) and a $2 limit on the key. Then, on your yes, from
+`backend/`: `.venv/bin/python scripts/compare_models.py --live` (60 to 120 requests, about $0.55 to $1.10, stops before $2). You judge
+`logs/model-compare-<time>-replies.md` before looking at the names. Switching the app to the winner is a separate step (`.env`, live
+check). Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the
