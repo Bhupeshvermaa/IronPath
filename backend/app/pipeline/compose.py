@@ -42,6 +42,10 @@ REPAIR_HINTS = {
                                 "card clears it. Do not say they are cleared or can now train or exercise; say instead "
                                 "that nothing changes until they confirm the clearance card, and to confirm it only if a "
                                 "doctor has cleared them. Conditions are fine: 'once you confirm the card'."),
+    "CARD_NOT_CONFIRMED": ("A Confirm card is waiting under this reply, and nothing in it has happened yet: Nothing changes until they confirm. Do not say its "
+                           "change was made (not \"I've marked it as resolved\", \"I've updated your records\" or \"your "
+                           "goal is now ...\"). Say what the card would do and ask them to confirm it: \"Confirm the card "
+                           "below to mark your knee pain as resolved.\""),
     "UNGROUNDED": (f"Every quantity the user reads ({VISIBLE}) needs a claim: add {{\"text\": <the quantity as "
                    "written>, \"ref\": <the id of the packet item it comes from>}} to claims, citing RULE items "
                    "(p_1, p_2, ...) for the rules engine's prescriptions. If no packet item holds that number, "
@@ -108,6 +112,11 @@ BOTH_CARDS_TEXT = ("There are two cards below: one lifts the pause for the sympt
                    "doctor's clearance for your health screen. Confirm each only if a doctor has checked that. Training "
                    "and cardio stay paused until the pause card is confirmed, and nothing is added or increased until "
                    "the clearance card is too. If you have symptoms now or they get worse, get urgent medical help.")
+# The cards with a text of their own here; any other gets CARD_TEXT.
+OWN_CARD_TEXT = {"lift_hold", "confirm_clearance", "end_supportive_mode"}
+CARD_TEXT = "Nothing changes until you confirm the card below."
+CARDS_TEXT = "There is a card for each change below. Nothing changes until you confirm it."
+EXTRA_CARD_TEXT = "Any other card below also changes nothing until you confirm it."
 LIFT_TEXT = ("Training and cardio stay paused until you confirm the card below. Confirm it only if a doctor has checked "
              "the symptom it names. If you have symptoms now or they get worse, get urgent medical help.")
 # What a reply must not tell the user to do once it has been refused a given decision.
@@ -302,11 +311,12 @@ EXIT_TEXT = {
 
 def fallback_reply(decisions: list[DomainDecision], question: str | None, *,
                    safety_hold: bool, lift_offered: bool = False, clearance_offered: bool = False,
-                   supportive: bool = False,
+                   supportive: bool = False, other_cards: int = 0,
                    signal: bool = False, exit_status: str | None = None) -> dict[str, Any]:
     """safety_hold: say so in every fallback; "your plan stays as it is" would contradict the hold.
     lift_offered: this turn carries a lift_hold card, so point at it instead of at a doctor.
     clearance_offered: this turn carries a confirm_clearance card (a PAR-Q+ yes); point at it.
+    other_cards: how many cards without a text of their own (OWN_CARD_TEXT) this turn carries; point at them.
     supportive: nutrition_mode is (or becomes) supportive; signal: this turn carries a disordered-eating
     signal (the support card is shown); exit_status: stages.end_supportive_cards' answer to a request
     to see calorie targets again."""
@@ -329,6 +339,9 @@ def fallback_reply(decisions: list[DomainDecision], question: str | None, *,
         lines.append(EXIT_TEXT[exit_status])
     if clearance_offered and not both:
         lines.append(CLEARANCE_CARD_TEXT)
+    own_card = lift_offered or clearance_offered or (supportive and exit_status == "card_offered")
+    if other_cards:
+        lines.append(EXTRA_CARD_TEXT if own_card else CARD_TEXT if other_cards == 1 else CARDS_TEXT)
     text = " ".join(lines) or "Got it. Your plan stays as it is for now."
     clearance = any(d.reason_codes[:1] == ("CLEARANCE_PENDING",) for d in decisions)
     referral = any(d.domain == "referral" for d in decisions)
@@ -343,4 +356,5 @@ def fallback_reply(decisions: list[DomainDecision], question: str | None, *,
             else {"label": "Review the card", "type": "confirm"} if clearance_offered
             else {"label": "Arrange a medical check", "type": "safety"} if clearance
             else {"label": "Book a physiotherapist or doctor", "type": "referral"} if referral
+            else {"label": "Review the card", "type": "confirm"} if other_cards
             else {"label": "Open today's plan", "type": "open_dashboard"}}

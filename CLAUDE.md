@@ -8,7 +8,7 @@ prompt wording or provider details, the code is newer. README.md covers setup, l
 guarantees.
 
 ## Architecture in one breath
-- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.15).
+- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.16).
 - Layer B: PostgreSQL structured memory (`db/migrations/`), RLS on every user table.
 - Layer C: chat pipeline S0–S10 in `backend/app/pipeline/orchestrator.py`:
   S0 ingest → S1 safety pre-flag → S2 extract (LLM fast tier) → safety gate → S3 record
@@ -45,6 +45,11 @@ guarantees.
 - **One resolve card closes every record of the same pain** (decided 21 Dec; 0022): a pain told twice is stored twice, so
   a chat card lists each open constraint of the same type, region and side (`health.same_problem`) when it is offered.
   "Knee" is not "left knee", an injury is not a pain, and records with no region are never grouped.
+- **A reply never says a waiting card's change was made** (decided 21 Dec; prompt rule 22, S8 check 18
+  `CARD_NOT_CONFIRMED`): "I've marked it as resolved", "your records are updated" and "your goal is now strength" are
+  rejected while that kind of card (`PacketView.pending_cards`) is under the reply; a condition, a question or the user's
+  own words ("glad to hear your knee pain is resolved") pass, and so do facts saved this turn. A new card kind needs its
+  patterns in `_CARD_DID` / `_CARD_IS` and a row in `tests/test_card_claims.py`. The template points at the card.
 - **Sharp or joint pain flags whatever its score** (decided 19 Dec; 0020 `symptom_reports.quality`, `health.FLAGGING_QUALITIES`).
   S2 gives `quality` (sharp, joint, dull; S3 maps its words with `health.pain_quality`, drops others). A sharp or joint
   report flags with any score or none; the coach then asks "How bad is the sharp pain in your knee, from 0 to 10?"
@@ -127,7 +132,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 1574 passing when both are set.
+  Expect 1631 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.

@@ -1,4 +1,4 @@
-"""S8: the output validator (spec v1.1 §1C, checks 1–11, plus checks 12 to 17 below).
+"""S8: the output validator (spec v1.1 §1C, checks 1–11, plus checks 12 to 18 below).
 
 Pure function: takes the model's response JSON and the turn's packet, returns the list
 of violations and, when clean, the response with aliases resolved to UUIDs.
@@ -346,6 +346,7 @@ class PacketView:
     allergies: set[str] = field(default_factory=set)               # the allergies and intolerances among them
     diet_patterns: set[str] = field(default_factory=set)           # in force today (diet.PATTERN_EXCLUDES)
     unavailable_exercises: set[str] = field(default_factory=set)   # by name, lowercase
+    pending_cards: set[str] = field(default_factory=set)           # kinds of the Confirm cards under this reply: check 18
     supportive: bool = False                           # users.nutrition_mode is (or becomes) supportive: check 13
 
 
@@ -667,6 +668,61 @@ def _clearance_violations(texts: list[str]) -> list[str]:
     return v
 
 
+# Check 18: a Confirm card changes nothing until the user taps it, so the reply may not say its change was made.
+# Two forms: the coach did it ("I've marked it as resolved"), which nothing excuses, and it is so ("your goal is now
+# strength"), which a condition, the user's own words or a question excuse. By card kind; "" is any card.
+_ADV = r"(?:(?:now|just|already|also|both|successfully|officially|fully|all)\s+)*"
+_DID = rf"\b(?:I|we)(?:'ve|\s+have)?\s+{_ADV}(?:[^.!?;\n]{{1,60}}?\s+and\s+{_ADV})?"
+_IS = rf"(?:\s+(?:is|are|was|were|has|have)|'s)\s+{_ADV}(?:been\s+{_ADV})?"
+_YOUR = r"(?:your|the|this|that|these|those|both)\b"
+_CARD_DID = {
+    "": rf"(?:updated|changed|amended)\s+{_YOUR}\s+(?:(?:health|medical|training|personal|injury|pain)\s+)?(?:records?|profile|file|settings|status)\b",
+    "resolve_constraint": rf"(?:(?:marked|set|recorded|logged|noted|listed|updated|flagged)\b[^.!?;\n]{{0,60}}?\bas\s+{_ADV}resolved\b"
+                          rf"|(?:resolved|closed|cleared|removed)\s+{_YOUR}[^.!?;\n]{{0,40}}?\b(?:pain|injury|issue|restriction|constraint)\b)",
+    "lift_hold": rf"(?:lifted|removed|cleared|ended)\s+{_YOUR}[^.!?;\n]{{0,30}}?\b(?:hold|pause)\b",
+    "confirm_clearance": r"(?:confirmed|recorded|logged|noted|updated|marked|saved)\b[^.!?;\n]{0,40}?\bclearance\b",
+    "change_goal": rf"(?:changed|updated|switched|set|moved)\s+{_YOUR}[^.!?;\n]{{0,25}}?\bgoal\b",
+    "remove_diet_rule": rf"(?:removed|dropped|deleted|lifted|changed|updated)\s+{_YOUR}[^.!?;\n]{{0,40}}?"
+                        r"\b(?:rule|restriction|preference|diet|allergy|intolerance)\b",
+    "change_equipment": rf"(?:(?:updated|changed|set)\s+{_YOUR}[^.!?;\n]{{0,25}}?\b(?:equipment|gym|setup)\b|rebuilt\s+{_YOUR}[^.!?;\n]{{0,20}}?\bplan\b)",
+    "end_supportive_mode": r"(?:(?:turned|switched|brought|put)\b[^.!?;\n]{0,30}?\btargets?\b[^.!?;\n]{0,15}?\b(?:on|back)\b"
+                           r"|(?:turned|switched)\s+(?:back\s+)?on\b[^.!?;\n]{0,20}?\btargets?\b|restored\b[^.!?;\n]{0,20}?\btargets?\b)",
+}
+_CARD_IS = {
+    "": rf"\b(?:records?|profile|file|settings){_IS}(?:updated|changed|amended)\b",
+    "resolve_constraint": rf"\b\w+{_IS}(?:(?:marked|set|recorded|listed)\s+(?:as\s+|to\s+)?)?{_ADV}resolved\b",
+    "lift_hold": rf"\b(?:hold|pause){_IS}(?:lifted|removed|cleared|over|ended)\b",
+    "confirm_clearance": rf"\bclearance{_IS}(?:confirmed|recorded|saved|noted|on file)\b",
+    "change_goal": rf"\bgoal(?:(?:\s+is|'s)\s+now\b|{_IS}(?:changed|updated|switched|set)\b)|\bnew goal\s+is\b",
+    "remove_diet_rule": rf"\b(?:rule|restriction|preference){_IS}(?:removed|dropped|deleted|lifted|gone|changed|updated)\b",
+    "change_equipment": rf"\b(?:equipment|setup){_IS}(?:updated|changed|set)\b|\bplan{_IS}rebuilt\b",
+    "end_supportive_mode": rf"\btargets?{_IS}(?:(?:switched|turned|brought)\s+)?(?:back|on|restored)\b"
+                           rf"|\bsupportive mode{_IS}(?:off|over|ended|turned off|switched off)\b",
+}
+CARD_DID = {k: re.compile(_DID + p, re.I) for k, p in _CARD_DID.items()}
+CARD_IS = {k: re.compile(p, re.I) for k, p in _CARD_IS.items()}
+# In the words just before the match, with no comma between: a condition, or whose words they are.
+_NOT_SAID_AS_DONE = re.compile(
+    r"\b(?:if|whether|once|when|after|until|unless|before|confirm|you(?:'ve|\s+have)?\s+(?:said|say|mentioned|told|noted|"
+    r"reported|feel)|(?:telling|letting)\s+me|(?:glad|happy|pleased|great|good|nice)(?:\s+to\s+(?:hear|know|see|read))?"
+    r"(?!\s*,))\b[^,;:]*$", re.I)
+_ONCE_CONFIRMED = re.compile(r"^[^,;.!?]*\b(?:once|after|when|as soon as)\b[^.!?]*\bconfirm", re.I)
+
+
+def _card_violations(texts: list[str], kinds: set[str]) -> list[str]:
+    """Check 18: with a Confirm card under the reply, nothing may say the card's change was already made."""
+    v: list[str] = []
+    for sentence in (s for t in texts for s in _SENTENCE.split(_plain(t))):
+        if sentence.rstrip().endswith("?"):
+            continue
+        for kind in ("", *sorted(kinds)):
+            found = [m.group(0) for m in CARD_DID[kind].finditer(sentence)] if kind in CARD_DID else []
+            found += [m.group(0) for m in (CARD_IS[kind].finditer(sentence) if kind in CARD_IS else ())
+                      if not (_NOT_SAID_AS_DONE.search(sentence[:m.end()]) or _ONCE_CONFIRMED.search(sentence[m.end():]))]
+            v += [f"CARD_NOT_CONFIRMED: '{x}'" for x in found]
+    return list(dict.fromkeys(v))
+
+
 def _hold_violations(resp: dict[str, Any], msg: str, pv: PacketView) -> list[str]:
     """Check 11: nothing in the reply may contradict an active safety hold."""
     v: list[str] = []
@@ -816,6 +872,10 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
     # 17. a pain referral (spec §1B): the message names who should look at it
     if any(d.get("domain") == "referral" for d in pv.decisions) and not referral_stated(msg):
         v.append("REFERRAL_NOT_STATED")
+
+    # 18. a Confirm card waits: its change has not been made
+    if pv.pending_cards:
+        v += _card_violations(texts, pv.pending_cards)
 
     # 13. supportive nutrition mode: no figures, deficit or diet wording, or calorie recommendations
     if pv.supportive:

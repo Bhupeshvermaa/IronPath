@@ -33,7 +33,7 @@ from ..lock import LockBusy, user_lock
 from ..llm.provider import LLMProvider, Tier, start_attempt_log
 from ..status import RESEND, StatusBus
 from . import stages
-from .compose import (SYSTEMIC_CODES, escalation_reply, extraction_unavailable_reply, fallback_reply, relief_card,
+from .compose import (OWN_CARD_TEXT, SYSTEMIC_CODES, escalation_reply, extraction_unavailable_reply, fallback_reply, relief_card,
                       s7_compose)
 from .packet import Packet
 from .retrieve import build_packet
@@ -284,6 +284,7 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                         decisions, question, safety_hold=held,
                         lift_offered=any(c["kind"] == "lift_hold" for c in rec.confirmations),
                         clearance_offered=any(c["kind"] == "confirm_clearance" for c in rec.confirmations),
+                        other_cards=sum(c["kind"] not in OWN_CARD_TEXT for c in rec.confirmations),
                         supportive=pkt.supportive, signal=ed.signal, exit_status=exit_status), True
 
             # S9 + S10

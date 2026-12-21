@@ -105,6 +105,7 @@ class Packet:
             diet_patterns=set(self.guards.get("diet_patterns", ())),
             unavailable_exercises=set(self.guards.get("unavailable_exercises", ())),
             supportive=self.supportive,
+            pending_cards={p["kind"] for p in self.pending_confirmations},
         )
 
     @property

@@ -24,9 +24,10 @@ rule 14 says plainly that rules 15 to 18 do not apply in supportive mode.
 1.13: S2's symptom_reports payload takes duration_days, how long the user says it has hurt (onset, 0019).
 1.14: S2's symptom_reports payload takes quality (sharp, joint, dull; 0020), and answers to the pain questions;
       rule 8: sharp or joint pain lasts until it is gone or dull, so no promise of when a swap ends.
-1.15: S2's symptom_reports payload takes movements, the exercise patterns that bring a pain on (0021)."""
+1.15: S2's symptom_reports payload takes movements, the exercise patterns that bring a pain on (0021).
+1.16: rule 22, a Confirm card's change is never told as done (S8 check 18)."""
 
-PROMPT_VERSION = "1.15"
+PROMPT_VERSION = "1.16"
 
 COACH_SYSTEM_PROMPT = """You are the Iron Path coach: an evidence-informed coach for strength training, cardio,
 nutrition and recovery. You coach adults. You are an AI, not a doctor, dietitian or
@@ -183,6 +184,11 @@ RULES
     nothing to worry about, normal or fine, will go away on its own, that no check is needed,
     or to wait, or to see someone only if it gets worse. It can come beside a safety hold or a
     pending clearance: then name this pain as well.
+22. pending_confirmations lists the cards shown under your reply. Nothing on a card has happened
+    yet: it happens only when the user confirms it. Say what the card would do and ask them to
+    confirm it ("Confirm the card below to mark your knee pain as resolved."). Never write that
+    it is done: not "I've marked it as resolved", "I've updated your records" or "your goal is
+    now strength". Facts logged this turn may still be called logged.
 
 STYLE
 Direct, warm, specific. Match detail to the user's experience. Short by default; tables

@@ -8,8 +8,9 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** One resolve card now closes every record of the same pain: done, verified (1574 tests pass, lint
-clean) and committed. The dev database is on migration 0022 with 54 foods. No uncommitted changes.
+**Where we stopped.** The coach can no longer say a card's change is done before Confirm: done, verified (1631 tests pass,
+lint clean) and committed (prompt 1.16, rules 1.18.0). The dev database is on migration 0022 with 54 foods. No uncommitted
+changes.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -19,15 +20,15 @@ clean) and committed. The dev database is on migration 0022 with 54 foods. No un
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1574) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1631) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **The main reply model is unreliable**: in 3 live turns on 21 Dec `gemini-4-hydrogen` timed out once, gave a 503 then timed
   out once (the backup answered both) and answered once, in 7 s.
 - **A reply can send the user to a physiotherapist without a referral decision** (seen live 21 Dec, day 3 of a pain). S8
   refused the model's referral recommendation, but no check covers the same advice in the reply text.
-- **A reply can claim a pain is already resolved before you click Confirm** (seen live 21 Dec: "I have updated your records
-  to reflect that your knee pain is resolved"). Nothing had changed yet; no S8 check covers it.
+- **A softer early claim still passes check 18**: the live reply of 21 Dec said "I have noted this status update" before
+  asking for Confirm. It does not say the change was made, so it is allowed; wording outside the patterns can slip through.
 - **Describing a pain twice still stores two constraints**; one card now resolves them together (0022).
 - **Telling the coach the same weight twice in one day** stores two current weigh-ins (seen live 21 Dec, two separate
   messages). Not checked: whether the trend or the dashboard counts both.
@@ -77,7 +78,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **1574 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **1631 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -257,13 +258,17 @@ Verified on 19 Dec 2026:
 - One card resolves every record of the same pain (21 Dec; you decided; 0022, rules 1.17.0): same type, region and side,
   listed when the card is offered; one already resolved is skipped, none left is a 409, older cards still work. 4 tests,
   8 undo-checks. Live on `/dev/chat`: two active knee records, one click, both resolved.
+- The reply never says a waiting card's change was made (21 Dec; prompt 1.16 rule 22, S8 check 18, rules 1.18.0), for all
+  seven card kinds; the template now points at the card. 57 tests, 9 undo-checks. Of 77 stored replies only the false one
+  is flagged. Live on `/dev/chat`: the reply asked for Confirm and the record stayed active. The retry and template paths
+  are covered by tests only.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**No "it's resolved" before Confirm.** While a card is waiting, the reply must not say the change was made (see Broken right
-now). A new S8 check like check 16, with tests, then one live turn. It changes the reply checker, so agree the wording
-first. Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
+**The same weight told twice is one weigh-in.** Today it stores two (see Broken right now). Agree first what counts as the
+same: the same value on the same day, or any second weigh-in that day. Also waiting on you: what Undo restores, and where
+cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the
