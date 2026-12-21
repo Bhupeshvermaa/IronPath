@@ -339,8 +339,9 @@ def may_offer_lift(text: str, span: str, status: str, subject: str, gate_level: 
 # † A pain score this high is a red flag (S1's SEVERE_PAIN reads "pain 9/10"; S2's score covers "it's a 9", the answer
 # to "how bad is it, from 0 to 10?", decided 19 Dec 2026). The onboarding form sends it to chat.
 SEVERE_PAIN_FROM = 9
-# The coach's own score question (stages.pain_question). With S2 down, a bare "9" answering it is S1's to catch.
-SCORE_QUESTION = re.compile(r"how bad is the (?:(?:sharp|joint) )?pain\b", re.I)
+# The coach's own score questions (stages.py; tests/test_unreported_nine.py finds every one). A 9 answering one is red
+# when S2 is down or reports no pain.
+SCORE_QUESTION = re.compile(r"how bad is [^?]{0,120}0 to 10|score from 0 to 10|what would you score your\b", re.I)
 _OUT_OF_TEN = re.compile(r"(?:/|out of)\s*(?:10|ten)\b")
 _SEVERE_NUMBER = re.compile(r"\b(?:9|10|nine|ten)\b")
 
@@ -383,6 +384,10 @@ def pain_scores(text: str) -> list[float]:
     low = re.sub(rf"\bout of {_TEN}\b", " ", _OF_TEN.sub(r" \1 ", low))
     found = [float(_NUM_WORDS.get(n, n)) for n in _LONE_NUMBER.findall(low)]
     return list(dict.fromkeys(n for n in found if n <= 10))
+
+
+def could_be_severe(text: str) -> bool:
+    return any(n >= SEVERE_PAIN_FROM for n in pain_scores(text))
 
 
 def adds_hold(g: GateResult, hold_active: bool) -> bool:

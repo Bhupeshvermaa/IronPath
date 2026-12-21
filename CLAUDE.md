@@ -106,6 +106,11 @@ guarantees.
   a pain and the message has a number that could be a 9 or 10, it is red whatever score S2 gives, also "it went from 9 to 4"
   (`severe_pain_told`). `safety.pain_scores` skips only numbers tied to something else (days, kg, reps, RPE); unclear ones
   count. † Word lists: a row in `tests/test_told_scores.py` for every change.
+- **A 9 is red even when S2 reports no pain** (decided 21 Dec; `stages.unreported_nine_flags`, before the safety gate, also with S2
+  down): a possible 9 or 10 that answers one of the coach's score questions, or that comes while a pain is active, is red. With
+  an active pain, a number S2 gave to something else (energy 9, soreness 9) does not count (`nine_left_over`: one number per
+  fact, inside its own words, and only when they say what it is; "it's a 9 now" as energy explains nothing). With no active
+  pain nothing changes. A new score question must match `safety.SCORE_QUESTION` (`tests/test_unreported_nine.py` finds them).
 - **"Dull" is stored only when the user says it** (decided 21 Dec; `health.says_dull`, in `with_known_kinds`): S2 can carry
   it over from an earlier turn, and with a low score it ends a sharp pain. It also stays when the coach's last message
   asked the soreness-or-pain question. "Sharp" and "joint" are never removed. † Word list: add a case to
@@ -172,7 +177,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 1939 passing when both are set.
+  Expect 1974 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.

@@ -183,17 +183,17 @@ async def test_event_and_estimate_store_the_prompt_and_rules_versions(db, redis,
     for key in ("RULES_VERSION", "ENGINE_VERSION"):
         monkeypatch.delenv(key, raising=False)
     s = Settings(database_url="unused", redis_url="unused", s2_timeout_s=1.0, s7_timeout_s=2.0, lock_wait_s=5.0)
-    assert (PROMPT_VERSION, s.prompt_version, s.rules_version) == ("1.20", "1.20", "1.26.0")
+    assert (PROMPT_VERSION, s.prompt_version, s.rules_version) == ("1.20", "1.20", "1.27.0")
     uid = await make_user(db, TZ)
     f = fact("recovery_logs", {"local_date": today_iso(), "sleep_hours": 5}, "Slept 5 hours")
     provider = ScriptedProvider(fast=[extraction(["recovery_check"], [f])], reasoning=grounded_composer)
     deps = Deps(db=db, redis=redis, provider=provider, status=StatusBus(redis), settings=s)
     out = await run_chat_turn(deps, uid, "Slept 5 hours", "key-versions")
     ev = await assert_validated(db, uid, out)
-    assert (ev["prompt_version"], ev["engine_version"], ev["rules_version"]) == ("1.20", "0.9.0", "1.26.0")
+    assert (ev["prompt_version"], ev["engine_version"], ev["rules_version"]) == ("1.20", "0.9.0", "1.27.0")
     async with user_tx(db.engine, uid) as c:
         assert await c.fetchval("SELECT method_version FROM estimates WHERE event_id = $1",
-                                UUID(out["event_id"])) == "1.26.0"
+                                UUID(out["event_id"])) == "1.27.0"
 
 
 async def test_red_flag_escalates_without_calling_the_composer_scenario_5(db, make_deps):

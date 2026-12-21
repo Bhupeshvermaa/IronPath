@@ -88,7 +88,8 @@ class Settings:
     # 1.24.0: a pain told without a body part gets it from the pain asked about or the one active pain, else is asked
     # 1.25.0: a pain that was lost or could not be placed never raises the weights (PAIN_UNCLEAR)
     # 1.26.0: a pain score is a number in this message, else asked for; a 9 or 10 there is red whatever S2 gives
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.26.0"))
+    # 1.27.0: a 9 or 10 is red with an active pain or after a score question, also when S2 reports no pain or is down
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.27.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))

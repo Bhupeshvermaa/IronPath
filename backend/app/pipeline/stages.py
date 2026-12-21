@@ -177,6 +177,59 @@ def with_told_scores(ex: Extraction, text: str) -> Extraction:
     return ex.model_copy(update={"facts": facts})
 
 
+# Words that say nothing about what a number is ("it's a 9 now"), so S2 calling that energy explains nothing.
+_SAYS_NOTHING = set("it it's its is a an the i i'm am my me about around at like now today still maybe just so and but "
+                    "of out feel feels feeling say i'd would rate got gone up to down".split())
+_PAIN_SAID = re.compile(r"\b(?:pain\w*|hurt\w*|ach(?:e|es|ing|y)|dard)\b", re.I)
+
+
+def _nines(value: Any, span: str) -> list[int]:
+    """The 9s and 10s in a payload value; one in a text only when the user wrote that text (never from a date)."""
+    if isinstance(value, dict):
+        return [n for v in value.values() for n in _nines(v, span)]
+    if isinstance(value, list):
+        return [n for v in value for n in _nines(v, span)]
+    n = _score(value)
+    if n is not None:
+        return [n] if n in (9, 10) else []
+    if isinstance(value, str) and _plain(value) and _plain(value) in span:
+        return [int(x) for x in re.findall(r"\b(?:9|10)\b", value)]
+    return []
+
+
+def nine_left_over(ex: Extraction, text: str) -> bool:
+    """Could a 9 or 10 in the message still be a pain score, once each number S2 gave to something else (energy 9,
+    soreness 9, a what-if) is taken out? A fact takes out one number, inside its own words, and only when those words
+    say what it is."""
+    low = _plain(text)
+    for f in ex.facts:
+        span = _plain(f.span)
+        at = low.find(span) if span else -1
+        words = set(re.findall(r"[a-z']+", span)) - _SAYS_NOTHING - {"nine", "ten"}
+        about_pain = f.table != "symptom_reports" and (_PAIN_SAID.search(span) or health.names_body_part(span))
+        if at < 0 or not words or about_pain:
+            continue
+        for n in _nines(f.payload, span):
+            number = re.compile(rf"\b(?:{n}|{'nine' if n == 9 else 'ten'})\b(?:\s*(?:/|out of|of)\s*(?:10|ten)\b)?")
+            if m := number.search(low, at, at + len(span)):
+                low = low[:m.start()] + ";" * len(m.group(0)) + low[m.end():]     # same length: other spans still fit
+    return safety.could_be_severe(low)
+
+
+async def unreported_nine_flags(conn: asyncpg.Connection, user_id: UUID, ex: Extraction | None, text: str,
+                                asked: str) -> list[safety.S1Flag]:
+    """A possible 9 or 10 in a message S2 reports no pain for, or could not read (decided 21 Dec): red when it answers
+    the coach's score question, or when a pain is active and S2 did not give the number to something else."""
+    if ex is not None and any(_is_pain(f) for f in ex.facts):
+        return []                                         # severe_pain_told reads it
+    flag = [safety.S1Flag("SEVERE_PAIN", "red", False, "self", "9 or 10")]
+    if safety.SCORE_QUESTION.search(asked):
+        return flag
+    if ex is not None and not nine_left_over(ex, text):
+        return []
+    return flag if await active_pain(conn, user_id) else []
+
+
 def with_known_kinds(ex: Extraction, text: str, recent: list[dict[str, str]]) -> Extraction:
     """Each symptom report's type as one the database takes, before the safety gate and S3 read it: with any other
     word the CHECK dropped the whole report, score and all (seen live 21 Dec). A word nobody knows, or none, is pain
@@ -247,7 +300,7 @@ def severe_pain_told(ex: Extraction | None, text: str) -> bool:
     Whatever score S2 gives, a pain in a message with a number that could be a 9 or 10 counts (decided 21 Dec)."""
     if ex is None:
         return False
-    if any(_is_pain(f) for f in ex.facts) and any(n >= safety.SEVERE_PAIN_FROM for n in safety.pain_scores(text)):
+    if any(_is_pain(f) for f in ex.facts) and safety.could_be_severe(text):
         return True
     low = _plain(text)
     for f in ex.facts:

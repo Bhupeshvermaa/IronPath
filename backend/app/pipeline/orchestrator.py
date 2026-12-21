@@ -166,6 +166,10 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
             if ex is None:                   # fail closed: a bare "9" answering the coach's score question is red
                 flags += safety.severe_answer_flags(text, asked)
             flags += stages.unread_pain_flags(ex, text)
+            known = any(f.code == "SEVERE_PAIN" and not f.negated and f.subject == "self" for f in flags)
+            if safety.could_be_severe(text) and not known:
+                async with user_tx(d.db.engine, user_id) as conn:
+                    flags += await stages.unreported_nine_flags(conn, user_id, ex, text, asked)
             gate = stages.safety_gate(flags, ex, text)
             ed = stages.eating_gate(text, ex)
             intents = list(ex.intents) if ex else ["general"]
