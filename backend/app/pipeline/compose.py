@@ -189,6 +189,26 @@ def repair_hints(violations: list[str], decisions: list[dict[str, Any]]) -> list
     return hints
 
 
+def with_server_question(draft: dict[str, Any], question: str | None) -> dict[str, Any]:
+    """The draft asking the server's waiting question in the server's words, whatever the model put there (decided 21
+    Dec: S8 threw good drafts away for it). A copy standing as its own sentence in the message is taken out, so it is
+    not shown twice, with the claims that only quoted it; the message is never left empty."""
+    if not question:
+        return draft
+    said = str(draft.get("message_markdown") or "")
+    words = r"\s+".join(re.escape(w) for w in question.split())
+    left = re.sub(rf"(?:^|(?<=[.!?*])[ \t]+|\n+)[*_]*{words}[*_]*(?!\S)", "", said, flags=re.I).strip()
+    if not left or left == said.strip():
+        return {**draft, "question": question}
+    claims = [c for c in draft.get("claims") or []
+              if _squash(c.get("text")) in _squash(left) or _squash(c.get("text")) not in _squash(question)]
+    return {**draft, "question": question, "message_markdown": left, "claims": claims}
+
+
+def _squash(text: Any) -> str:
+    return " ".join(str(text or "").lower().split())
+
+
 async def s7_compose(provider: LLMProvider, pkt: Packet, user_text: str, timeout_s: float,
                      repair: list[str] | None = None, prefer_fallback: bool = False,
                      ) -> tuple[dict[str, Any] | None, str | None]:
@@ -207,8 +227,8 @@ async def s7_compose(provider: LLMProvider, pkt: Packet, user_text: str, timeout
         raw = await asyncio.wait_for(
             provider.complete(messages, ComposeResponse.model_json_schema(), None, Tier.REASONING,
                               timeout_s=timeout_s, prefer_fallback=prefer_fallback), timeout_s + 0.5)
-        draft = without_labels(ComposeResponse.model_validate(raw).model_dump(),
-                               pkt.pending_clarifications[0] if pkt.pending_clarifications else None)
+        question = pkt.pending_clarifications[0] if pkt.pending_clarifications else None
+        draft = with_server_question(without_labels(ComposeResponse.model_validate(raw).model_dump(), question), question)
         if isinstance(raw, dict) and raw.get("_model"):
             draft["_model"] = raw["_model"]        # which model actually answered (primary or fallback)
         return draft, None

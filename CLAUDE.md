@@ -125,6 +125,9 @@ guarantees.
   ("chest pain [f_1]") are taken out of every visible text and the claims' quotes before S8 (`validate.without_labels`, in
   `s7_compose`); an id anywhere else ("based on e_1") is rejected. The server's pending question is never changed. Reason codes
   and field names in a reply are not covered.
+- **The server asks its own question** (decided 21 Dec; `compose.with_server_question`, in `s7_compose` before S8): a waiting question is put in
+  the draft in the server's words, whatever the model wrote there, and a copy standing as its own sentence leaves the message.
+  S8's `PENDING_CLARIFICATION_NOT_ASKED` stays as a safety net.
 - **"Dull" is stored only when the user says it** (decided 21 Dec; `health.says_dull`, in `with_known_kinds`): S2 can carry
   it over from an earlier turn, and with a low score it ends a sharp pain. It also stays when the coach's last message
   asked the soreness-or-pain question. "Sharp" and "joint" are never removed. † Word list: add a case to
@@ -191,7 +194,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 2181 passing when both are set.
+  Expect 2208 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -247,7 +250,7 @@ guarantees.
   Free endpoints need `allow`: made-up test people only. Production refuses `allow`.
 - Free limits: 20 requests a minute; 50 a day, or 1,000 once $10 of credits were ever bought. Failed
   requests count. A daily-cap 429 rests the model until its reset time.
-- Not yet run against the live API.
+- First live runs 21 Dec: it reads messages in 3 to 5 s, but Nemotron (free) needs about 30 s or more for a reply. Testing only.
 
 ## Working agreements
 - Never print, log or echo `GEMINI_API_KEY`, `OPENROUTER_API_KEY` or any value from `.env`; refer to keys by name.

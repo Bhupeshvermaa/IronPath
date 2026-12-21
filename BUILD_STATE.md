@@ -8,10 +8,10 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** The OpenRouter provider is committed, with three bugs fixed after a review: replies over 5 s were cut off, an unexpected
-reply shape crashed the turn, and an unavailable main model (404) never reached the backup. 2181 tests pass, lint clean, never run
-against the live service. The dev database is on migration 0022 with 54 foods. The dev test user still has a safety hold.
-No uncommitted changes.
+**Where we stopped.** The app puts its own waiting question in the model's draft, so a good draft is no longer rejected for leaving it out:
+committed (rules 1.32.0), 2208 tests pass, lint clean, tests only. The live message (20:47) got the fixed reply: Nemotron timed out at
+33.8 s and GLM-5.3 (free) gave a 429. The dev database is on migration 0022 with 54 foods. No uncommitted changes.
+The server runs with `IRONPATH_LLM=openrouter`, `allow` and `S7_TIMEOUT_S=45`: testing only, made-up test people only.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -21,13 +21,18 @@ No uncommitted changes.
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2181) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2208) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **Both reply models failed on the last 2 live turns of 21 Dec** (timeouts, 503): the user got the template.
 - **The main reply model is unreliable**: in 3 live turns on 21 Dec `gemini-4-hydrogen` timed out once, gave a 503 then timed
   out once (the backup answered both) and answered once, in 7 s.
 - **Card names can reach the user**: 2 old replies in the dev database say `lift_hold`. Check 20 looks only for ids like `f_1`.
+- **The same message gets different advice**: "Slept badly, energy 9 today" gave the knee swap and the doctor advice at 20:22, and no decision at all
+  at 20:25 and 20:47 ("Got it. Your plan stays as it is for now."), with the same active knee pain. S2 tagged it `recovery_check` the first
+  time and `general` after that, and with `general` S6 decides nothing.
+- **Both free OpenRouter models fail at writing replies**: Nemotron took 33 and 28 s, and was cut off at 11 and 34 s; GLM-5.3 (free) gave a
+  429 both times it was asked.
 - **OpenRouter limits:** 50 free requests a day cover all free models together, so the backup does not help then. `deny` is OpenRouter's best
   knowledge, not a guarantee: add its `zdr` setting before real testers. `IRONPATH_ENV=Production` (capital P) slips past the production
   checks, here and in `backend/app/auth.py`.
@@ -94,7 +99,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **2181 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **2208 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -318,14 +323,16 @@ Verified on 19 Dec 2026:
   see a physiotherapist or doctor stays (21 Dec; you decided; prompt 1.22, rules 1.30.0). 21 tests, 9 undo-checks. Tests only.
 - With Gemini down and a pain active, a 9 plainly given as energy, stress or sleep quality does not pause training; "low energy 9",
   "my knee hurts, energy 9" and a bare 9 still do (21 Dec; you decided; rules 1.31.0). 53 tests. Tests only.
+- A waiting question ("How well did you sleep, from 1 to 5?") is added by the app, never left to the model (21 Dec; you decided; rules
+  1.32.0). 27 tests, 10 undo-checks. Tests only.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**See a real model reply, through OpenRouter.** You add `OPENROUTER_API_KEY`, `IRONPATH_LLM=openrouter` and
-`OPENROUTER_DATA_COLLECTION=allow` to `backend/.env` and restart the server (made-up test people only). Then confirm the lift-hold card
-waiting in the dev chat and send "Slept badly, energy 9 today": look for labels, the pain wording, and how long replies take.
-Gemini failed on the last three tries (429 and 503). Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
+**Active pain advice should not depend on how the message was labelled.** With a flagging knee pain, a message S2 calls `general` gets "Your plan
+stays as it is for now", with no swap and no advice to see a physiotherapist or doctor. You decide how often the coach says it: on
+every reply while the pain is active, only when the message is about training or recovery, or once a day. No model is needed to
+build it. After that: compare faster models for writing replies. Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the
