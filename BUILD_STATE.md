@@ -8,9 +8,9 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** Energy, stress and sleep quality told out of 10 are stored from 1 to 5, and one bad score loses nothing else:
-committed (rules 1.28.0, prompt 1.20), 2022 tests pass, lint clean, live turn right. That turn also showed internal labels
-(`e_1`, `f_3`) in the reply: see Next Up. The dev database is on migration 0022 with 54 foods. No uncommitted changes.
+**Where we stopped.** Internal labels (`f_1`) in brackets are taken out of a reply and any other is rejected: committed (rules 1.29.0,
+prompt 1.21), 2064 tests pass, lint clean. Not seen live yet: the live message got the fixed reply (Gemini 503 and a timeout).
+The dev database is on migration 0022 with 54 foods. No uncommitted changes.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -20,15 +20,16 @@ committed (rules 1.28.0, prompt 1.20), 2022 tests pass, lint clean, live turn ri
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2022) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2064) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **Both reply models failed on the last 2 live turns of 21 Dec** (timeouts, 503): the user got the template.
 - **The main reply model is unreliable**: in 3 live turns on 21 Dec `gemini-4-hydrogen` timed out once, gave a 503 then timed
   out once (the backup answered both) and answered once, in 7 s.
-- **Internal labels reach the user** (live 21 Dec): "Your readiness today is estimated as green based on e_1, and your energy level is
-  logged as 5 based on f_3." 18 of the 63 stored coach replies in the dev database hold such a label. No S8 check looks for them.
-- **"Slept badly" is not saved** (live 21 Dec): S2 gave no sleep quality for it. "Energy 4" with no scale is read as 4 out of 5.
+- **Card names can reach the user**: 2 old replies in the dev database say `lift_hold`. Check 20 looks only for ids like `f_1`.
+- **No live proof yet that a reply comes without labels**: resend "Slept badly, energy 9 today" when Gemini answers.
+- **"Slept badly" is not saved** (live 21 Dec): S2 gave no sleep quality once, and the next time one that is no number, so the
+  coach asked "How well did you sleep, from 1 to 5?". "Energy 4" with no scale is read as 4 out of 5.
 - **A first pain S2 does not report can still hide a 9**, outside S1's fixed wordings and the coach's questions. Two scores S2 swaps
   between two pains are not noticed either.
 - **False alarms with an active pain**: "I'd rate that workout a 9" stops training when S2 links the 9 to nothing. Each such turn
@@ -89,7 +90,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **2022 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **2064 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -307,14 +308,17 @@ Verified on 19 Dec 2026:
 - Energy, stress and sleep quality told out of 10 are stored from 1 to 5, and a bad score no longer loses the sleep hours beside it
   (21 Dec; you decided; rules 1.28.0). 48 tests, 12 undo-checks. Live: "energy 9 today" was stored as 5 and not asked again.
 - A symptom's description no longer replaces the message when the app looks for a body part (a mistake from `f441480`).
+- No internal label (`f_1`, `e_1`) reaches the user: bracketed ones are taken out, others make S8 reject the draft (21 Dec; you
+  decided; prompt 1.21, rules 1.29.0). 42 tests, 10 undo-checks. Tests only: the live reply was the fixed one.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**No internal labels in a reply.** S8 should reject (or strip) `e_1`, `f_3` and the like in every text the user sees, and the prompt
-should say that ids go only in `claims`. Check first which kinds of id leak and whether stripping leaves a readable sentence. Do
-not send S2 only the coach's last message (tried 21 Dec: short answers and body parts were lost). Also waiting on you: what
-Undo restores, and where cuisine (stage 4) is stored.
+**Don't say a pain "is getting worse" after it eased.** Live 21 Dec: the knee went 7, 5, 6, then 4 out of 10, and the reply still said "The
+pain in your knee is getting worse", because "worse" sticks until the pain ends. Keep the referral (decided 19 Dec) but word it
+as the past ("got worse since you first told me") when the latest score is lower than the highest. Also resend "Slept badly,
+energy 9 today" when Gemini answers, to see a reply without labels. Also waiting on you: what Undo restores, and where cuisine
+(stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the

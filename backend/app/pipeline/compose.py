@@ -10,6 +10,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from ..domain.types import DomainDecision
+from ..domain.validate import without_labels
 from ..llm.prompts import COACH_SYSTEM_PROMPT
 from ..llm.provider import LLMProvider, ProviderError, Tier, set_attempt_stage
 from ..llm.schemas import ComposeResponse
@@ -42,6 +43,8 @@ REPAIR_HINTS = {
                                 "card clears it. Do not say they are cleared or can now train or exercise; say instead "
                                 "that nothing changes until they confirm the clearance card, and to confirm it only if a "
                                 "doctor has cleared them. Conditions are fine: 'once you confirm the card'."),
+    "LABEL_IN_TEXT": ("Ids such as f_1 or e_1 mean nothing to the user. Say what the item is instead (\"based on your sleep\"), "
+                      "and keep ids in claims, based_on, *_ref keys and next_action.ref only."),
     "PAIN_DISMISSED": ("The user has a pain on record that has not eased, so do not play it down: not \"nothing to worry "
                        "about\", \"normal\", \"minor\", \"it will go away on its own\" or \"no need to see a doctor\". You cannot "
                        "tell what it is. Say which movements to swap, to stop if it hurts, and to see a physiotherapist or "
@@ -204,7 +207,8 @@ async def s7_compose(provider: LLMProvider, pkt: Packet, user_text: str, timeout
         raw = await asyncio.wait_for(
             provider.complete(messages, ComposeResponse.model_json_schema(), None, Tier.REASONING,
                               timeout_s=timeout_s, prefer_fallback=prefer_fallback), timeout_s + 0.5)
-        draft = ComposeResponse.model_validate(raw).model_dump()
+        draft = without_labels(ComposeResponse.model_validate(raw).model_dump(),
+                               pkt.pending_clarifications[0] if pkt.pending_clarifications else None)
         if isinstance(raw, dict) and raw.get("_model"):
             draft["_model"] = raw["_model"]        # which model actually answered (primary or fallback)
         return draft, None

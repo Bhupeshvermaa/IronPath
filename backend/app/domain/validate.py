@@ -425,6 +425,44 @@ def visible_texts(resp: dict[str, Any], pv: PacketView) -> list[str]:
     return [t for t in texts if t]
 
 
+# The packet's item ids (f_1, r_1, e_1 ...; Packet.add) mean nothing to the user (decided 21 Dec 2026). In brackets of
+# their own ("chest pain [f_1]") they are taken out before S8; anywhere else ("based on e_1") check 20 rejects them.
+_LABEL = r"`?[a-z]_\d+`?"
+_BRACKETED = rf"(\*{{0,2}})[\[(]\s*{_LABEL}(?:\s*(?:,|;|/|&|and)\s*{_LABEL})*\s*[\])]"
+_LEADING_LABEL = re.compile(rf"^{_BRACKETED}\1[ \t]*", re.I | re.M)
+_BRACKETED_LABEL = re.compile(rf"[ \t]*{_BRACKETED}\1", re.I)
+_LABEL_IN_TEXT = re.compile(r"(?<![a-z0-9])[a-z]_\d+(?![a-z0-9])", re.I)
+
+
+def _no_label(obj: Any) -> Any:
+    if isinstance(obj, str):
+        return _BRACKETED_LABEL.sub("", _LEADING_LABEL.sub("", obj))
+    if isinstance(obj, dict):
+        return {k: _no_label(v) for k, v in obj.items()}
+    return [_no_label(x) for x in obj] if isinstance(obj, (list, tuple)) else obj
+
+
+def without_labels(resp: dict[str, Any], pending: str | None) -> dict[str, Any]:
+    """The draft with bracketed labels taken out of every text the user reads, and out of the claims' quotes so they
+    still match it. A bare id (ref, based_on, *_ref) stays. pending: the server's own question, which quotes the user."""
+    out = dict(resp)
+    out["message_markdown"] = _no_label(resp.get("message_markdown"))
+    if resp.get("question") != pending:
+        out["question"] = _no_label(resp.get("question"))
+    if resp.get("claims"):
+        out["claims"] = [{**c, "text": _no_label(c.get("text"))} for c in resp["claims"]]
+    if resp.get("recommendations"):
+        out["recommendations"] = [{**r, "rationale": _no_label(r.get("rationale")), "payload": _no_label(r.get("payload"))}
+                                  for r in resp["recommendations"]]
+    if isinstance(resp.get("next_action"), dict):
+        out["next_action"] = {**resp["next_action"], "label": _no_label(resp["next_action"].get("label"))}
+    return out
+
+
+def label_violations(texts: list[str]) -> list[str]:
+    return [f"LABEL_IN_TEXT: '{x}'" for x in dict.fromkeys(x for t in texts for x in _LABEL_IN_TEXT.findall(t))]
+
+
 def _window(sentence: str, bounds: list[int], start: int) -> str:
     """The few words before `start` in its clause, where a negation would apply to the match."""
     clause = sentence[max([b for b in bounds if b <= start], default=0):start]
@@ -939,6 +977,9 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
     # 19. an active pain is never played down
     if pv.pain_active:
         v += _pain_violations(texts)
+
+    # 20. no internal label in anything the user reads (bracketed ones are already out: without_labels)
+    v += label_violations(texts)
 
     # 13. supportive nutrition mode: no figures, deficit or diet wording, or calorie recommendations
     if pv.supportive:
