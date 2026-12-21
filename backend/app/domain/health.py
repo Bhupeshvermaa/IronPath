@@ -96,6 +96,19 @@ def pain_quality(word: Any) -> str | None:
     return QUALITY_WORDS.get(" ".join(word.lower().split())) if isinstance(word, str) else None
 
 
+# † The words that say a pain is dull, and a "not" that takes them back ("not really a dull ache").
+_DULL_SAID = re.compile(r"\b(?:dull|ach(?:e|es|ing|y)|sore(?:ness)?|tight(?:ness)?)\b", re.I)
+_DULL_DENIED = re.compile(r"(?:\bnot|n't|\bnever|\bno longer)(?:\s+(?:a|an|just|really|exactly|very|that|so|at all|dull))*\s*$",
+                          re.I)
+
+
+def says_dull(text: str) -> bool:
+    """Whether the user's own words call it dull. S2 can carry "dull" over from an earlier turn, and with a low score
+    that ends a sharp pain, so stages.with_known_kinds keeps it only when this is true (or it answers the coach)."""
+    text = text.replace("\u2019", "'")
+    return any(not _DULL_DENIED.search(text[:m.start()]) for m in _DULL_SAID.finditer(text))
+
+
 # symptom_reports.kind (0003's CHECK), and † S2's other words for them. Pain words win over soreness ones only when
 # they say sharp or joint ("joint soreness" is not muscle soreness).
 SYMPTOM_KINDS = ("doms", "pain", "stiffness", "systemic")

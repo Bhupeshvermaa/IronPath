@@ -83,19 +83,26 @@ async def s2_extract(provider: LLMProvider, text: str, recent: list[dict[str, st
         raw = await asyncio.wait_for(
             provider.complete(messages, Extraction.model_json_schema(), None, Tier.FAST, timeout_s=timeout_s),
             timeout_s + OUTER_MARGIN_S)
-        return with_known_kinds(Extraction.model_validate(raw))
+        return with_known_kinds(Extraction.model_validate(raw), text, recent)
     except (asyncio.TimeoutError, ProviderError, ValidationError, ValueError) as exc:
         log.warning("s2_extract failed: %s: %s", type(exc).__name__, exc)
         return None
 
 
-def with_known_kinds(ex: Extraction) -> Extraction:
+def with_known_kinds(ex: Extraction, text: str, recent: list[dict[str, str]]) -> Extraction:
     """Each symptom report's type as one the database takes, before the safety gate and S3 read it: with any other
     word the CHECK dropped the whole report, score and all (seen live 21 Dec). A word nobody knows, or none, is pain
     (decided 21 Dec), but it may never end one: with no score high enough to flag, a relax_or_reset or an unknown word's
-    low score ("swelling 2/10"), is left as it came, so nothing is stored and the coach asks again."""
+    low score ("swelling 2/10"), is left as it came, so nothing is stored and the coach asks again.
+    A "dull" the message does not say is left out (decided 21 Dec: S2 took it from an earlier turn, and it can end a
+    sharp pain), unless the coach's last message asked how it feels. "Sharp" and "joint" always stay."""
+    asked = next((m["content"] for m in reversed(recent) if m["role"] == "assistant"), "")
+    dull_said = health.says_dull(text) or UNCLEAR_PAIN_QUESTION in asked
     facts = []
     for f in ex.facts:
+        if (f.table in ("symptom_reports", "health_constraints") and not dull_said
+                and health.pain_quality(f.payload.get("quality")) == "dull"):
+            f = f.model_copy(update={"payload": {k: v for k, v in f.payload.items() if k != "quality"}})
         if f.table == "symptom_reports":
             word = f.payload.get("kind")
             kind, quality = health.symptom_kind(word)

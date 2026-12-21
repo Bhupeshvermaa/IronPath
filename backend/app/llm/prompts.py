@@ -27,9 +27,10 @@ rule 14 says plainly that rules 15 to 18 do not apply in supportive mode.
 1.15: S2's symptom_reports payload takes movements, the exercise patterns that bring a pain on (0021).
 1.16: rule 22, a Confirm card's change is never told as done (S8 check 18).
 1.17: rule 8, a pain that has not eased is never played down (S8 check 19).
-1.18: S2's symptom_reports kind is always one of its four words (an ache is pain)."""
+1.18: S2's symptom_reports kind is always one of its four words (an ache is pain).
+1.19: S2's quality comes only from this message or an answer to the coach's question, never an earlier turn."""
 
-PROMPT_VERSION = "1.18"
+PROMPT_VERSION = "1.19"
 
 COACH_SYSTEM_PROMPT = """You are the Iron Path coach: an evidence-informed coach for strength training, cardio,
 nutrition and recovery. You coach adults. You are an AI, not a doctor, dietitian or
@@ -233,7 +234,8 @@ EXTRACT_SYSTEM_PROMPT = """You read one message from a fitness-coaching user and
      exercise patterns: squat, hinge (bending over, deadlifts, lifting from the floor), lunge (lunges, step-ups),
      horizontal_push (bench press, push-ups), vertical_push (pressing or reaching overhead), horizontal_pull
      (rows), vertical_pull (pull-ups, pulldowns), carry, core, isolation_upper, isolation_lower, conditioning
-     (running, jumping); "Sharp pain in my lower back when I bend": ["hinge"]. quality only when the user says how it feels: sharp (sharp, stabbing,
+     (running, jumping); "Sharp pain in my lower back when I bend": ["hinge"]. quality only when the user says how it feels
+     in this message, or answers the coach's question about it (never from an earlier turn): sharp (sharp, stabbing,
      shooting, catching), joint (in the joint itself, not the muscle) or dull (a dull ache, tight or sore
      muscle). A pain with no score and no word on how it feels ("my knee hurts") is kind pain with neither.
      An answer to the coach's question ("sharp", "about a 3", "it's a 9") is a symptom_reports fact for the

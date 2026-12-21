@@ -8,7 +8,7 @@ prompt wording or provider details, the code is newer. README.md covers setup, l
 guarantees.
 
 ## Architecture in one breath
-- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.18).
+- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.19).
 - Layer B: PostgreSQL structured memory (`db/migrations/`), RLS on every user table.
 - Layer C: chat pipeline S0–S10 in `backend/app/pipeline/orchestrator.py`:
   S0 ingest → S1 safety pre-flag → S2 extract (LLM fast tier) → safety gate → S3 record
@@ -85,6 +85,10 @@ guarantees.
   map († `KIND_WORDS`), "joint pain" also gives the quality, and an unknown or missing one is pain. It may never end a
   pain: with a score under 4/10 an unknown word, and on a relax_or_reset an unknown or missing one, stays unsaved and the
   coach asks again. The log names the word only.
+- **"Dull" is stored only when the user says it** (decided 21 Dec; `health.says_dull`, in `with_known_kinds`): S2 can carry
+  it over from an earlier turn, and with a low score it ends a sharp pain. It also stays when the coach's last message
+  asked the soreness-or-pain question. "Sharp" and "joint" are never removed. † Word list: add a case to
+  `tests/test_dull_said.py` for every change.
 - **An active pain is never played down** (decided 21 Dec; prompt rule 8, S8 check 19 `PAIN_DISMISSED`): while S5 has an
   active pain (`PacketView.pain_active`), "nothing to worry about", "your knee pain is normal", "it will go away on its
   own" and "no need to see a doctor" are rejected, also before a referral is due. "See a physio if it gets worse" passes
@@ -147,7 +151,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 1758 passing when both are set.
+  Expect 1780 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.

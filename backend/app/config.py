@@ -83,7 +83,8 @@ class Settings:
     # 1.19.0: S3 stores the same weight told twice on one day once
     # 1.20.0: S8 check 19: an active pain is never played down, also before a referral is due
     # 1.21.0: S2's word for a symptom's type is corrected before S1/S2's gate and S3; unknown or missing is pain
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.21.0"))
+    # 1.22.0: a pain is stored as dull only when the user says so
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.22.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))

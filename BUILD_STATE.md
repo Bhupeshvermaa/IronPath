@@ -8,9 +8,9 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** A pain told in chat is saved whatever word S2 uses for its type: done, verified (1758 tests pass,
-lint clean, live) and committed (prompt 1.18, rules 1.21.0). The dev database is on migration 0022 with 54 foods. No
-uncommitted changes.
+**Where we stopped.** A pain is stored as dull only when the user says so: committed (prompt 1.19, rules 1.22.0), 1780 tests
+pass, lint clean. The live check did not prove that a borrowed "dull" is left out (see "S2 can report an earlier message"
+below). The dev database is on migration 0022 with 54 foods. No uncommitted changes.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -20,13 +20,16 @@ uncommitted changes.
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1758) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1780) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
+- **Both reply models failed on the last 2 live turns of 21 Dec** (timeouts, 503): the user got the template.
 - **The main reply model is unreliable**: in 3 live turns on 21 Dec `gemini-4-hydrogen` timed out once, gave a 503 then timed
   out once (the backup answered both) and answered once, in 7 s.
-- **S2 can carry a pain's quality over from an earlier message** (seen live 21 Dec: "My knee pain is 5 out of 10 today" was
-  stored as dull, a word from two messages before). Harmless at 5/10, but "dull" with a low score ends a sharp pain.
+- **S2 can report an earlier message instead of the new one** (seen live 21 Dec): after "My knee pain is a dull ache, 5 out of
+  10", "My knee pain is 5 out of 10 now" gave a fact with the first message's words. The span guard in
+  `record_extracted_fact()` refused it, so nothing wrong was stored, but the new report was lost and the coach asked "Could
+  you say that again" with the old words. The S2 prompt never says what `recent_turns` is for.
 - **A pain with no body part is not saved**: the coach asks the user to say it again.
 - **A softer early claim still passes check 18**: the live reply of 21 Dec said "I have noted this status update" before
   asking for Confirm. It does not say the change was made, so it is allowed; wording outside the patterns can slip through.
@@ -79,7 +82,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **1758 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **1780 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -275,13 +278,16 @@ Verified on 19 Dec 2026:
   prompt 1.18, rules 1.21.0). 49 tests, 8 undo-checks. Live: "My knee pain is 5 out of 10 today" was saved, the reply
   swapped movements and the relief card showed, with S8 check 19 on. S2 used an accepted word that time, so the
   correction step itself is covered by tests only.
+- "Dull" is stored only when the message says it or it answers the coach's question (21 Dec; you decided; prompt 1.19,
+  rules 1.22.0). 22 tests, 8 undo-checks. Live, a said "dull ache" was stored as dull; leaving out a borrowed one is
+  covered by tests only.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**A pain keeps only the words of this message.** S2 may take "dull" or "sharp" from an earlier turn (see Broken right now): keep
-a quality only when this message says it, except when it answers the coach's question. Agree it first. Also waiting on
-you: what Undo restores, and where cuisine (stage 4) is stored.
+**Read only the new message.** Tell S2 that `recent_turns` is context and facts come from `message` alone, and never quote an
+earlier message back in "Could you say that again" (see Broken right now). Then repeat the second live message. Also
+waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the
