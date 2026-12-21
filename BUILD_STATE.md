@@ -3,13 +3,16 @@
 Last checked: 22 Dec 2026, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
 Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
-## Resume here (updated 21 Dec 2026)
+## Resume here (updated 22 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then go on with onboarding stage 6 (Next Up) from the agreed plan, one slice at a time, and wait for my go.
 
 **Where we stopped.** S8 checks that a single pain score is the latest one for the body part and side named: committed (rules 1.39.0), 2613 tests
-pass, lint clean, not yet seen live. The dev database is on migration 0022 with 54 foods.
+pass, lint clean, not yet seen live. The dev database is on migration 0022 with 54 foods. S2/S8 chat polish is paused (Later): only a real
+data-loss or safety bug reopens it. Next is onboarding stage 6. No more free-tier model benchmarking (Gemini's free tier; the OpenRouter key
+expires on 22 Dec at 19:16): core v0.9 work uses `IRONPATH_LLM=dev`. You are switching it in `backend/.env` and pushing
+`134e6d0` yourself.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -338,15 +341,35 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
-
-## Next Up
-**Read a pain score written without "out of 10".** "Your knee pain is a 3" passes today with no source at all. After that: "eased" beside a rise,
-and the wrong "Facts saved" label (Broken right now). Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
-
-## Later / Skip For Now
 - A single pain score must be the latest for the body part and side named (21 Dec; rules 1.39.0): 70 tests, 21 undo-checks.
 - A change in a pain score is checked against both reports (21 Dec; rules 1.38.0): 64 tests, 15 undo-checks.
 - Every copy of the waiting question leaves the message before S8 (21 Dec; rules 1.37.0): 9 undo-checks.
+
+## Decisions locked (22 Dec 2026; not built yet)
+- **Undo on an active same-day recommendation:** allowed only on the current `local_date`; never on `SAFETY_HOLD_ACTIVE` or `CLEARANCE_PENDING`;
+  `409` if today's workout session is already completed. It writes an audit row and restores the prior active same-day recommendation for that
+  domain, or the baseline plan when there is none.
+- **Cuisine (onboarding stage 4):** a `profile_attributes` fact, `cuisine_preference`, like `who_cooks`, `meal_frequency` and `food_budget`.
+
+## Next Up
+**Onboarding stage 6: Assessment and plan generation** (spec §1B, §3 Screen 1), agreed 22 Dec in four slices, each on your go:
+1. **Energy and targets preview** (your go: 22 Dec): `POST` and `GET /plan/assessment`. Occupation level and optional steps are asked here and saved
+   as profile facts. Clearance pending: estimates only. Pregnancy after clearance: never a deficit (†). PAR-Q+ yes after clearance: at most a 10%
+   deficit (†). Supportive mode: no figures at all.
+2. **Exercise library:** 17 exercises today, with no overhead press, one row (backpack) and pain tags for the knee, shoulder, lower back and wrist
+   only; "dumbbell" and "dumbbells" are two names for one kit. Before writing about 40 by hand, inspect `data/seed/v2/` (git-ignored) and see
+   whether the pilot's 40-50 exercises and joint contraindications can be curated from it. Needs a physiotherapist's review.
+3. **Plan generator:** fixed rules, no model; filtered by equipment, level and pain; says what was left out; starting weights blank.
+4. **Adjust and start:** `POST /plan/targets/adjust`, `POST /plan/start` (plan and targets active together). Close the trap in
+   `POST /recommendations/{id}/respond`: accept must not mark a plan or target recommendation `active` outside the atomic start.
+
+## Later / Skip For Now
+- **Paused, S2/S8 chat polish** (22 Dec; reopen only for a real data-loss or safety bug): read a pain score written without "out of 10" ("your
+  knee pain is a 3" passes with no source); "eased" beside a rise ("eased from 4/10 to 6/10" passes); the `/dev/chat` "Facts saved" label when
+  nothing was saved.
+- **Paused, free-tier model benchmarking** (22 Dec): use `IRONPATH_LLM=dev`.
+- **Next small security/ops pass:** read `IRONPATH_ENV` with `.strip().lower()` in `config.py` and `auth.py` (and where `openrouter_provider.py`
+  reads it), so `Production` cannot slip past the production checks.
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the
   linter CLAUDE.md uses (declaring it adds a dependency: your call). Functions with no caller yet wait for unbuilt
   features: `recovery.recovery_day_suggested`, `recovery.flag_weekly_review` and `training.weekly_hard_sets` (weekly
@@ -355,20 +378,20 @@ and the wrong "Facts saved" label (Broken right now). Also waiting on you: what 
 - Re-running the README setup on a machine that already has it prints `role "ironpath_service" already exists` from
   `db/dev_service_user.sql`; harmless (its GRANT still runs), but it reads like a failure.
 - "Undo change" on an active same-day recommendation — `POST /recommendations/{id}/respond` only answers
-  proposed ones (409 otherwise). What Undo should restore is a product decision; needed before the client.
+  proposed ones (409 otherwise). Decided 22 Dec (Decisions locked); needed before the client.
 - Dashboard cards Today, Food, Week — after plan generation, meal endpoints and the workout logger exist.
 - Weight series choice — the card follows morning weights, else post-workout (as S5 does); the spec's
   "Weigh-in" preference (Screen 1) isn't stored yet.
 - Safety banner wording — `reason_code` may join several codes with commas (`S1_CHEST_PAIN,S1_FAINTING`),
   and a user can have two holds for the same cause; the client should split and group them.
-- Client app and CORS — the queued read endpoints are done; still needs the Undo decision.
+- Client app and CORS — the queued read endpoints are done; still needs Undo built (Decisions locked).
 - "Used for this reply" panel ids (`coaching_events.context_item_ids`) — not in the payload either; decide with the panel design.
 - History in supportive mode — old replies may show calorie figures; whether to hide them is your call.
 - `based_on` ids that are not memory items (past decisions, planned sessions) come back in `missing`
   from `/memory/items`; showing them needs their own lookup — decide with the panel design.
 - Index on `coaching_messages (user_id, created_at)` — history scans the user's rows; fine at pilot size.
 - Design-fields migration (fasting, who cooks, oil/ghee, logger metadata) — waits for design approval; one migration, not per screen.
-- Cuisine (onboarding stage 4) — no column for it yet; where it lives (perhaps the design-fields migration) is your call.
+- Cuisine (onboarding stage 4) — decided 22 Dec: the `cuisine_preference` profile attribute (Decisions locked); not built.
 - Chat removal with duplicate rules — `remove_diet_rule` voids one lineage; if chat recorded the same food twice,
   one Confirm leaves the other active. Fix in S3/`apply_confirmation` (cover every matching rule).
 - Diet pattern from chat vs form — a chat-learned pattern stays alongside the form's (the stricter one wins, safe);
