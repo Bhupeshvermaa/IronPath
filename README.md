@@ -65,6 +65,7 @@ turns, and auth. Tests never call a real model.
 | `db/migrations/0017–0021` | §1B, §2 | Onboarding health screen (`parq_answers`; a PAR-Q+ yes writes `parq_positive`), the doctor-clearance card and `resolve_parq_clearance()`, and pain onset, quality and provoking movements on `symptom_reports` |
 | `db/migrations/0025` | §1C, §2 | The Confirm card for where the user trains, apart from home equipment |
 | `db/migrations/0026` | §1C, §3 | Starting the plan: start dates, and a plan or target always has its recommendation's status |
+| `db/migrations/0027` | §2, §3 | The workout logger: one open session, one current set per number, set ranges, nothing new into a closed session |
 | `db/migrations/0024`, `backend/app/domain/library.py` | §1B, §2 | 48 exercises, fixed equipment words, a pain tag for every body region (†), and the filter that reads them |
 | `db/migrations/0023` | §1B, §3 | A nutrition target may hold calories only (no protein amount while a medical constraint is active) |
 | `db/migrations/0022` | §1B | One Confirm card resolves every record of the same pain or injury |
@@ -77,6 +78,7 @@ turns, and auth. Tests never call a real model.
 | `backend/app/pipeline/plan_facts.py` | §1B | Which part of a started target may be shown today: one rule for the plan screen, chat and "based on" |
 | `backend/app/domain/plan.py` (routes in `plan_routes.py`) | §1B, §3 | `GET`/`POST /plan/training`: the proposed week, built by fixed rules from the exercise library |
 | `backend/app/api/plan_routes.py` | §3 | `POST /plan/targets/adjust` (the user's own figures, inside the limits) and `POST /plan/start` (plan and targets active together) |
+| `backend/app/api/workout_routes.py` | §3 Screen 3 | The workout logger, slice 1: `GET /workouts/today`, `POST /workouts`, `PUT`/`DELETE /workouts/{id}/sets/{set_id}`, finish, abandon |
 | `backend/app/api/auth_routes.py`, `backend/app/auth.py` | — | `/auth/code`, `/auth/login`, `/auth/signup`, `/auth/logout`; bearer sessions; startup checks for secrets |
 | `backend/app/llm/` | §1C | Provider interface, Gemini adapter, structured-output schemas, Layer A prompts |
 

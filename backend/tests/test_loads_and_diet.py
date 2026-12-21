@@ -71,10 +71,11 @@ async def _exercise(c, name):
     return await c.fetchval("SELECT id FROM exercises WHERE name = $1", name)
 
 
-async def _session(c, uid, name, sets, day=0, plan=None, unit="kg"):
-    """sets: (load_kg, or the slab number when unit is slab; reps; rir). Returns the session id."""
+async def _session(c, uid, name, sets, day=0, plan=None, unit="kg", close=True):
+    """sets: (load_kg, or the slab number when unit is slab; reps; rir). Returns the session id. Sets go in while it is
+    open (0027), then it is finished unless close is False."""
     sid = await c.fetchval("INSERT INTO workout_sessions (user_id, plan_session_id, started_at, status, capture_method) "
-                           "VALUES ($1, $2, $3, 'completed', 'form') RETURNING id",
+                           "VALUES ($1, $2, $3, 'in_progress', 'form') RETURNING id",
                            uid, plan and plan[0], NOW - timedelta(days=day))
     se = await c.fetchval("INSERT INTO session_exercises (user_id, session_id, exercise_id, plan_exercise_id, position, "
                           "capture_method) VALUES ($1, $2, $3, $4, 1, 'form') RETURNING id",
@@ -83,6 +84,9 @@ async def _session(c, uid, name, sets, day=0, plan=None, unit="kg"):
         await c.execute("INSERT INTO exercise_sets (user_id, session_exercise_id, set_index, load_kg, stack_slab, "
                         "reps, rir, load_unit, capture_method) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'form')",
                         uid, se, i, None if unit == "slab" else load, load if unit == "slab" else None, reps, rir, unit)
+    if close:
+        await c.execute("UPDATE workout_sessions SET status = 'completed', ended_at = started_at + interval '1 hour' "
+                        "WHERE id = $1", sid)
     return sid
 
 
@@ -154,7 +158,7 @@ async def test_slab_numbers_are_never_compared_with_weights(db, before, after):
 async def test_impossible_slab_sets_are_refused(db, name, kg, slab, unit):
     uid = await make_user(db)
     async with user_tx(db.api, uid) as c:
-        sid = await _session(c, uid, name, [])
+        sid = await _session(c, uid, name, [], close=False)     # else 0027 refuses any set
         se = await c.fetchval("SELECT id FROM session_exercises WHERE session_id = $1", sid)
     with pytest.raises(asyncpg.CheckViolationError):
         async with user_tx(db.api, uid) as c:

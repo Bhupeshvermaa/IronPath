@@ -230,6 +230,12 @@ guarantees.
   `/memory/items` withholds it. Prompt rule 15: the targets are paused, ask a doctor or dietitian, never "not set up". S8 check 21 `TARGET_HIDDEN`
   rejects any calorie or macro figure to eat, also one the user typed; a food's own values pass. No planned session in the packet in pregnancy.
   A row in `tests/test_targets_hidden.py` for every change.
+- **The workout logger trusts the phone's ids, never its content twice** (decided 22 Dec; 0027, `api/workout_routes.py`, no model). The phone makes every
+  id and key; the same id and content answers the same and writes nothing, other content is a 409. A set is never changed in place: a new id with
+  `replaces_set_id` voids the old one in the same transaction. A session starts only when the plan screen shows the started plan (not on hold, pending
+  clearance, pregnancy or no safe exercises), one at a time. A slab number is `stack_slab` with no `load_kg`; lb is stored as kg; bodyweight and
+  timed sets have no load; a carry has weight and time. Finish takes the phone's `finished_at` (not before the start, not in the future, † 12 h at most)
+  and needs one current set, else abandon. "Last time" reads completed sessions only. Pain on a set and notes are refused (422) until slice 2.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -263,7 +269,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 2852 passing when both are set.
+  Expect 2903 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -331,8 +337,8 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The client app (and CORS), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets, workout
-logger and meal endpoints, weekly review job, the dashboard's Today, Food and Week cards, an email provider for login
+The client app (and CORS), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets, the workout
+logger after slice 1 (pain on a set, swaps, target weights, cardio), meal endpoints, weekly review job, the dashboard's Today, Food and Week cards, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until
 ICMR-NIN permission is in writing.
