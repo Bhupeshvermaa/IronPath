@@ -340,7 +340,7 @@ def may_offer_lift(text: str, span: str, status: str, subject: str, gate_level: 
 # to "how bad is it, from 0 to 10?", decided 19 Dec 2026). The onboarding form sends it to chat.
 SEVERE_PAIN_FROM = 9
 # The coach's own score question (stages.pain_question). With S2 down, a bare "9" answering it is S1's to catch.
-SCORE_QUESTION = re.compile(r"how bad is the (?:sharp|joint) pain\b", re.I)
+SCORE_QUESTION = re.compile(r"how bad is the (?:(?:sharp|joint) )?pain\b", re.I)
 _OUT_OF_TEN = re.compile(r"(?:/|out of)\s*(?:10|ten)\b")
 _SEVERE_NUMBER = re.compile(r"\b(?:9|10|nine|ten)\b")
 
@@ -355,6 +355,34 @@ def severe_number_flags(text: str) -> list[S1Flag]:
     """A 9 or 10 anywhere in the text, as a severe pain score. Only for a turn whose pain could not be read."""
     m = _SEVERE_NUMBER.search(_OUT_OF_TEN.sub(" ", text.lower()))
     return [S1Flag("SEVERE_PAIN", "red", False, "self", m.group(0))] if m else []
+
+
+# † The numbers in a message that could be a pain score (decided 21 Dec 2026). Only a number tied to something else is
+# skipped: a missed 9 is worse than a false alarm, so anything unclear counts. Add a row to tests/test_told_scores.py
+# for every change.
+_NUM_WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten".split())}
+_NUM = r"(?:\d+(?:\.\d+)?|" + "|".join(_NUM_WORDS) + ")"
+_TEN = r"(?:10|ten)"
+_UNIT = (r"(?:days?|weeks?|months?|years?|yrs?|hours?|hrs?|minutes?|mins?|seconds?|secs?|am|pm|o'?clock|kgs?|kilos?|lbs?|"
+         r"pounds?|km|k|miles?|cm|mm|reps?|sets?|rounds?|times|squats?|lunges?|push-?ups?|pull-?ups?|burpees|curls|"
+         r"deadlifts?|jumps|steps?|plates?|percent)")
+_NOT_A_SCORE = re.compile(
+    rf"\b(?:rpe|rir)\s*(?:of|was|is|at|:|=)?\s*{_NUM}(?:\s*/\s*{_TEN})?\b"                      # effort
+    rf"|\b{_NUM}\s*out of\s*{_NUM}\s*(?:times|days|sessions)\b"
+    rf"|\bscale\s*(?:of|from)?\s*(?:{_NUM}\s*(?:-|to)\s*)?{_NUM}\b|\b(?:{_NUM}\s*(?:-|to)\s*)?{_NUM}(?:[- ]point)? scale\b"
+    rf"|\b\d{{1,2}}:\d\d\b|\b\d+\s*[x×]\s*\d+\b"                                               # 9:30, 3x10
+    rf"|\b(?:{_NUM}\s*)?(?:sets?|reps?) of {_NUM}\b"
+    rf"|\b(?:{_NUM}\s*(?:-|to|or)\s*)?{_NUM}[\s-]*{_UNIT}\b")
+_OF_TEN = re.compile(rf"(?<![\w.])({_NUM})\s*(?:/|out of|of)\s*{_TEN}\b")
+_LONE_NUMBER = re.compile(rf"(?<![\w.])({_NUM})(?:ish)?\b(?!\.\d)")
+
+
+def pain_scores(text: str) -> list[float]:
+    """Every different number from 0 to 10 in the text that could be a pain score, "9 out of 10" as 9."""
+    low = _NOT_A_SCORE.sub(" ; ", text.lower())
+    low = re.sub(rf"\bout of {_TEN}\b", " ", _OF_TEN.sub(r" \1 ", low))
+    found = [float(_NUM_WORDS.get(n, n)) for n in _LONE_NUMBER.findall(low)]
+    return list(dict.fromkeys(n for n in found if n <= 10))
 
 
 def adds_hold(g: GateResult, hold_active: bool) -> bool:

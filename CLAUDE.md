@@ -100,6 +100,12 @@ guarantees.
   is decided, active pains still give their swaps and referral, and an earned step up becomes maintain `PAIN_UNCLEAR` (a hold,
   clearance, lighter day and deload still come first). When anything was lost, the template says "I haven't changed your
   plan.", never "Got it" (`fallback_reply(unread=…)`).
+- **A pain score is a number in the new message** (decided 21 Dec; `stages.with_told_scores`, right after S2): any other score S2
+  gives becomes the message's one possible score when it tells of one pain, else it is dropped and the coach asks "How bad is the
+  pain in your knee, from 0 to 10?" (`ASK_SCORE`, `PAIN_UNCLEAR`). "Doesn't hurt any more" is 0 with no number. † When S2 reports
+  a pain and the message has a number that could be a 9 or 10, it is red whatever score S2 gives, also "it went from 9 to 4"
+  (`severe_pain_told`). `safety.pain_scores` skips only numbers tied to something else (days, kg, reps, RPE); unclear ones
+  count. † Word lists: a row in `tests/test_told_scores.py` for every change.
 - **"Dull" is stored only when the user says it** (decided 21 Dec; `health.says_dull`, in `with_known_kinds`): S2 can carry
   it over from an earlier turn, and with a low score it ends a sharp pain. It also stays when the coach's last message
   asked the soreness-or-pain question. "Sharp" and "joint" are never removed. † Word list: add a case to
@@ -166,7 +172,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 1864 passing when both are set.
+  Expect 1939 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.

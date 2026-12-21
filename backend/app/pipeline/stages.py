@@ -101,7 +101,7 @@ async def _s2_call(provider: LLMProvider, text: str, recent: list[dict[str, str]
         raw = await asyncio.wait_for(
             provider.complete(messages, Extraction.model_json_schema(), None, Tier.FAST, timeout_s=timeout_s),
             timeout_s + OUTER_MARGIN_S)
-        return with_known_kinds(Extraction.model_validate(raw), text, recent)
+        return with_known_kinds(with_told_scores(Extraction.model_validate(raw), text), text, recent)
     except (asyncio.TimeoutError, ProviderError, ValidationError, ValueError) as exc:
         log.warning("%s_extract failed: %s: %s", stage, type(exc).__name__, exc)
         return None
@@ -141,6 +141,40 @@ def unread_pain_flags(ex: Extraction | None, text: str) -> list[safety.S1Flag]:
     if ex is None or not ex._unread & PAIN_TABLES:
         return []
     return safety.severe_number_flags(text)
+
+
+ASK_SCORE = "_ask_score"      # payload mark: S2's score is not in the message, so S3 stores none and asks
+
+
+def _is_pain(f: ExtractedFact) -> bool:
+    """A pain fact that is no what-if; a type nobody knows counts as pain."""
+    if f.hypothetical:
+        return False
+    if f.table == "health_constraints":
+        return f.payload.get("constraint_type") not in health.MEDICAL_TYPES
+    return f.table == "symptom_reports" and health.symptom_kind(f.payload.get("kind"))[0] in (None, "pain")
+
+
+def with_told_scores(ex: Extraction, text: str) -> Extraction:
+    """A pain score is a number the user wrote in this message (decided 21 Dec: "5 out of 10" was stored as 7, from an
+    earlier turn). Any other score becomes the one the message gives, when it tells of one pain and has one number that
+    could be a score; else it is dropped and S3 asks (ASK_SCORE). 0 needs no number when the user says it is gone."""
+    told = safety.pain_scores(text)
+    pains = [f for f in ex.facts if _is_pain(f)]
+    places = {health.display_region(f.payload.get("body_region")) for f in pains} - {None}
+    one = len(places) <= 1 and sum(f.table == "symptom_reports" for f in pains) <= 1
+    mine = int(told[0]) if one and len(told) == 1 and told[0].is_integer() else None
+    facts = []
+    for f in ex.facts:
+        score = f.payload.get("intensity")
+        n = _score(score)
+        if (_is_pain(f) and score is not None and not (n is not None and any(abs(n - t) < 1 for t in told))
+                and not (n == 0 and not told and _PAIN_GONE.search(text))):
+            log.warning("s2 gave a pain score that is not in the message: %s", "asking" if mine is None else "corrected")
+            kept = {k: v for k, v in f.payload.items() if k != "intensity"}
+            f = f.model_copy(update={"payload": {**kept, **({ASK_SCORE: True} if mine is None else {"intensity": mine})}})
+        facts.append(f)
+    return ex.model_copy(update={"facts": facts})
 
 
 def with_known_kinds(ex: Extraction, text: str, recent: list[dict[str, str]]) -> Extraction:
@@ -209,9 +243,12 @@ def _score(v: Any) -> int | None:
 def severe_pain_told(ex: Extraction | None, text: str) -> bool:
     """Did the user give a pain score of safety.SEVERE_PAIN_FROM or more in this message? Fails closed: any S2 pain
     fact (not a what-if) whose words are in the message, at any confidence, whatever day it is about. Its span must
-    be in this message (S3's own check), so a score from an earlier turn that S2 reads again does not count."""
+    be in this message (S3's own check), so a score from an earlier turn that S2 reads again does not count.
+    Whatever score S2 gives, a pain in a message with a number that could be a 9 or 10 counts (decided 21 Dec)."""
     if ex is None:
         return False
+    if any(_is_pain(f) for f in ex.facts) and any(n >= safety.SEVERE_PAIN_FROM for n in safety.pain_scores(text)):
+        return True
     low = _plain(text)
     for f in ex.facts:
         n = _score(f.payload.get("intensity"))
@@ -425,7 +462,12 @@ async def _place_pain(conn: asyncpg.Connection, user_id: UUID, kind: Any, text: 
             " AND intensity IS NULL AND quality IS NULL ORDER BY recorded_at DESC, id DESC LIMIT 1) ORDER BY body_region",
             user_id, health.ANSWER_WITHIN)]
     else:
-        said = [p["region_said"] for p in active if any(q in asked for q in score_questions([p]))]
+        said = [p["region_said"] for p in active if any(q in asked for q in score_questions([p]))] or [
+            r["body_region"] for r in await conn.fetch(
+                "SELECT DISTINCT body_region FROM symptom_reports WHERE user_id = $1 AND voided_at IS NULL "
+                "AND kind = 'pain' AND intensity IS NULL AND body_region IS NOT NULL "
+                "AND recorded_at > now() - $2::interval", user_id, health.ANSWER_WITHIN)
+            if plain_score_question(r["body_region"]) in asked]
     if not said and kind == "pain":
         said = [p["region_said"] for p in active]
     places = list(dict.fromkeys(w for r in said if (w := health.display_region(r))))
@@ -437,6 +479,12 @@ async def _place_pain(conn: asyncpg.Connection, user_id: UUID, kind: Any, text: 
         return next(r for r in said if health.display_region(r) == places[0]), None
     listed = " or ".join([", ".join(f"your {p}" for p in places[:-1]), f"your {places[-1]}"])
     return None, f"Is that {listed}? Please say which, with a score from 0 to 10."
+
+
+def plain_score_question(region: Any) -> str:
+    """Asked when S2's score is not in the message (with_told_scores)."""
+    where = health.display_region(region)
+    return f"How bad is the pain{f' in your {where}' if where else ''}, from 0 to 10?"
 
 
 def pain_question(payload: dict[str, Any]) -> str | None:
@@ -657,6 +705,7 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
                 out.clarifications.append(f'Which item did you mean by "{f.span.strip()}"?')
                 continue
         payload = dict(f.payload)
+        ask_score = payload.pop(ASK_SCORE, False)
         if f.table == "profile_facts" and payload.get("attribute") in FORM_ONLY_ATTRIBUTES:
             log.warning("s3_record: %s is set by the onboarding form only", payload.get("attribute"))
             continue
@@ -758,6 +807,10 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
             row = await conn.fetchrow("SELECT kind, intensity, quality, body_region FROM symptom_reports "
                                       "WHERE id = $1", fid)
             ask = pain_question(dict(row)) if row else None
+            if ask_score and row and row["intensity"] is None:
+                out.pain_unclear = True
+                if row["quality"] not in health.FLAGGING_QUALITIES:
+                    ask = plain_score_question(row["body_region"])
             if ask:
                 out.clarifications.append(ask)
             # "my knee hurts" or "a dull ache" with no score: no change to the plan until it is clear (decided 19 Dec)

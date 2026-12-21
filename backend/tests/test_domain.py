@@ -869,9 +869,12 @@ def test_a_severe_score_from_s2_is_red():
         assert severe_pain_told(yes, text), yes.facts[0].payload
     assert severe_pain_told(ex(9, span="it\u2019s a 9"), text)          # S2's apostrophe need not be the user's
     assert severe_pain_told(ex(9), "Honestly it\u2019s a 9 now")
-    for no in (ex(8), ex("8"), ex(9.5), ex(True), ex(9, kind="doms"), ex(9, kind="stiffness"), ex(9, kind="systemic"),
-               ex(9, hypothetical=True), ex(9, span="it was a 9 yesterday"), ex(9, span="  ")):
+    for no in (ex(9, kind="doms"), ex(9, kind="stiffness"), ex(9, kind="systemic"), ex(9, hypothetical=True)):
         assert not severe_pain_told(no, text), no.facts[0]
+    for wrong in (ex(8), ex("8"), ex(9.5), ex(True), ex(None), ex(4, span="  ")):       # the user's own 9 decides
+        assert severe_pain_told(wrong, text), wrong.facts[0]
+    for no in (ex(8, span="it's bad"), ex(True, span="it's bad"), ex(9, span="it was a 9 yesterday"), ex(9, span="  ")):
+        assert not severe_pain_told(no, "Honestly it's bad now"), no.facts[0]
     assert not severe_pain_told(None, text)
     # S2 down: a stored 9/10 from an earlier run of the message is still red; so is a bare "9" to the score question
     assert safety_gate([], None, text, stored_severe=True).reasons == ("S2_SEVERE_PAIN",)
@@ -884,7 +887,7 @@ def test_a_severe_score_from_s2_is_red():
     assert safety_gate(safety.severe_answer_flags("9", asked), None, "9").reasons == ("S1_SEVERE_PAIN",)
     assert safety_gate([], ex(9), text).reasons == ("S2_SEVERE_PAIN",)
     assert safety_gate([], ex(9, level="red"), text).reasons == ("S2_RED", "S2_SEVERE_PAIN")
-    assert safety_gate([], ex(8), text).level == "none"
+    assert safety_gate([], ex(8), "Honestly it's an 8 now").level == "none"
     s1 = safety.s1_flags("severe pain in my knee, it's a 9")
     assert safety_gate(s1, ex(9), "severe pain in my knee, it's a 9").reasons == ("S1_SEVERE_PAIN",)
     assert safety.SEVERE_PAIN_FROM == 9

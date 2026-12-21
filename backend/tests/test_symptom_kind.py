@@ -105,7 +105,8 @@ async def test_nine_out_of_ten_soreness_is_not_red(db, tell):
 async def test_an_unknown_word_never_ends_a_pain(db, tell, change, second, left):
     uid = await make_user(db, "Asia/Kolkata")
     await tell(uid, "k-1", "knee pain 5 out of 10", payload(5, "pain"))
-    out = await tell(uid, "k-2", "it is gone now, should I train?", second, change=change)
+    text = "it is a 2 now, should I train?" if "intensity" in second else "it is gone now, should I train?"
+    out = await tell(uid, "k-2", text, second, change=change)
     assert len(await reports(db, uid)) == left
     async with user_tx(db.engine, uid) as c:
         from app.pipeline.stages import active_pain

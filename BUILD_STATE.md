@@ -8,9 +8,9 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** A pain that was lost or could not be placed keeps the active pains' advice, never raises the weights and never
-gets "Got it": committed (rules 1.25.0, prompt 1.20), 1864 tests pass, lint clean. The live check found that S2 can give a
-wrong pain score, which can hide a 9: see Next Up. The dev database is on migration 0022 with 54 foods. No uncommitted changes.
+**Where we stopped.** A pain score is a number in the new message, else it is asked for, and a 9 or 10 there is red: committed
+(rules 1.26.0, prompt 1.20), 1939 tests pass, lint clean, two live turns right. A 9 is still missed when S2 reports no pain
+at all: see Next Up. The dev database is on migration 0022 with 54 foods. No uncommitted changes.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -20,16 +20,15 @@ wrong pain score, which can hide a 9: see Next Up. The dev database is on migrat
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1864) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1939) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **Both reply models failed on the last 2 live turns of 21 Dec** (timeouts, 503): the user got the template.
 - **The main reply model is unreliable**: in 3 live turns on 21 Dec `gemini-4-hydrogen` timed out once, gave a 503 then timed
   out once (the backup answered both) and answered once, in 7 s.
-- **S2 can give a score that is not in the message** (live 21 Dec): "My knee pain is a dull ache, 5 out of 10." was stored as 7, the
-  number from an earlier message, with the right span. Nothing compares the score with the words. **So a 9 can be missed**
-  (checked with the real safety code, not seen live): "My knee pain is a dull ache, 9 out of 10." read as 7, or "My knee is a 9
-  now" read as 5, is not red. "My knee pain is 9/10" is, because S1 reads it.
+- **A 9 is missed when S2 reports no pain at all**: "It's a 9 now" with no pain fact from S2 is not red, because only S1's fixed
+  wordings ("pain is 9/10") read the text without S2. Also, two scores S2 swaps between two pains are not noticed.
+- **An older 9 stops training too** ("it went from 9 to 4", "not a 9"), by the "if unsure, stop" rule; a doctor's check lifts it.
 - **S2 still quotes an earlier message** (3 of 3 tries of "My knee pain is 5 out of 10 now" right after "a dull ache, 5 out of 10"),
   also with prompt 1.20. The retry fixed it once and failed once on Gemini 503s.
 - **A pain with no body part is not saved when the app cannot tell which one it is** (no active pain, or several): the coach asks
@@ -85,7 +84,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **1864 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **1939 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -294,14 +293,17 @@ Verified on 19 Dec 2026:
   rules 1.25.0). 13 tests, 10 undo-checks. Not seen live: on 21 Dec the retry worked, so nothing was lost. The weight
   increase cannot happen in chat yet either: chat passes no workout to the progress rules until the workout logger exists.
 - The ask-again retry saved the new words live (21 Dec): "My knee pain is 5 out of 10 now" stored as 5, without "dull".
+- A pain score is a number in the new message, else the coach asks; a 9 or 10 there is red whatever S2 gives (21 Dec; you decided;
+  rules 1.26.0). 75 tests, 16 undo-checks. Live: "a dull ache, 6 out of 10" was stored as 6 and "It's a 4 now" as knee 4; S2 read
+  both right itself, so the correction, the question and the 9 rule are covered by tests only.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**A pain score must be in the new message.** When S2's score is not a number the user wrote in this message, do not store it: use the
-one score that is there ("5 out of 10"), else ask. Safety first: a 9 or 10 given as a pain score in the message must be
-red whatever score S2 gives; today it is not (see Broken right now). Do not send S2 only the coach's last message (tried 21 Dec: short answers and body parts were lost). Also
-waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
+**A 9 must be red even when S2 reports no pain.** When S2 gives no pain fact, but the user has an active pain or the coach just
+asked about one, a number that could be a 9 or 10 (`safety.pain_scores`) is red. Decide first how far this goes: "I slept
+badly, 9" with an active knee pain would stop training too. Do not send S2 only the coach's last message (tried 21 Dec: short
+answers and body parts were lost). Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the
