@@ -165,6 +165,7 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
             if ex is None:                   # fail closed: a bare "9" answering the coach's score question is red
                 asked = next((m["content"] for m in reversed(recent) if m["role"] == "assistant"), None)
                 flags += safety.severe_answer_flags(text, asked)
+            flags += stages.unread_pain_flags(ex, text)
             gate = stages.safety_gate(flags, ex, text)
             ed = stages.eating_gate(text, ex)
             intents = list(ex.intents) if ex else ["general"]
@@ -174,6 +175,8 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
             async with user_tx(d.db.engine, user_id) as conn:
                 rec = await stages.s3_record(conn, user_id, ing.message_id, ex, d.cipher, s.extraction_min_confidence,
                                          today, tz)
+                if ex is not None and ex._unread:
+                    rec.clarifications.append(stages.UNREAD_QUESTION)
                 if rec.severe_pain and gate.level != "red":       # a retry whose re-extraction missed the 9/10
                     gate = stages.safety_gate(flags, ex, text, stored_severe=True)
                 rec.confirmations += await stages.lift_hold_cards(conn, user_id, text, ex, gate,

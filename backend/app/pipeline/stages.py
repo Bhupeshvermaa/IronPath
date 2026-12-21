@@ -70,23 +70,76 @@ async def answered_by(conn: asyncpg.Connection, user_id: UUID, message_id: UUID)
 
 # ---------- S1 + S2 + safety gate ----------
 
+STALE_RETRY_S = 6.0        # the most the one retry may take
+UNREAD_QUESTION = "Sorry, I didn't catch all of that. Could you say it again?"
+
+
 async def s2_extract(provider: LLMProvider, text: str, recent: list[dict[str, str]], today: date, tz: str,
                      flags: list[safety.S1Flag], timeout_s: float) -> Extraction | None:
+    """S2 over the new message. When it quotes an earlier message instead (seen live 21 Dec: the new score was lost),
+    it is asked once more with only the coach's last message for context (decided 21 Dec), before the safety gate."""
+    first = await _s2_call(provider, text, recent, today, tz, flags, timeout_s, "s2")
+    if first is None or not _stale(first, text, recent):
+        return first
+    log.warning("s2 quoted an earlier message: asking once more")
+    last = next(([m] for m in reversed(recent) if m["role"] == "assistant"), [])
+    second = await _s2_call(provider, text, last, today, tz, flags, min(timeout_s, STALE_RETRY_S), "s2_retry")
+    return _new_message_only(first, second, text, recent)
+
+
+async def _s2_call(provider: LLMProvider, text: str, recent: list[dict[str, str]], today: date, tz: str,
+                   flags: list[safety.S1Flag], timeout_s: float, stage: str) -> Extraction | None:
     messages = [
         {"role": "system", "content": EXTRACT_SYSTEM_PROMPT},
         {"role": "user", "content": json.dumps({
             "message": text, "recent_turns": recent, "local_date": today.isoformat(), "timezone": tz,
             "s1_flags": [f.code for f in flags]})},
     ]
-    set_attempt_stage("s2")
+    set_attempt_stage(stage)
     try:
         raw = await asyncio.wait_for(
             provider.complete(messages, Extraction.model_json_schema(), None, Tier.FAST, timeout_s=timeout_s),
             timeout_s + OUTER_MARGIN_S)
         return with_known_kinds(Extraction.model_validate(raw), text, recent)
     except (asyncio.TimeoutError, ProviderError, ValidationError, ValueError) as exc:
-        log.warning("s2_extract failed: %s: %s", type(exc).__name__, exc)
+        log.warning("%s_extract failed: %s: %s", stage, type(exc).__name__, exc)
         return None
+
+
+def _stale(ex: Extraction, text: str, recent: list[dict[str, str]]) -> list[ExtractedFact]:
+    """The facts whose words are not in the new message but are in an earlier one (S3 could never store them)."""
+    now, before = _plain(text), [_plain(m["content"]) for m in recent]
+    return [f for f in ex.facts if not f.hypothetical and (span := _plain(f.span)) and span not in now
+            and any(span in b for b in before)]
+
+
+def _new_message_only(first: Extraction, second: Extraction | None, text: str,
+                      recent: list[dict[str, str]]) -> Extraction:
+    """The retry's reading (the first one's when it failed) without facts from an earlier message, plus what the first
+    one read rightly in a table the retry left out. _unread names the tables still lost after both, unless the new
+    message gave a fact of that table. A red or an eating concern from the first reading stays."""
+    out = second or first
+    old = _stale(out, text, recent)
+    good = [f for f in out.facts if f not in old]
+    if second is not None:
+        first_old, have = _stale(first, text, recent), {f.table for f in good}
+        good += [f for f in first.facts if f not in first_old and f.table not in have]
+    lost = {f.table for f in old} - {f.table for f in good}
+    update: dict[str, Any] = {"facts": good}
+    if first.safety_assessment.level == "red":
+        update["safety_assessment"] = first.safety_assessment
+    if out.eating_concern is None:
+        update["eating_concern"] = first.eating_concern
+    out = out.model_copy(update=update)
+    out._unread = lost
+    return out
+
+
+def unread_pain_flags(ex: Extraction | None, text: str) -> list[safety.S1Flag]:
+    """Fails closed: a pain fact was lost to an earlier message twice, so a 9 or 10 in this one is a red flag."""
+    if ex is None or not ex._unread & {"symptom_reports", "health_constraints"}:
+        return []
+    return safety.severe_number_flags(text)
 
 
 def with_known_kinds(ex: Extraction, text: str, recent: list[dict[str, str]]) -> Extraction:

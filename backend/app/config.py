@@ -84,7 +84,8 @@ class Settings:
     # 1.20.0: S8 check 19: an active pain is never played down, also before a referral is due
     # 1.21.0: S2's word for a symptom's type is corrected before S1/S2's gate and S3; unknown or missing is pain
     # 1.22.0: a pain is stored as dull only when the user says so
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.22.0"))
+    # 1.23.0: S2 is asked once more when it quotes an earlier message; a pain lost twice makes a 9 or 10 red
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.23.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))

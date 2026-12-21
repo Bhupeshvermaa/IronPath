@@ -8,7 +8,7 @@ prompt wording or provider details, the code is newer. README.md covers setup, l
 guarantees.
 
 ## Architecture in one breath
-- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.19).
+- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.20).
 - Layer B: PostgreSQL structured memory (`db/migrations/`), RLS on every user table.
 - Layer C: chat pipeline S0–S10 in `backend/app/pipeline/orchestrator.py`:
   S0 ingest → S1 safety pre-flag → S2 extract (LLM fast tier) → safety gate → S3 record
@@ -85,6 +85,11 @@ guarantees.
   map († `KIND_WORDS`), "joint pain" also gives the quality, and an unknown or missing one is pain. It may never end a
   pain: with a score under 4/10 an unknown word, and on a relax_or_reset an unknown or missing one, stays unsaved and the
   coach asks again. The log names the word only.
+- **Facts come from the new message only** (decided 21 Dec; `stages.s2_extract`): when S2 quotes words that are in an
+  earlier turn and not in this message, it is asked once more (at most `STALE_RETRY_S`, attempt stage `s2_retry`) with only
+  the coach's last message, before the safety gate. Old facts are dropped; a table still lost after both
+  (`Extraction._unread`) asks `UNREAD_QUESTION`, never the old words, and a lost pain with a 9 or 10 in the message is red
+  (`unread_pain_flags`). A red or an eating concern from the first reading stays.
 - **"Dull" is stored only when the user says it** (decided 21 Dec; `health.says_dull`, in `with_known_kinds`): S2 can carry
   it over from an earlier turn, and with a low score it ends a sharp pain. It also stays when the coach's last message
   asked the soreness-or-pain question. "Sharp" and "joint" are never removed. † Word list: add a case to
@@ -151,7 +156,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 1780 passing when both are set.
+  Expect 1806 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.

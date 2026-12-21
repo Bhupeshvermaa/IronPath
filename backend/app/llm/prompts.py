@@ -28,9 +28,10 @@ rule 14 says plainly that rules 15 to 18 do not apply in supportive mode.
 1.16: rule 22, a Confirm card's change is never told as done (S8 check 18).
 1.17: rule 8, a pain that has not eased is never played down (S8 check 19).
 1.18: S2's symptom_reports kind is always one of its four words (an ache is pain).
-1.19: S2's quality comes only from this message or an answer to the coach's question, never an earlier turn."""
+1.19: S2's quality comes only from this message or an answer to the coach's question, never an earlier turn.
+1.20: S2 reads facts and spans from message alone; recent_turns is background."""
 
-PROMPT_VERSION = "1.19"
+PROMPT_VERSION = "1.20"
 
 COACH_SYSTEM_PROMPT = """You are the Iron Path coach: an evidence-informed coach for strength training, cardio,
 nutrition and recovery. You coach adults. You are an AI, not a doctor, dietitian or
@@ -208,6 +209,9 @@ OUTPUT
 Return JSON that matches the response schema, and nothing else."""
 
 EXTRACT_SYSTEM_PROMPT = """You read one message from a fitness-coaching user and return JSON only.
+The input's "message" is that message. recent_turns is background only, to understand what the message
+answers or refers to ("the first one", "about a 3"). Every fact and every span comes from message, word for
+word, never from recent_turns: those facts are already saved. If message states no facts, return none.
 
 1. intents: every intent the message carries (it may carry several).
    - recovery_check: the user asks whether, or how hard, they should train, work out, run or

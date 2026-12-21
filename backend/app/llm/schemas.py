@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 Intent = Literal["log_workout", "review_workout", "log_meal", "nutrition_question", "recovery_check",
                  "progress_question", "plan_change", "constraint_change", "supplement_question",
@@ -56,6 +56,8 @@ class Extraction(BaseModel):
     safety_assessment: SafetyAssessment
     medical_check: MedicalCheck | None = None
     eating_concern: EatingConcern | None = None
+    # Set by stages.s2_extract, never by the model: tables of facts it read from an earlier message, also on the retry
+    _unread: set[str] = PrivateAttr(default_factory=set)
 
 
 class DecisionOut(BaseModel):

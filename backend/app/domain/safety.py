@@ -348,8 +348,11 @@ _SEVERE_NUMBER = re.compile(r"\b(?:9|10|nine|ten)\b")
 def severe_answer_flags(text: str, asked: str | None) -> list[S1Flag]:
     """Fails closed when S2 failed: a 9 or 10 anywhere in the answer to the coach's score question is a red flag
     ("1/10" is not: the "out of ten" is dropped first; "ten days" is, which is the safe side)."""
-    if not asked or not SCORE_QUESTION.search(asked):
-        return []
+    return severe_number_flags(text) if asked and SCORE_QUESTION.search(asked) else []
+
+
+def severe_number_flags(text: str) -> list[S1Flag]:
+    """A 9 or 10 anywhere in the text, as a severe pain score. Only for a turn whose pain could not be read."""
     m = _SEVERE_NUMBER.search(_OUT_OF_TEN.sub(" ", text.lower()))
     return [S1Flag("SEVERE_PAIN", "red", False, "self", m.group(0))] if m else []
 
