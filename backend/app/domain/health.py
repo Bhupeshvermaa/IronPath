@@ -188,6 +188,18 @@ def same_problem(a: Any, b: Any) -> bool:
             and region_side(a["body_region"]) == region_side(b["body_region"]))
 
 
+# † Words for a body part, so a pain S2 gave no region for is never put on another one. "The pain is back" names none.
+_BODY_WORDS = re.compile(
+    r"\b(?:knees?|shoulders?|elbows?|wrists?|ankles?|hips?|neck|hamstrings?|quads?|calf|calves|groin|foot|feet|toes?|"
+    r"heels?|shins?|thighs?|achilles|forearms?|biceps|triceps|glutes?|legs?|arms?|hands?|fingers?|thumbs?|chest|ribs?|"
+    r"head|jaw|face|eyes?|ears?|throat|stomach|belly|abdomen|tummy|spine|pelvis|traps?|lats?|abs|"
+    r"(?:(?:my|the|your|upper|lower|mid|middle) )back)\b", re.I)
+
+
+def names_body_part(text: str) -> bool:
+    return bool(_BODY_WORDS.search(text))
+
+
 def _covers(region: Any) -> set[str]:
     """The canonical regions a report about this region speaks for ("back" speaks for both back regions)."""
     return {canonical_region(r) for r in (matching_regions(region) or [])} | {canonical_region(region)}

@@ -90,6 +90,12 @@ guarantees.
   the coach's last message, before the safety gate. Old facts are dropped; a table still lost after both
   (`Extraction._unread`) asks `UNREAD_QUESTION`, never the old words, and a lost pain with a 9 or 10 in the message is red
   (`unread_pain_flags`). A red or an eating concern from the first reading stays.
+- **A pain that names no body part gets it from what is stored** (decided 21 Dec; `stages._place_pain`, in S3): the pain the
+  coach's last message asked about, else the one active pain. Two or more are asked about ("Is that your knee or your left
+  shoulder?"), none asks `WHERE_QUESTION`, and nothing is stored until the answer; S6 still speaks for the active pains.
+  When the message names a body part S2 left out (`health.names_body_part`, † word list: a row in
+  `tests/test_pain_region.py` for every change), it asks and never guesses. A 9 or 10 is red in every case. Keep the older
+  turns in S2's first call: without them it lost short answers and body parts (tested 21 Dec).
 - **"Dull" is stored only when the user says it** (decided 21 Dec; `health.says_dull`, in `with_known_kinds`): S2 can carry
   it over from an earlier turn, and with a low score it ends a sharp pain. It also stays when the coach's last message
   asked the soreness-or-pain question. "Sharp" and "joint" are never removed. † Word list: add a case to
@@ -156,7 +162,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 1806 passing when both are set.
+  Expect 1851 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.

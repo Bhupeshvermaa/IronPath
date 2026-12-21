@@ -8,10 +8,9 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** When S2 quotes an earlier message it is asked once more, and a pain lost twice is asked about (a 9 or 10 is
-red): committed (prompt 1.20, rules 1.23.0), 1806 tests pass, lint clean. Live, the safety net worked but the retry failed
-(Gemini 503), so a new score saved by the retry is covered by tests only. The dev database is on migration 0022 with 54
-foods. No uncommitted changes.
+**Where we stopped.** A pain told without a body part gets it from what is stored, or the coach asks: committed (rules 1.24.0,
+prompt 1.20), 1851 tests pass, lint clean, live turn right. The dev database is on migration 0022 with 54 foods. No
+uncommitted changes.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -21,7 +20,7 @@ foods. No uncommitted changes.
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1806) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1851) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **Both reply models failed on the last 2 live turns of 21 Dec** (timeouts, 503): the user got the template.
@@ -31,7 +30,8 @@ foods. No uncommitted changes.
   ache, 5 out of 10"), also with prompt 1.20, which tells it not to. The retry then failed on Gemini 503s, so the new
   score was lost; the coach asked again without the old words.
 - **After a lost pain the template said "Got it. Your plan stays as it is for now."** while a 5/10 pain was active (live 21 Dec).
-- **A pain with no body part is not saved**: the coach asks the user to say it again.
+- **A pain with no body part is not saved when the app cannot tell which one it is** (no active pain, or several): the coach asks
+  where, and the user has to give the score again.
 - **A softer early claim still passes check 18**: the live reply of 21 Dec said "I have noted this status update" before
   asking for Confirm. It does not say the change was made, so it is allowed; wording outside the patterns can slip through.
 - **Describing a pain twice still stores two constraints**; one card now resolves them together (0022).
@@ -83,7 +83,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **1806 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **1851 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -285,13 +285,18 @@ Verified on 19 Dec 2026:
 - S2 is asked once more when it quotes an earlier message, and what is still lost is asked about without the old words
   (21 Dec; you decided; prompt 1.20, rules 1.23.0). 26 tests, 12 undo-checks. Live: the mistake was caught, the retry ran
   and failed (503), and the coach asked "Could you say it again?".
+- A pain that names no body part gets the one the coach asked about or the one active pain; two or none are asked about (21
+  Dec; you decided; rules 1.24.0). 45 tests, 10 undo-checks. Live: "It's worse now, 7 out of 10" after a 5/10 knee was saved as
+  knee 7/10 and the reply sent the user to a physiotherapist or doctor. S2 may have given the knee itself that time.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**Don't show S2 the old messages.** Send only the coach's last message as `recent_turns` on the first call too (what the retry
-sends), so there is no earlier user message to quote. Check first what the older turns are needed for. Then repeat the
-live message. Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
+**Don't say "Got it. Your plan stays as it is" after a pain was lost.** When facts are lost after both S2 readings (`Extraction._unread`),
+S6 should still speak for the pains already active, as it now does for a pain with no body part
+(`Recorded.symptom_reported`). Tried and dropped on 21 Dec: sending S2 only the coach's last message (16 calls; "The first
+one" gave no fact in 2 of 4 tries, body parts were lost). Also waiting on you: what Undo restores, and where cuisine
+(stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the

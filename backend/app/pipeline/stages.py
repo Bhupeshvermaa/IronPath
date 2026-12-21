@@ -404,6 +404,39 @@ def score_questions(active: list[dict[str, Any]]) -> list[str]:
 UNCLEAR_PAIN_QUESTION = "A dull ache in the muscle that eases as you warm up, or sharp or joint pain?"   # spec §1B
 
 
+WHERE_QUESTION = "Where does it hurt, and how bad is it from 0 to 10?"
+
+
+async def _place_pain(conn: asyncpg.Connection, user_id: UUID, kind: Any, text: str,
+                      asked: str) -> tuple[str | None, str | None]:
+    """The body part of a symptom report that names none, as (region, None) or (None, a question) (decided 21 Dec).
+    First the pain the coach's last message asked about, then the one active pain; two are asked about, never guessed,
+    and so is a message that does name a body part S2 left out. (None, None): not a pain, left as it came."""
+    named = health.names_body_part(text)
+    active = await active_pain(conn, user_id)
+    said: list[str] = []
+    if UNCLEAR_PAIN_QUESTION in asked:
+        said = [r["body_region"] for r in await conn.fetch(
+            "SELECT body_region FROM symptom_reports s WHERE user_id = $1 AND voided_at IS NULL AND kind = 'pain' "
+            "AND intensity IS NULL AND quality IS NULL AND recorded_at > now() - $2::interval AND source_message_id = "
+            "(SELECT source_message_id FROM symptom_reports WHERE user_id = $1 AND voided_at IS NULL AND kind = 'pain' "
+            " AND intensity IS NULL AND quality IS NULL ORDER BY recorded_at DESC, id DESC LIMIT 1) ORDER BY body_region",
+            user_id, health.ANSWER_WITHIN)]
+    else:
+        said = [p["region_said"] for p in active if any(q in asked for q in score_questions([p]))]
+    if not said and kind == "pain":
+        said = [p["region_said"] for p in active]
+    places = list(dict.fromkeys(w for r in said if (w := health.display_region(r))))
+    if kind != "pain" and not places:
+        return None, None
+    if named or not places:
+        return None, WHERE_QUESTION
+    if len(places) == 1:
+        return next(r for r in said if health.display_region(r) == places[0]), None
+    listed = " or ".join([", ".join(f"your {p}" for p in places[:-1]), f"your {places[-1]}"])
+    return None, f"Is that {listed}? Please say which, with a score from 0 to 10."
+
+
 def pain_question(payload: dict[str, Any]) -> str | None:
     """The one question a stored pain report needs (spec §1B; decided 19 Dec 2026). No score and no word on how it
     feels ("my knee hurts"): soreness or pain? Nothing changes until the answer. Sharp or joint pain with no score:
@@ -570,7 +603,8 @@ def _s6_inputs_from_rows(out: Recorded, prior: list[asyncpg.Record]) -> None:
 
 async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, ex: Extraction | None,
                     cipher: FieldCipher | None, min_conf: float, today: date | None = None,
-                    tz: str = "UTC") -> Recorded:
+                    tz: str = "UTC", text: str = "", asked: str = "") -> Recorded:
+    """text, asked: this message and the coach's last one, for a pain that names no body part (_place_pain)."""
     out = Recorded()
     born: date | None = None              # read once, only for a stated pain duration
     # Two runs of one message never record at once, and a retry sees what an earlier run committed.
@@ -656,6 +690,15 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
             if not payload.get("reported_at"):
                 payload["reported_at"] = now_iso
             payload = pain_payload(payload)
+            region = payload.get("body_region")
+            if not prior and (not isinstance(region, str) or health.display_region(region) is None):
+                place, ask = await _place_pain(conn, user_id, payload.get("kind"), text or f.span, asked)
+                if ask:
+                    out.clarifications.append(ask)
+                    out.symptom_reported = True       # not stored, but S6 still speaks for the pains already active
+                    continue
+                if place:
+                    payload["body_region"] = place
         if f.table in ("symptom_reports", "health_constraints"):
             # onset: a date only ever comes from the duration the user stated (never a date from S2), counted back
             # from the day the report is about, so it can never fall after it (0019's CHECK would drop the report)
