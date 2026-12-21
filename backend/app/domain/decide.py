@@ -113,7 +113,8 @@ def _referral(x: DecideInputs) -> DomainDecision:
     clearance's too (that doctor's visit is for another reason; the pain needs naming), never on a red turn."""
     why = sorted({REFERRAL_CODES[r] for p in x.pain_referrals for r in p["reasons"]})
     return DomainDecision("referral", Decision.MODIFY, ("PAIN_REFERRAL", *why), proposed_changes=tuple(
-        {"type": "referral", "to": "physiotherapist_or_doctor", "region": p["region"], "reasons": list(p["reasons"])}
+        {"type": "referral", "to": "physiotherapist_or_doctor", "region": p["region"], "reasons": list(p["reasons"]),
+         **({"eased": True} if p.get("eased") else {})}
         for p in x.pain_referrals))
 
 

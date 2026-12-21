@@ -972,14 +972,17 @@ class Computed:
 
 def pain_referrals(active: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
     """One referral per region named in a reply (None: no body part was given), with every reason any of its pains
-    gives and the reports behind it (the stored referral's based_on)."""
+    gives and the reports behind it (the stored referral's based_on). eased: every one that got worse has gone down
+    since, so it is not "getting worse"; the referral stays (decided 21 Dec)."""
     out: dict[str | None, dict[str, Any]] = {}
     for a in active:
         if reasons := health.referral_reasons(a, now):
-            o = out.setdefault(health.display_region(a["region_said"]), {"reasons": set(), "report_ids": []})
+            o = out.setdefault(health.display_region(a["region_said"]), {"reasons": set(), "report_ids": [], "eased": []})
             o["reasons"] |= set(reasons)
+            o["eased"] += [bool(a.get("eased"))] if "worse" in reasons else []
             o["report_ids"] += [i for i in a["report_ids"] if i not in o["report_ids"]]
-    return [{"region": r, "reasons": sorted(o["reasons"]), "report_ids": o["report_ids"]} for r, o in out.items()]
+    return [{"region": r, "reasons": sorted(o["reasons"]), "report_ids": o["report_ids"],
+             **({"eased": True} if o["eased"] and all(o["eased"]) else {})} for r, o in out.items()]
 
 
 async def s5_compute(conn: asyncpg.Connection, user_id: UUID, today: date, experience: str | None,

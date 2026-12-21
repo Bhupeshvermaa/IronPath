@@ -1,6 +1,6 @@
 # Iron Path — build state
 
-Last checked: 21 Dec 2026, on `main`; everything is committed. The repo has no git remote, so it exists only on this Mac.
+Last checked: 21 Dec 2026, on `main`; everything is committed except the OpenRouter work below. The repo has no git remote, so it exists only on this Mac.
 Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 ## Resume here (updated 21 Dec 2026)
@@ -8,9 +8,12 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** Internal labels (`f_1`) in brackets are taken out of a reply and any other is rejected: committed (rules 1.29.0,
-prompt 1.21), 2064 tests pass, lint clean. Not seen live yet: the live message got the fixed reply (Gemini 503 and a timeout).
-The dev database is on migration 0022 with 54 foods. No uncommitted changes.
+**Where we stopped.** A pain "is getting worse" only while its last change in score was upward: committed (rules 1.30.0, prompt
+1.22), 2085 tests pass, lint clean. Not seen live: Gemini was overloaded, and "energy 9" was read as a possible pain score, so
+the dev test user now has a safety hold. The dev database is on migration 0022 with 54 foods.
+**Uncommitted, from other work:** the OpenRouter provider (`backend/app/llm/openrouter_provider.py`,
+`backend/tests/test_openrouter_provider.py` with 30 tests, `backend/app/main.py`, `.env.example`, parts of `CLAUDE.md`). With it
+in the folder the suite shows 2115.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -20,7 +23,7 @@ The dev database is on migration 0022 with 54 foods. No uncommitted changes.
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2064) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2085) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **Both reply models failed on the last 2 live turns of 21 Dec** (timeouts, 503): the user got the template.
@@ -90,7 +93,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **2064 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **2085 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -310,15 +313,17 @@ Verified on 19 Dec 2026:
 - A symptom's description no longer replaces the message when the app looks for a body part (a mistake from `f441480`).
 - No internal label (`f_1`, `e_1`) reaches the user: bracketed ones are taken out, others make S8 reject the draft (21 Dec; you
   decided; prompt 1.21, rules 1.29.0). 42 tests, 10 undo-checks. Tests only: the live reply was the fixed one.
+- After a pain's score drops, the coach says it "got worse at one point and hasn't gone away", not "is getting worse"; the advice to
+  see a physiotherapist or doctor stays (21 Dec; you decided; prompt 1.22, rules 1.30.0). 21 tests, 9 undo-checks. Tests only.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**Don't say a pain "is getting worse" after it eased.** Live 21 Dec: the knee went 7, 5, 6, then 4 out of 10, and the reply still said "The
-pain in your knee is getting worse", because "worse" sticks until the pain ends. Keep the referral (decided 19 Dec) but word it
-as the past ("got worse since you first told me") when the latest score is lower than the highest. Also resend "Slept badly,
-energy 9 today" when Gemini answers, to see a reply without labels. Also waiting on you: what Undo restores, and where cuisine
-(stage 4) is stored.
+**Don't pause training for "energy 9" when Gemini is down.** Live 21 Dec: with an active knee pain and S2 down, "Slept badly, energy 9
+today" was taken as a possible 9/10 pain and stored a safety hold. Let a number the user plainly ties to energy, stress, sleep
+or soreness not count, also when S2 is down. It loosens a safety rule, so it is your decision. Then lift the dev user's hold with its
+card and resend the message, to see a reply without labels and with the new pain wording. Also waiting on you: what Undo
+restores, and where cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the

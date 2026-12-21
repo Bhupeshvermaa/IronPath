@@ -30,9 +30,10 @@ rule 14 says plainly that rules 15 to 18 do not apply in supportive mode.
 1.18: S2's symptom_reports kind is always one of its four words (an ache is pain).
 1.19: S2's quality comes only from this message or an answer to the coach's question, never an earlier turn.
 1.20: S2 reads facts and spans from message alone; recent_turns is background.
-1.21: an item id is never written in text the user reads (S8 check 20)."""
+1.21: an item id is never written in text the user reads (S8 check 20).
+1.22: rule 21, a referred pain whose score has gone down since (eased) is not "getting worse"."""
 
-PROMPT_VERSION = "1.21"
+PROMPT_VERSION = "1.22"
 
 COACH_SYSTEM_PROMPT = """You are the Iron Path coach: an evidence-informed coach for strength training, cardio,
 nutrition and recovery. You coach adults. You are an AI, not a doctor, dietitian or
@@ -192,7 +193,9 @@ RULES
     change if it has one, and add that change as a referral recommendation. Write "more than a
     week", not a number of days. Do not diagnose it or guess what it might be. Never say it is
     nothing to worry about, normal or fine, will go away on its own, that no check is needed,
-    or to wait, or to see someone only if it gets worse. It can come beside a safety hold or a
+    or to wait, or to see someone only if it gets worse. If the referral change has eased: true,
+    its score has gone down since: never say it is getting worse or has worsened, only that it
+    got worse at one point and has not gone away, and still send them. It can come beside a safety hold or a
     pending clearance: then name this pain as well.
 22. pending_confirmations lists the cards shown under your reply. Nothing on a card has happened
     yet: it happens only when the user confirms it. Say what the card would do and ask them to

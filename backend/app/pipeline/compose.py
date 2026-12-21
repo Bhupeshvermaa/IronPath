@@ -282,6 +282,8 @@ def relief_card(gate_level: str, told: set[Any], active: list[dict[str, Any]],
 
 REFERRAL_WHY = {("lasting",): "has lasted more than a week", ("worse",): "is getting worse",
                 ("lasting", "worse"): "has lasted more than a week and is getting worse"}
+REFERRAL_WHY_EASED = {("worse",): "got worse at one point and hasn't gone away",
+                      ("lasting", "worse"): "has lasted more than a week and got worse at one point"}
 
 
 def _pain_in(region: str | None) -> str:
@@ -292,11 +294,16 @@ def _pain_in(region: str | None) -> str:
     return f"The pain in your {region}"
 
 
+def _referral_why(change: dict[str, Any]) -> str:
+    why = REFERRAL_WHY_EASED if change.get("eased") else REFERRAL_WHY
+    return why.get(tuple(change.get("reasons") or ()), "needs a closer look")
+
+
 def referral_line(d: DomainDecision) -> str:
     """One sentence per region: "The pain in your left knee has lasted more than a week, so please have a
     physiotherapist or doctor look at it." Nothing about swaps: under a hold or a pending clearance there are none."""
     return " ".join(
-        f"{_pain_in(c.get('region'))} {REFERRAL_WHY.get(tuple(c.get('reasons') or ()), 'needs a closer look')}, so "
+        f"{_pain_in(c.get('region'))} {_referral_why(c)}, so "
         "please have a physiotherapist or doctor look at it." for c in d.proposed_changes)
 
 

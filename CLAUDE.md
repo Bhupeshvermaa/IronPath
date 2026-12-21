@@ -8,7 +8,7 @@ prompt wording or provider details, the code is newer. README.md covers setup, l
 guarantees.
 
 ## Architecture in one breath
-- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.21).
+- Layer A: versioned prompts in `backend/app/llm/prompts.py` (prompt_version 1.22).
 - Layer B: PostgreSQL structured memory (`db/migrations/`), RLS on every user table.
 - Layer C: chat pipeline S0–S10 in `backend/app/pipeline/orchestrator.py`:
   S0 ingest → S1 safety pre-flag → S2 extract (LLM fast tier) → safety gate → S3 record
@@ -78,6 +78,8 @@ guarantees.
   "wait and see" and "see a physio if it gets worse"; check 7 bars guessed diagnoses ("sounds like tendinitis").
   With no referral decision the text may still suggest a physiotherapist or doctor (decided 21 Dec: early advice is
   cautious); only the recommendation needs S6's decision.
+  "Is getting worse" is said only while the last change in score was upward (decided 21 Dec; `active_pain`'s `eased`, prompt rule 21):
+  after a drop the referral stays and says the pain "got worse at one point and hasn't gone away".
   S9 stores one active `referral` recommendation per region (based on the pain reports), replaces only that region's,
   and expires it when the pain ends. Chest, head and belly pain are not referred here (S1 and the hold handle them).
 - **A symptom report's type is corrected right after S2** (decided 21 Dec; `stages.with_known_kinds`,
@@ -186,7 +188,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 2064 passing when both are set.
+  Expect 2085 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.

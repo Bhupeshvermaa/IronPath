@@ -232,7 +232,8 @@ def active_pain(reports: list[dict[str, Any]], constraints: list[dict[str, Any]]
     entries: dict[tuple[str, str | None, Any], dict[str, Any]] = {}
     # movements told with an unclear pain ("my back hurts when I bend"), kept for its answer ("sharp", "6/10")
     pending: dict[tuple[str, str | None, Any], dict[str, Any]] = {}
-    # per entry: since (when the pain still active was first told), worse (see REFERRAL_AFTER), report_ids
+    # per entry: since (when the pain still active was first told), worse (see REFERRAL_AFTER), eased (its last change
+    # in score was down: the reply may not say it is getting worse; decided 21 Dec), report_ids
     run: dict[tuple[str, str | None, Any], dict[str, Any]] = {}
 
     def ended_by_resolve(k: tuple[str, str | None, Any], at: Any) -> bool:
@@ -265,6 +266,8 @@ def active_pain(reports: list[dict[str, Any]], constraints: list[dict[str, Any]]
                 worse = n is not None and any(
                     e[0] in covered and _sides_meet(side, e[1]) and entries[e]["intensity"] is not None
                     and entries[e]["intensity"] < n for e in live)
+                had = entries[k]["intensity"] if before else None
+                eased = n < had if None not in (n, had) and n != had else bool(before and before["eased"])
                 onsets = [o for o in (r.get("onset"), *(
                     c.get("onset") for c in constraints
                     if (r["lineage"] is not None and c["lineage"] == r["lineage"]) or (
@@ -273,7 +276,7 @@ def active_pain(reports: list[dict[str, Any]], constraints: list[dict[str, Any]]
                         and _sides_meet(side, region_side(c["region"]))))) if o is not None]
                 began = min([r["told_at"], *onsets])
                 run[k] = {"since": min(before["since"], began) if before else began,
-                          "worse": bool(before and before["worse"]) or worse,
+                          "worse": bool(before and before["worse"]) or worse, "eased": eased,
                           "quality": quality or (before["quality"] if before else None),
                           "movements": _union(before["movements"] if before else [], said),
                           "report_ids": [*(before["report_ids"] if before else []), r.get("id")]}
@@ -290,6 +293,8 @@ def active_pain(reports: list[dict[str, Any]], constraints: list[dict[str, Any]]
             if quality is None and n and run[e]["quality"] in FLAGGING_QUALITIES:     # "it's 3/10 now": still sharp
                 entries[e] = {**entries[e], "intensity": n}
                 run[e]["worse"] = run[e]["worse"] or (old is not None and n > old)
+                if old is not None and n != old:
+                    run[e]["eased"] = n < old
                 run[e]["movements"] = _union(run[e]["movements"], r.get("movements"))
                 run[e]["report_ids"].append(r.get("id"))
             elif n is None and old is not None and old >= PAIN_FLAG_FROM:
