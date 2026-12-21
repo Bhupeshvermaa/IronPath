@@ -49,15 +49,19 @@ class Exercise:
     tags: frozenset[str]
     primary: frozenset[str]
     secondary: frozenset[str]
+    key: str = ""
+    load_type: str = ""                  # external | bodyweight | timed | band
+    id: Any = None
 
 
-SELECT = ("SELECT name, movement_pattern, equipment, level, contraindication_tags, primary_muscles, secondary_muscles "
+SELECT = ("SELECT id, library_key, load_type, name, movement_pattern, equipment, level, contraindication_tags, primary_muscles, secondary_muscles "
           "FROM exercises ORDER BY name")
 
 
 def from_row(r: Any) -> Exercise:
     return Exercise(r["name"], r["movement_pattern"], frozenset(r["equipment"]), r["level"],
-                    frozenset(r["contraindication_tags"]), frozenset(r["primary_muscles"]), frozenset(r["secondary_muscles"]))
+                    frozenset(r["contraindication_tags"]), frozenset(r["primary_muscles"]), frozenset(r["secondary_muscles"]),
+                    r["library_key"], r["load_type"], r["id"])
 
 
 def home_kit(told: Any) -> list[str]:

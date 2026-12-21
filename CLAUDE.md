@@ -211,6 +211,12 @@ guarantees.
   `change_equipment`): the payload holds only `training_location` (gym, home, both) or only `equipment`, and `apply_confirmation` refuses anything
   else. A place is never stored as equipment (`library.place`); a gym leaves the home list saved. An unclear place is asked about, and no card
   comes when nothing would change. An equipment card replaces the whole list, and its text says so.
+- **The plan generator is fixed rules** (decided 22 Dec; `domain/plan.py`, `GET`/`POST /plan/training`): no model, the same facts give the same week,
+  saved as a `proposed` `workout_plans` row; weights stay blank. Exercises come only from `library.allowed()`; a movement with nothing left is
+  left out and said, never filled. GET builds it again and shows no plan when the facts no longer give it (`outdated`). No plan during a hold, a
+  pending clearance, pregnancy (†) or a pain or injury no tag covers. Pain is `active_pain` plus, until resolved, the movements the user named and
+  the region of an injury with none named (†). Beginners get at most 4 days, others 6. † Templates, `ORDER` (every `library_key` once), sets,
+  reps, rest and times are for expert sign-off. No `recommendations` row for a plan until the start flow exists (the accept trap).
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -244,7 +250,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 2748 passing when both are set.
+  Expect 2786 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -312,7 +318,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The client app (and CORS), re-extraction job for `s2_status='failed'` turns, plan generation, adjusting targets and starting the plan, workout
+The client app (and CORS), re-extraction job for `s2_status='failed'` turns, adjusting targets and starting the plan, workout
 logger and meal endpoints, weekly review job, the dashboard's Today, Food and Week cards, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until

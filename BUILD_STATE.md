@@ -8,8 +8,8 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then go on with onboarding stage 6 (Next Up) from the agreed plan, one slice at a time, and wait for my go.
 
-**Where we stopped.** The "I train at the gym now" card is fixed and committed (0025, rules 1.42.0, prompt 1.24), 2748 tests pass, the dev database
-is on migration 0025 with 54 foods. Stage 6 slices 1 and 2 are `903c9aa` and `2b8b17a`. Next is slice 3, the plan generator. S2/S8 chat polish is paused (Later):
+**Where we stopped.** Stage 6, slice 3 (the plan generator) is built and committed (rules 1.43.0), 2786 tests pass, the dev database is on
+migration 0025 with 54 foods. The training place card is `63b2afe`. Next is slice 4, adjust and start. S2/S8 chat polish is paused (Later):
 only a real data-loss or safety bug reopens it. No more free-tier model benchmarking (Gemini's free tier; the OpenRouter key
 expires on 22 Dec at 19:16): core v0.9 work uses `IRONPATH_LLM=dev`. You are switching it in
 `backend/.env`; at the last check the server still said `provider=gemini`. `134e6d0` is pushed.
@@ -22,7 +22,7 @@ expires on 22 Dec at 19:16): core v0.9 work uses `IRONPATH_LLM=dev`. You are swi
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2748) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2786) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **No live proof that a real model reports the training place** as prompt 1.24 asks (scripted tests only; you decided 22 Dec to skip live calls).
@@ -105,7 +105,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **2748 passed** (22 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **2786 passed** (22 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -342,6 +342,8 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
+- Plan generator (22 Dec; you decided; rules 1.43.0, no migration): `GET`/`POST /plan/training`, `backend/app/domain/plan.py`. 38 tests, one of them over 7,056
+  combinations of level, days, time, goal, kit and pain; 30 undo-checks; made over the API on the dev server.
 - Training place card (22 Dec; you decided; 0025, rules 1.42.0, prompt 1.24): "I train at the gym now" changes `training_location` and keeps the home
   equipment list; `stages._setup_card`, `library.place`, S8 check 18. `backend/tests/test_training_place.py`, 24 undo-checks, one card confirmed over the API.
 - Exercise library (22 Dec; you decided; 0024, rules 1.41.0): 48 exercises, `backend/app/domain/library.py` (what a user may be given) and
@@ -366,7 +368,8 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
    `condition` or `medication_flag`, where chat gives no change in diet; you decided 22 Dec to keep it and let the dietitian review it), no deficit under BMI 18.5. No step target or fibre yet.
 2. **Exercise library:** built 22 Dec (Built & Working). For the physiotherapist (†): every pain tag; which presses are safe with shoulder,
    elbow, wrist or hand pain (today none); a tag for pain outside the 11 regions (shin, hamstring), which allows no exercise until then.
-3. **Plan generator:** fixed rules, no model; filtered by equipment, level and pain; says what was left out; starting weights blank.
+3. **Plan generator:** built 22 Dec (Built & Working). For the experts (†): session templates, exercise order, sets, reps, rest, no plan in pregnancy,
+   and shoulder pain with no equipment, which leaves only leg and core work.
 4. **Adjust and start:** this slice writes the first `recommendations` row for targets, and `GET /plan/assessment` must learn the started state. `POST /plan/targets/adjust`, `POST /plan/start` (plan and targets active together). Close the trap in
    `POST /recommendations/{id}/respond`: accept must not mark a plan or target recommendation `active` outside the atomic start.
 

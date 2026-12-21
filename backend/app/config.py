@@ -104,7 +104,8 @@ class Settings:
     # 1.40.0: targets never round below the floor; gentler or no deficit for health reasons (stage 6)
     # 1.41.0: the exercise library's filter and swap by equipment, level and pain (0024)
     # 1.42.0: a card for where the user trains, apart from home equipment (0025); S8 check 18 reads location claims
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.42.0"))
+    # 1.43.0: the plan generator (domain/plan.py, stage 6 slice 3)
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.43.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))
