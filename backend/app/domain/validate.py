@@ -12,7 +12,7 @@ from __future__ import annotations
 import copy
 import re
 from dataclasses import dataclass, field
-from typing import Any, Iterator
+from typing import Any, Iterable, Iterator
 
 from .decide import HOLD_DOMAINS
 from . import allergens
@@ -25,8 +25,21 @@ UNIT = (r"(?:kg|lbs?|cm|kcals?|g|h|hrs?|hours?|min|mins|minutes|%|/10|/5|mg|mcg|
         r"|capsules?|caps|tablets?|tabs?|scoops?|sachets?|drops?)")
 # "5 out of 10", "5/10": a score and its scale. Citing a symptom, only the score is a claim (1.16.0).
 SCORE_OF_TEN = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s*(?:/|out\s+of)\s*10(?![\d.]*\d)", re.I)
+# "2 out of 5", "2/5", "2 of 5": an energy, stress or sleep quality score (1.35.0), unless a counted word follows ("3 of 5 sets")
+SCORE_OF_FIVE = re.compile(
+    r"(?<![\w./])(\d+(?:\.\d+)?)\s*(?:/|(?:out\s+)?of)\s*5(?![\d.]*\d)(?!\s*/)(?!\s*(?:%|(?:(?:planned|working|weekly|training|gym|rest|"
+    r"hard|easy|full|main)\s+)*(?:sets?|reps?|sessions?|workouts?|days?|nights?|weeks?|hours?|hrs?|minutes?|mins?|times|meals?|"
+    r"exercises?|servings?|kgs?|lbs?|km|steps?|runs?|walks?|weigh-ins?|entries|logs?)\b))", re.I)
+# † What a score of five is about, by the words around it; soreness and pain have other scales, so they never match one
+_SCORED = {
+    "energy": r"energy|energi[sz]ed", "stress": r"stress(?:ed)?",
+    "sleep_quality": r"sleep\s+quality|quality\s+of\s+(?:your\s+)?sleep|(?<!hours of )(?:sleep|slept)(?!\s+(?:for\s+)?(?:only\s+|just\s+|about\s+)*\d)",
+    "": r"pains?|painful|sore(?:ness)?"}
+SCORED_WORD = re.compile("|".join(rf"(?P<{k or 'other'}>\b(?:{w})\b)" for k, w in _SCORED.items()), re.I)
+SCORED_AFTER = re.compile(rf"\s*(?:for|on|in)\s+(?:your\s+|the\s+)?(?={SCORED_WORD.pattern.replace('?P<', '?P<a_')})", re.I)
 QUANTITY_PATTERNS = [
     SCORE_OF_TEN,
+    SCORE_OF_FIVE,
     re.compile(rf"(?<![\w.])\d[\d,]*(?:\.\d+)?\s*{UNIT}(?![a-z])", re.I),
     re.compile(r"(?<![\w.])\d+(?:\.\d+)?\s*[x×]\s*\d+", re.I),
     re.compile(r"\bRIR\s*\d+", re.I),
@@ -393,6 +406,35 @@ def quantities(text: str) -> list[str]:
             if not any(s <= m.start() < e for s, e, _ in found):
                 found.append((m.start(), m.end(), m.group(0)))
     return [q for _, _, q in sorted(found)]
+
+
+def scores_of_five(text: str) -> list[tuple[str, float, str | None]]:
+    """(the words, the score, what it is about) for each score of five: energy, stress, sleep_quality, "other" (never on
+    this scale) or None when the sentence names none. "2/5 for energy" binds forward, else the last word before it."""
+    out: list[tuple[str, float, str | None]] = []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n", text):
+        start, found = 0, list(SCORE_OF_FIVE.finditer(sentence))
+        for i, m in enumerate(found):
+            after = SCORED_AFTER.match(sentence, m.end())
+            before = list(SCORED_WORD.finditer(sentence, start, m.start()))
+            end = found[i + 1].start() if i + 1 < len(found) else len(sentence)
+            later = SCORED_WORD.search(sentence, m.end(), end)
+            if after:
+                about = next(k for k, v in after.groupdict().items() if v is not None)[2:]
+                start = SCORED_WORD.search(sentence, m.end()).end()
+            else:
+                hit = before[-1] if before else later
+                about = hit.lastgroup if hit else None
+                start = m.end()
+            out.append((m.group(0), float(m.group(1)), about))
+    return out
+
+
+def _five_values(items: Iterable[dict[str, Any]], about: str | None) -> set[float]:
+    """The stored scores a score of five may repeat: the named one's, or any of the three when none is named."""
+    names = ("energy", "stress", "sleep_quality") if about is None else (about,)
+    return {float(i["value"][n]) for i in items if i.get("type") == "recovery_log" and isinstance(i.get("value"), dict)
+            for n in names if isinstance(i["value"].get(n), (int, float))}
 
 
 def _strings(obj: Any) -> Iterator[str]:
@@ -865,6 +907,9 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
         nq = _norm(q)
         if not any(nq in _norm(c.get("text", "")) or _norm(c.get("text", "")) in nq for c in claims):
             v.append(f"UNGROUNDED: '{q}'")
+    for said, score, about in dict.fromkeys(x for t in texts for x in scores_of_five(t)):
+        if score not in _five_values(pv.items.values(), about):            # cited as a bare "4" or not: the text is what is read
+            v.append(f"MISMATCH: '{said}' is not a score the user gave" + (f" for {about.replace('_', ' ')}" if about in _SCORED else ""))
     for c in claims:
         ref, text = c.get("ref"), c.get("text", "")
         item = pv.items.get(ref)
@@ -872,7 +917,12 @@ def validate(resp: dict[str, Any], pv: PacketView) -> ValidationResult:
             v.append(f"UNKNOWN_ALIAS: {ref}")
             continue
         scored = item.get("type") == "symptom" and SCORE_OF_TEN.search(text)
-        nums = _numbers(SCORE_OF_TEN.sub(r"\1", text) if scored else text)
+        fives = scores_of_five(text)
+        if any(n not in _five_values([item], about) for _, n, about in fives):
+            v.append(f"MISMATCH: '{text}' vs {ref}")
+            continue
+        text_left = SCORE_OF_FIVE.sub(" ", text) if fives else text
+        nums = _numbers(SCORE_OF_TEN.sub(r"\1", text_left) if scored else text_left)
         targets = _item_numbers(item)
         if scored and not targets:                         # the user gave no score, so none can be cited
             v.append(f"MISMATCH: '{text}' vs {ref}")

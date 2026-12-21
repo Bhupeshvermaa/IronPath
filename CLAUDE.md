@@ -121,6 +121,10 @@ guarantees.
   apart by the words beside each number. Any other score is left out, the rest of the log is stored, and the coach asks "How is
   your energy, from 1 to 5?" (`WELLNESS_QUESTIONS`). The 9 check runs before this and sees the user's own number. † A row in
   `tests/test_wellness_scale.py` for every change.
+- **A score of five is the user's own** (decided 21 Dec; `validate.scores_of_five`, S8 checks 2 and 3): "2 out of 5", "2/5" and "2 of 5" are
+  read as energy, stress or sleep quality, whichever the sentence names (none named: any of the three), and must be a stored score with its
+  source noted. Never matched with sleep hours, pain or soreness. "3 of 5 sets" is no score. Scores in words are not read. † Word lists: a row
+  in `tests/test_score_of_five.py` for every change.
 - **No internal label in anything the user reads** (decided 21 Dec; S8 check 20 `LABEL_IN_TEXT`): ids in brackets of their own
   ("chest pain [f_1]") are taken out of every visible text and the claims' quotes before S8 (`validate.without_labels`, in
   `s7_compose`); an id anywhere else ("based on e_1") is rejected. The server's pending question is never changed. Reason codes
@@ -206,7 +210,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 2324 passing when both are set.
+  Expect 2363 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
