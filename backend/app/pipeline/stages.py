@@ -1077,9 +1077,41 @@ async def _session_progressions(conn, user_id: UUID, session_id: UUID, experienc
 
 # ---------- S6 ----------
 
+RECOVERY_OR_TRAINING = {"recovery_logs", "cardio_sessions"}      # the tables chat stores such facts in
+
+
+def advice_said(decisions: list[dict[str, Any]]) -> set[tuple[str, ...]]:
+    """The pain advice in some stored decisions: each movement to swap, and each reason to see someone per region."""
+    out: set[tuple[str, ...]] = set()
+    for c in (c for d in decisions for c in d.get("proposed_changes") or []):
+        if c.get("type") == "substitution":
+            out.add(("swap", c.get("pattern")))
+        elif c.get("type") == "referral":
+            out |= {("see", c.get("region"), why) for why in c.get("reasons") or []}
+    return out
+
+
+async def pain_advice_due(conn: asyncpg.Connection, user_id: UUID, comp: Computed, rec: Recorded, today: date, tz: str,
+                          paused: bool) -> bool:
+    """Should this reply give the active pain's advice, whatever S2 called the message (decided 21 Dec 2026)? Yes when
+    the message told something about recovery or training, or when some of it is in none of today's chat replies (the
+    user's own day). paused: a safety hold or a pending clearance, when only the advice to see someone can be given."""
+    due = {("see", p["region"], why) for p in comp.pain_referrals for why in p["reasons"]}
+    if not paused:
+        due |= {("swap", p) for p in comp.pain_flags}
+    if not due:
+        return False
+    if any(r["table"] in RECOVERY_OR_TRAINING for r in rec.receipts) or set(WELLNESS_QUESTIONS.values()) & set(rec.clarifications):
+        return True
+    rows = await conn.fetch("SELECT domain_decisions FROM coaching_events WHERE user_id = $1 AND trigger_type = 'chat' "
+                            "AND occurred_at >= $2", user_id, datetime.combine(today, datetime.min.time(), ZoneInfo(tz)))
+    return bool(due - advice_said([d for r in rows for d in r["domain_decisions"] or []]))
+
+
 def s6_decide(intents: list[str], gate: safety.GateResult, comp: Computed, rec: Recorded,
               weekly: dict[str, Any] | None = None, *, safety_hold: bool, nutrition_mode: str,
-              clearance_pending: bool, ed: eating.EdGate = eating.NO_SIGNAL) -> list[DomainDecision]:
+              clearance_pending: bool, ed: eating.EdGate = eating.NO_SIGNAL,
+              advice_due: bool = False) -> list[DomainDecision]:
     """safety_hold, nutrition_mode and clearance_pending have no default on purpose: a caller that forgets one must fail,
     not ignore the hold or give a supportive user standard nutrition rules (the weekly review's
     calorie target_change included).
@@ -1092,7 +1124,7 @@ def s6_decide(intents: list[str], gate: safety.GateResult, comp: Computed, rec: 
                      progressions=comp.progressions, nutrition_mode=nutrition_mode, eating_signal=ed.signal,
                      compensatory_exercise=ed.signal and ed.compensatory_exercise,
                      pain_referrals=comp.pain_referrals, symptom_reported=rec.symptom_reported,
-                     pain_unclear=rec.pain_unclear)
+                     pain_unclear=rec.pain_unclear, pain_advice_due=advice_due)
     if "progress_question" in intents and (comp.trend is None or comp.trend.status != "ok"):
         x.insufficient.add("nutrition")
     if weekly:

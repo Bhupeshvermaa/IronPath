@@ -125,6 +125,11 @@ guarantees.
   ("chest pain [f_1]") are taken out of every visible text and the claims' quotes before S8 (`validate.without_labels`, in
   `s7_compose`); an id anywhere else ("based on e_1") is rejected. The server's pending question is never changed. Reason codes
   and field names in a reply are not covered.
+- **Active pain advice comes once a day and with every training or recovery message** (decided 21 Dec; `stages.pain_advice_due` →
+  S6 `pain_advice_due`): due when the message stored a recovery or cardio fact (or a sleep, energy or stress question is asked), whatever
+  S2 called it, or when a swap or a referral reason is in none of today's chat replies (the user's own day). During a hold or a
+  pending clearance only the referral can be due; an eating signal goes first. With a pain active the template says "Got it.",
+  never that the plan stays as it is.
 - **The server asks its own question** (decided 21 Dec; `compose.with_server_question`, in `s7_compose` before S8): a waiting question is put in
   the draft in the server's words, whatever the model wrote there, and a copy standing as its own sentence leaves the message.
   S8's `PENDING_CLARIFICATION_NOT_ASKED` stays as a safety net.
@@ -194,7 +199,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 2208 passing when both are set.
+  Expect 2223 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.

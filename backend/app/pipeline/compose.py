@@ -348,14 +348,14 @@ def fallback_reply(decisions: list[DomainDecision], question: str | None, *,
                    safety_hold: bool, lift_offered: bool = False, clearance_offered: bool = False,
                    supportive: bool = False, other_cards: int = 0,
                    signal: bool = False, exit_status: str | None = None,
-                   unread: bool = False) -> dict[str, Any]:
+                   unread: bool = False, pain_active: bool = False) -> dict[str, Any]:
     """safety_hold: say so in every fallback; "your plan stays as it is" would contradict the hold.
     lift_offered: this turn carries a lift_hold card, so point at it instead of at a doctor.
     clearance_offered: this turn carries a confirm_clearance card (a PAR-Q+ yes); point at it.
     other_cards: how many cards without a text of their own (OWN_CARD_TEXT) this turn carries; point at them.
     supportive: nutrition_mode is (or becomes) supportive; signal: this turn carries a disordered-eating
     signal (the support card is shown); unread: something in the message was lost and is asked about, so never
-    "Got it"; exit_status: stages.end_supportive_cards' answer to a request
+    "Got it"; pain_active: some exercises are swapped, so small talk never hears that the plan stays; exit_status: stages.end_supportive_cards' answer to a request
     to see calorie targets again."""
     both = safety_hold and lift_offered and clearance_offered
     lines = [BOTH_CARDS_TEXT if both else LIFT_TEXT if lift_offered else HOLD_TEXT] if safety_hold else []
@@ -379,7 +379,8 @@ def fallback_reply(decisions: list[DomainDecision], question: str | None, *,
     own_card = lift_offered or clearance_offered or (supportive and exit_status == "card_offered")
     if other_cards:
         lines.append(EXTRA_CARD_TEXT if own_card else CARD_TEXT if other_cards == 1 else CARDS_TEXT)
-    text = " ".join(lines) or ("I haven't changed your plan." if unread else "Got it. Your plan stays as it is for now.")
+    text = " ".join(lines) or ("I haven't changed your plan." if unread else "Got it." if pain_active else
+                              "Got it. Your plan stays as it is for now.")
     clearance = any(d.reason_codes[:1] == ("CLEARANCE_PENDING",) for d in decisions)
     referral = any(d.domain == "referral" for d in decisions)
     return {"message_markdown": text,

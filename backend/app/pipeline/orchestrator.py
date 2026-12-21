@@ -249,9 +249,12 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
             await d.status.emit(eid, "context_ready")
 
             # S6
+            clearance = bool(pkt.guards.get("clearance_pending"))
+            async with user_tx(d.db.engine, user_id) as conn:
+                due = await stages.pain_advice_due(conn, user_id, comp, rec, today, tz, paused=held or clearance)
             decisions = stages.s6_decide(intents, gate, comp, rec, safety_hold=held,
                                          nutrition_mode=pkt.user["nutrition_mode"],
-                                         clearance_pending=bool(pkt.guards.get("clearance_pending")), ed=ed)
+                                         clearance_pending=clearance, ed=ed, advice_due=due)
             decisions = stages.with_eating_codes(decisions, ed)
             pkt.decisions = [x.as_dict() for x in decisions]
             for x in decisions:                      # the rules engine's numbers become citable RULE items
@@ -295,7 +298,8 @@ async def run_chat_turn(d: Deps, user_id: UUID, text: str, idempotency_key: str,
                         clearance_offered=any(c["kind"] == "confirm_clearance" for c in rec.confirmations),
                         other_cards=sum(c["kind"] not in OWN_CARD_TEXT for c in rec.confirmations),
                         supportive=pkt.supportive, signal=ed.signal, exit_status=exit_status,
-                        unread=rec.pain_unclear or bool(ex is not None and ex._unread)), True
+                        unread=rec.pain_unclear or bool(ex is not None and ex._unread),
+                        pain_active=pkt.pain_active), True
 
             # S9 + S10
             await d.status.emit(eid, "writing")

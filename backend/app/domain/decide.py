@@ -59,6 +59,7 @@ class DecideInputs:
     pain_referrals: list[dict] = field(default_factory=list)     # {"region", "reasons"}: pain that needs a professional
     symptom_reported: bool = False                               # this message recorded a pain or symptom report
     pain_unclear: bool = False                                   # a pain told now was lost or has no known body part
+    pain_advice_due: bool = False                                # active pain advice to give now (stages.pain_advice_due)
 
 
 def domains_for(intents: list[str]) -> list[str]:
@@ -79,6 +80,8 @@ def _domains(x: DecideInputs) -> list[str]:
     if x.compensatory_exercise:
         out.add("cardio")
     if x.symptom_reported or x.pain_unclear:      # "my knee is 8/10 now" tagged only `general`: the swap and any referral still follow
+        out.add("training")
+    if x.pain_advice_due and not x.eating_signal:  # an eating signal goes first; the advice stays due for the next message
         out.add("training")
     return sorted(out)
 

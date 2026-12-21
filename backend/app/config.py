@@ -94,7 +94,8 @@ class Settings:
     # 1.30.0: a referred pain "is getting worse" only while the last change in its score was upward
     # 1.31.0: with S2 down, a 9 plainly given as energy, stress or sleep quality is not a possible pain score
     # 1.32.0: the server puts its waiting question in the draft; leaving it out no longer rejects a reply
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.32.0"))
+    # 1.33.0: active pain advice once a day and with every training or recovery message, whatever S2 called it
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.33.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))
