@@ -124,10 +124,12 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 1557 passing when both are set.
+  Expect 1569 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
+- Dev chat page (only with `IRONPATH_DEV_AUTH=1`, else 404): http://127.0.0.1:8000/dev/chat (`backend/app/dev/`). Clients read the
+  reply stream with `fetch` and the bearer token (decided 21 Dec), never `EventSource` or a token in the URL.
 - Lint: `.venv/bin/python -m pyflakes app tests` (install pyflakes into .venv if missing).
 - Server: `.venv/bin/uvicorn app.main:app --reload`. `app/config.py` loads `backend/.env`
   itself; variables exported in the shell override it. If a .env change doesn't show up in

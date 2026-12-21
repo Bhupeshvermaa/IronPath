@@ -8,8 +8,8 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** The pain-score fix in the reply checker is done, verified (1557 tests pass, lint clean) and
-committed. The dev database is on migration 0021 with 54 foods. No uncommitted changes.
+**Where we stopped.** The dev chat page (`/dev/chat`) is done, verified (1569 tests pass, lint clean) and committed. The
+dev database is on migration 0021 with 54 foods. No uncommitted changes.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -19,10 +19,13 @@ committed. The dev database is on migration 0021 with 54 foods. No uncommitted c
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1557) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 1569) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
-- **The main reply model can be slow**: `gemini-4-hydrogen` timed out at 11 s on one live turn and took 7 s on the next (21 Dec).
+- **The main reply model is unreliable**: in 3 live turns on 21 Dec `gemini-4-hydrogen` timed out once, gave a 503 then timed
+  out once (the backup answered both) and answered once, in 7 s.
+- **A reply can send the user to a physiotherapist without a referral decision** (seen live 21 Dec, day 3 of a pain). S8
+  refused the model's referral recommendation, but no check covers the same advice in the reply text.
 - **Telling the coach the same weight twice in one day** stores two current weigh-ins (seen live 21 Dec, two separate
   messages). Not checked: whether the trend or the dashboard counts both.
 - **Correcting `local_date` does not move `measured_at`** (or the reverse): a client must send both.
@@ -39,7 +42,8 @@ committed. The dev database is on migration 0021 with 54 foods. No uncommitted c
 All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 - `README.md` (setup, layout, database guarantees), `CLAUDE.md` (rules and commands), `BUILD_STATE.md` (this file).
 - `backend/app/main.py`: FastAPI entry point; checks config at startup and wires the DB, Redis and LLM provider. No
-  frontend yet: a browser sees only `/docs`, `/redoc` and the JSON/SSE endpoints (no CORS, `/` is a 404).
+  client app yet: a browser sees `/docs`, `/redoc`, the JSON/SSE endpoints and `/dev/chat` (no CORS, `/` is a 404).
+- `backend/app/dev/__init__.py` + `backend/app/dev/chat.html`: the local chat page, a test bench (404 without dev sign-in).
 - `backend/app/api/routes.py`: the coach API: `/me`, `/coach/chat`, `/coach/history`, `/coach/stream/{id}` (SSE),
   `/confirmations`, `/memory/items`, `/dashboard`, `/profile` (onboarding), `/facts/{table}/{id}/correct`, `DELETE /facts/{table}/{id}`,
   recommendation responses, `/healthz` (all under `/api/v1`).
@@ -58,7 +62,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
   user table. `db/migrate.py` applies them; `db/dev_service_user.sql` creates the local login role.
 - `db/foods/indian_protein_foods.json` + `db/load_foods.py` + `db/build_foods.py`: the 54-food USDA reference set,
   its loader and its rebuild script.
-- `backend/tests/`: 20 test modules (`test_*.py`, `conftest.py`); `backend/tests/data/s1_labelled.tsv` and
+- `backend/tests/`: 21 test modules (`test_*.py`, `conftest.py`); `backend/tests/data/s1_labelled.tsv` and
   `backend/tests/data/ed_labelled.tsv` are the labelled safety and eating phrase sets.
 - `backend/scripts/`: `create_invite.py`, `gen_secrets.py`, `live_hold_test.sh`, `probe_models.py`, `attempt_stats.sql`.
 - Config and tooling: `.env.example` (template), `backend/.env` (secrets; never read or printed),
@@ -70,7 +74,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **1557 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **1569 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -240,16 +244,17 @@ Verified on 19 Dec 2026:
   card was attached; the stream finished and `/coach/history` returned both messages. The reply text was the template.
 - Pain scores in replies (21 Dec, rules 1.16.0). S8 reads "5 out of 10" or "5/10" citing a symptom as the 5 on its scale;
   a wrong score, one for a pain the user never scored, or an uncited "N out of 10" is refused. 12 tests, 4 undo-checks.
-  Live resend: the main model's own reply passed S8 first time (10 s), but it did not mention the score, so the fix
-  itself is proven by tests only.
+  Proven live: a reply quoting "5 out of 10" passed S8 (from `/dev/chat`, 21 Dec).
+- Dev chat page (21 Dec), `/dev/chat`: email and one-time code, then chat with the reply stream read by `fetch` with the
+  bearer token. Checked in the browser: real sign-in, one live turn (17 s, all five steps), and with a faked stream a
+  dropped connection, split events, HTML shown as text, and a resend with the same key. 12 tests, 3 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**Let a browser open the reply stream.** The browser's `EventSource` cannot send the bearer header that
-`GET /coach/stream/{id}` needs, so no client can stream yet. First your decision: read the stream with `fetch` (no server
-change; recommended to try first) or a short-lived stream ticket. Then the smallest page or test that shows one streamed
-reply. Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
+**Confirm cards on the dev chat page.** The page shows a card's text but has no button. Add Confirm, calling
+`POST /confirmations/{id}` (built and tested), and show the result; check it live with a "a doctor has checked it" or
+"my knee is fine now" message. Waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the
@@ -266,8 +271,7 @@ reply. Also waiting on you: what Undo restores, and where cuisine (stage 4) is s
   "Weigh-in" preference (Screen 1) isn't stored yet.
 - Safety banner wording — `reason_code` may join several codes with commas (`S1_CHEST_PAIN,S1_FAINTING`),
   and a user can have two holds for the same cause; the client should split and group them.
-- Client app and CORS — the queued read endpoints are done; still needs the SSE auth and Undo decisions.
-- SSE auth strategy (EventSource can't send a bearer header) — a decision for you before the client streams.
+- Client app and CORS — the queued read endpoints are done; still needs the Undo decision.
 - "Used for this reply" panel ids (`coaching_events.context_item_ids`) — not in the payload either; decide with the panel design.
 - History in supportive mode — old replies may show calorie figures; whether to hide them is your call.
 - `based_on` ids that are not memory items (past decisions, planned sessions) come back in `missing`

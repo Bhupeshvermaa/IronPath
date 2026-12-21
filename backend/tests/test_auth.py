@@ -513,3 +513,25 @@ async def test_birth_date_must_be_plausible(client, owner):
     old = date(today.year - 99, 1, 1).isoformat()               # 98 or 99: allowed, and nothing was spent above
     assert (await client.post("/api/v1/auth/signup",
                               json=signup_body(code, inv, birth_date=old, email=client.email))).status_code == 201
+
+
+# ---------- the reply stream and the dev chat page (21 Dec: clients read the stream with fetch + bearer) ----------
+
+@needs_db
+async def test_the_reply_stream_opens_only_with_its_owners_token(client, owner):
+    async def new_user(email):
+        r = await client.post("/api/v1/auth/signup", json=signup_body(await code_for(client, email), await invite(owner), email))
+        return r.json()["token"]
+    mine, theirs = await new_user(client.email), await new_user("other-" + client.email)
+    r = await client.post("/api/v1/coach/chat", json={"message": "hi coach", "idempotency_key": "stream-key-1"},
+                          headers=bearer(mine))
+    assert r.status_code == 202
+    url = f"/api/v1/coach/stream/{r.json()['event_id']}"
+    done = await client.get(url, headers=bearer(mine))
+    assert done.status_code == 200 and done.headers["content-type"].startswith("text/event-stream")
+    assert "event: received\n" in done.text and "event: done\n" in done.text
+    again = await client.get(url, headers=bearer(mine))         # a reconnect replays every step from the start
+    assert again.text.replace(": keepalive\n\n", "") == done.text.replace(": keepalive\n\n", "")
+    assert (await client.get(url)).status_code == 401
+    assert (await client.get(url, params={"token": mine})).status_code == 401              # never from the URL
+    assert (await client.get(url, headers=bearer(theirs))).status_code == 404

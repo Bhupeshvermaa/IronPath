@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iron Path dev chat</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; color: #1c1c1c; background: #fff; }
+  form { display: grid; gap: .5rem; margin: 1rem 0; }
+  input, textarea, button { font: inherit; padding: .5rem; }
+  .msg { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #ccc; border-radius: 6px; padding: .75rem; margin: .75rem 0; }
+  .user { background: #eef3f8; }
+  .card { border-left: 4px solid #8a6d00; }
+  .steps, .note { color: #555; font-size: .9rem; }
+  .error { color: #a40000; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>Dev chat</h1>
+<p class="note">Local test page. Use fake data only: messages may go to Gemini. Refreshing signs you out.</p>
+
+<form id="email-form">
+  <label for="email">Email</label>
+  <input id="email" type="email" autocomplete="off" required>
+  <button>Send code</button>
+</form>
+<form id="code-form" hidden>
+  <label for="code">6-digit code (in backend/logs/server.log)</label>
+  <input id="code" inputmode="numeric" pattern="\d{6}" autocomplete="off" required>
+  <button>Sign in</button>
+</form>
+<p id="status" role="status"></p>
+<main id="log"></main>
+<form id="chat-form" hidden>
+  <label for="message">Message</label>
+  <textarea id="message" rows="3" maxlength="4000" required></textarea>
+  <button>Send</button>
+</form>
+<button id="resend" hidden>Send the same message again</button>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const STEPS = { received: "Received", facts_logged: "Facts saved", context_ready: "Context ready",
+                decided: "Decided", writing: "Writing" };
+const RETRIES = 5;
+let token = null;        // memory only: never stored, never in a URL
+let turn = null;         // { text, key }: a resend must reuse both, so nothing is saved twice
+
+function say(text, bad) { $("status").textContent = text; $("status").className = bad ? "error" : ""; }
+function add(cls, text) {
+  const el = document.createElement("div");
+  el.className = cls;
+  el.textContent = text;            // text only: a reply can never run as code
+  $("log").append(el);
+  el.scrollIntoView({ block: "nearest" });
+  return el;
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+async function api(path, options = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = "Bearer " + token;
+  const res = await fetch("/api/v1" + path, { ...options, headers });
+  if (!res.ok) {
+    const detail = (await res.json().catch(() => ({}))).detail;
+    const err = new Error(typeof detail === "string" ? detail : "Request failed (" + res.status + ")");
+    err.status = res.status;
+    throw err;
+  }
+  return res;
+}
+const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body) });
+
+// Reads one connection of the stream. Returns the last event ("done" or "error"), or null if it was cut off.
+async function readStream(eventId, onStep) {
+  const res = await api("/coach/stream/" + eventId);
+  const reader = res.body.getReader(), decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return null;
+    buffer += decoder.decode(value, { stream: true });
+    let end;
+    while ((end = buffer.indexOf("\n\n")) >= 0) {     // a chunk may hold half an event, or several
+      let name = "", data = "";
+      for (const line of buffer.slice(0, end).split("\n")) {
+        if (line.startsWith("event: ")) name = line.slice(7);
+        else if (line.startsWith("data: ")) data += line.slice(6);
+      }
+      buffer = buffer.slice(end + 2);
+      if (!name) continue;                            // ": keepalive"
+      if (name === "done" || name === "error") return { name, payload: JSON.parse(data) };
+      onStep(name);
+    }
+  }
+}
+
+// With fetch, the page has to reconnect by itself. The server replays every step.
+async function follow(eventId) {
+  const steps = add("steps", "Waiting…");
+  for (let attempt = 0; ; attempt++) {
+    const seen = [];
+    try {
+      const last = await readStream(eventId, name => {
+        seen.push(STEPS[name] || name);
+        steps.textContent = seen.join(" → ");
+      });
+      if (last) return last;
+    } catch (err) {
+      if (err.status) throw err;                      // the server answered: reconnecting won't help
+    }
+    if (attempt >= RETRIES) throw new Error("The connection was lost.");
+    steps.textContent = "Connection lost, reconnecting…";
+    await wait(500 * 2 ** attempt);
+  }
+}
+
+function showReply(p) {
+  add("msg coach", p.message_markdown || "(no text)");
+  for (const card of [p.support, p.relief]) if (card && card.text) add("msg card", card.text);
+  for (const c of p.confirmations || []) add("msg card", "Confirm card (not usable here): " + c.summary);
+  if (p.question) add("msg coach", p.question);
+}
+
+function signedOut() {
+  token = null; turn = null;
+  $("chat-form").hidden = $("resend").hidden = true;
+  $("email-form").hidden = false;
+  say("Your session has ended. Sign in again.", true);
+}
+
+async function run() {
+  const button = $("chat-form").querySelector("button");
+  button.disabled = true;
+  $("resend").hidden = true;
+  say("");
+  try {
+    const { event_id } = await (await post("/coach/chat", { message: turn.text, idempotency_key: turn.key })).json();
+    const last = await follow(event_id);
+    if (last.name === "error") throw new Error(last.payload.message || "The coach could not reply.");
+    showReply(last.payload);
+    turn = null;
+  } catch (err) {
+    if (err.status === 401) { signedOut(); return; }
+    say(err.message, true);
+    $("resend").hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function onSubmit(id, handler) {
+  $(id).addEventListener("submit", async e => {
+    e.preventDefault();
+    try { await handler(); } catch (err) { say(err.message, true); }
+  });
+}
+onSubmit("email-form", async () => {
+  await post("/auth/code", { email: $("email").value });
+  $("code-form").hidden = false;
+  $("code").focus();
+  say("Code sent. In development it is in the server log.");
+});
+onSubmit("code-form", async () => {
+  const session = await (await post("/auth/login", { email: $("email").value, code: $("code").value })).json();
+  token = session.token;
+  $("code").value = "";
+  $("email-form").hidden = $("code-form").hidden = true;
+  $("chat-form").hidden = false;
+  $("message").focus();
+  say("Signed in as " + $("email").value.trim() + ".");
+});
+onSubmit("chat-form", async () => {
+  const text = $("message").value.trim();
+  if (!text) return;
+  turn = { text, key: crypto.randomUUID() };
+  $("message").value = "";
+  add("msg user", text);
+  await run();
+});
+$("resend").addEventListener("click", () => { if (turn) run(); });
+</script>
+</body>
+</html>
