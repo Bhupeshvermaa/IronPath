@@ -8,10 +8,11 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up, then propose the Next Up slice and wait for my go.
 
-**Where we stopped.** The script that compares models at writing replies (`backend/scripts/compare_models.py`) is committed and dry-run with
-fake replies; **no paid request has been sent**. 2322 tests pass, lint clean. Rules 1.34.0; the dev database is on migration 0022 with 54
-foods. No uncommitted changes. The server runs with `IRONPATH_LLM=openrouter`, `allow` and `S7_TIMEOUT_S=45`: testing only, made-up test
-people only.
+**Where we stopped.** The comparison script can also test Gemini's Flash-Lite models on the free key (`--gemini`): committed, 2324 tests pass,
+lint clean. The first run (21 Dec, evening) settled nothing: Google answered 503 (overloaded) in 20 of 24 turns. 5 turns got a draft, 4 of
+them ended with a reply that passed. Rules 1.34.0; the dev database is on migration 0022 with 54 foods. No uncommitted changes. The
+OpenRouter account has $0 credit, so paid models cannot run; its key expires on 22 Dec at 19:16. The server runs with
+`IRONPATH_LLM=openrouter`, `allow` and `S7_TIMEOUT_S=45`: testing only, made-up test people only.
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `docker compose up -d`. Postgres is on localhost:5433, Redis on 6379. Both are up now.
@@ -21,7 +22,7 @@ people only.
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Tests and lint (from `backend/`): `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2322) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 2324) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **Both reply models failed on the last 2 live turns of 21 Dec** (timeouts, 503): the user got the template.
@@ -98,7 +99,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **2322 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **2324 passed** (21 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -329,15 +330,15 @@ Verified on 19 Dec 2026:
 - A walk or other activity is saved whatever word is used, and missing minutes are asked for; the coach remembers the question of a fixed
   reply (21 Dec; you decided; rules 1.34.0; checked live). 85 tests, 14 undo-checks.
 - `backend/scripts/compare_models.py` compares OpenRouter models at writing replies: six made-up conversations, the app's own rules and
-  checks, a spending cap, replies under letters (21 Dec). 14 tests, 11 undo-checks, dry run only.
+  checks, a spending cap, replies under letters (21 Dec). 16 tests, 11 undo-checks. The Gemini option ran for real; the paid one has not.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
 
 ## Next Up
-**Run the paid comparison.** Needs you first: credit on OpenRouter ($5 is enough) and a $2 limit on the key. Then, on your yes, from
-`backend/`: `.venv/bin/python scripts/compare_models.py --live` (60 to 120 requests, about $0.55 to $1.10, stops before $2). You judge
-`logs/model-compare-<time>-replies.md` before looking at the names. Switching the app to the winner is a separate step (`.env`, live
-check). Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
+**Let a reply say "2 out of 5".** S8 rejected it (`MISMATCH`, `backend/app/domain/validate.py`) for an energy the user gave as 2 out of 5: only
+the 2 is stored, so the 5 counts as an invented number. Fix this before comparing models again. After that: the free comparison when Google
+is less busy (from `backend/`, `.venv/bin/python scripts/compare_models.py --gemini`), or the paid one (`--live`, about $0.55 to $1.10) after
+adding OpenRouter credit. Also waiting on you: what Undo restores, and where cuisine (stage 4) is stored.
 
 ## Later / Skip For Now
 - Left from the 19 Dec cleanup: pyflakes is not in the dev extras, so `pip install -e ".[dev]"` does not install the

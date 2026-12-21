@@ -1,9 +1,10 @@
-"""Compare OpenRouter models at writing the coach's replies (S7), with the app's own rules, prompt and checks (S8).
+"""Compare models at writing the coach's replies (S7), with the app's own rules, prompt and checks (S8).
 
 Usage (from backend/, docker compose up):
     .venv/bin/python scripts/compare_models.py                      # dry run: fake replies, no key, nothing sent or spent
     .venv/bin/python scripts/compare_models.py --live               # paid: made-up messages only, stops before --cap dollars
     .venv/bin/python scripts/compare_models.py --live --cap 1 google/gemini-3.5-flash-lite=minimal ...    # model=thinking level
+    .venv/bin/python scripts/compare_models.py --gemini             # real requests on GEMINI_API_KEY (free tier), one turn at a time
 
 Six made-up conversations, twice per model. S2's reading is scripted, so every model writes from the same facts; the model
 gets no backup, and only providers that neither keep nor train on prompts are asked. It uses a database of its own
@@ -28,7 +29,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
-if "--live" not in sys.argv:
+if not {"--live", "--gemini"} & set(sys.argv):
     os.environ["IRONPATH_SKIP_DOTENV"] = "1"              # a dry run never reads backend/.env
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -40,6 +41,7 @@ from redis.asyncio import Redis  # noqa: E402
 
 from app.config import Settings  # noqa: E402
 from app.db import Database, user_tx  # noqa: E402
+from app.llm.gemini_provider import GeminiProvider  # noqa: E402
 from app.llm.openrouter_provider import BASE_URL, HTTP_TIMEOUT, OpenRouterProvider  # noqa: E402
 from app.llm.provider import ProviderError, Tier  # noqa: E402
 from app.pipeline.orchestrator import Deps, run_chat_turn  # noqa: E402
@@ -50,6 +52,8 @@ DATABASE = "ironpath_compare"
 REDIS = "redis://localhost:6379/9"
 DEFAULT_MODELS = ["google/gemini-4-hydrogen=low", "openai/gpt-6.1-terra=low", "google/gemini-3.5-flash-lite=low",
                   "anthropic/claude-haiku-5.5=low", "mistralai/mistral-5-flash=low"]
+GEMINI_MODELS = ["gemini-3.5-flash-lite=low", "gemini-3.1-flash-lite=low"]
+GEMINI_PAUSE_S = 8.0         # after each conversation: the free tier counts requests per minute
 LIMIT_S = 15.0               # the planned S7_TIMEOUT_S: a slower reply counts as too slow
 WAIT_S = 25.0                # waited for all the same, to see how slow
 MAX_REQUESTS_PER_TURN = 4    # a draft and one repair, each with one retry
@@ -169,7 +173,7 @@ async def fetch_prices(models: list[str]) -> dict[str, tuple[float, float]]:
 class Writer:
     """S2 answers from the script; S7 goes to the model under test, or fails at once while the conversation is set up."""
 
-    def __init__(self, model: str, provider: OpenRouterProvider) -> None:
+    def __init__(self, model: str, provider: OpenRouterProvider | GeminiProvider) -> None:
         self.provider, self.reading, self.live = provider, {}, False
         self.model_ids = {Tier.FAST: "scripted", Tier.REASONING: model}
 
@@ -186,6 +190,12 @@ def make_writer(model: str, effort: str, key: str, transport: httpx.AsyncBaseTra
     p = OpenRouterProvider(api_key=key, fast_model=model, reasoning_model=model, fast_reasoning="low", reasoning_effort=effort,
                            data_collection="deny", client=client)
     p.fallback_ids = {t: None for t in Tier}               # a backup named in .env would answer for the model
+    return Writer(model, p)
+
+
+def make_gemini_writer(model: str, effort: str, client: Any = None) -> Writer:
+    p = GeminiProvider(fast_model=model, reasoning_model=model, reasoning_thinking_level=effort, client=client)
+    p.fallback_ids = {t: None for t in Tier}
     return Writer(model, p)
 
 
@@ -213,6 +223,7 @@ async def play(db: Database, redis: Redis, settings: Settings, w: Writer, name: 
     v = row["v"]
     calls = [a for a in v.get("attempts", []) if a["stage"] != "s2"]
     return {"scenario": name, "asked": steps[-1][0], "passed": not row["fallback_used"], "seconds": round(sum(a["s"] for a in calls), 2),
+            "no_answer": row["fallback_used"] and bool(calls) and calls[-1]["outcome"] != "ok",      # a limit, an outage or a timeout
             "first_try": not row["fallback_used"] and v.get("attempt") == 0, "error": v.get("reason"), "calls": calls,
             "violations": v.get("attempt_violations", []), "decisions": row["domain_decisions"],
             "reply": None if row["fallback_used"] else out["message_markdown"], "question": out.get("question"),
@@ -220,7 +231,7 @@ async def play(db: Database, redis: Redis, settings: Settings, w: Writer, name: 
 
 
 async def compare(db: Database, redis: Redis, settings: Settings, writers: list[Writer], budget: Budget, repeats: int,
-                  say=print) -> list[dict[str, Any]]:
+                  say=print, pause_s: float = 0.0) -> list[dict[str, Any]]:
     """Each conversation goes to every model at the same time, so all of them meet the same hour's traffic."""
     results: list[dict[str, Any]] = []
 
@@ -238,6 +249,7 @@ async def compare(db: Database, redis: Redis, settings: Settings, writers: list[
         for name in SCENARIOS:
             await asyncio.gather(*(one(w, name) for w in writers))
             say(f"round {n + 1}: {name} done, ${budget.spent:.3f} so far")
+            await asyncio.sleep(pause_s)
     return results
 
 
@@ -249,8 +261,9 @@ def summary(results: list[dict[str, Any]], budget: Budget) -> list[dict[str, Any
         mine = [r for r in results if r["model"] == model]
         ran = [r for r in mine if "skipped" not in r]
         good = [r for r in ran if r["passed"]]
-        times = [r["seconds"] for r in ran if r["calls"]]
-        rows.append({"model": model, "turns": len(ran), "skipped": len(mine) - len(ran), "passed_first": sum(r["first_try"] for r in ran),
+        times = [r["seconds"] for r in ran if not r["no_answer"]]
+        rows.append({"model": model, "turns": len(ran), "skipped": len(mine) - len(ran),
+                     "no_answer": sum(r["no_answer"] for r in ran), "passed_first": sum(r["first_try"] for r in ran),
                      "passed": len(good), "passed_in_time": sum(r["seconds"] <= LIMIT_S for r in good),
                      "typical_s": round(statistics.median(times), 1) if times else None, "slowest_s": max(times, default=None),
                      "cost": round(budget.by_model.get(model, 0.0), 4)})
@@ -258,11 +271,11 @@ def summary(results: list[dict[str, Any]], budget: Budget) -> list[dict[str, Any
 
 
 def table(rows: list[dict[str, Any]]) -> str:
-    lines = [f"{'model':34}{'1st try':>9}{'passed':>8}{'in time':>9}{'typical':>9}{'slowest':>9}{'cost':>9}"]
+    lines = [f"{'model':34}{'1st try':>9}{'passed':>8}{'in time':>9}{'no answer':>11}{'typical':>9}{'slowest':>9}{'cost':>9}"]
     for r in rows:
         n = r["turns"]
         typical, slowest = (f"{r[k]:.1f}s" if r[k] is not None else "-" for k in ("typical_s", "slowest_s"))
-        lines.append(f"{r['model']:34}{r['passed_first']:>6}/{n}{r['passed']:>5}/{n}{r['passed_in_time']:>6}/{n}{typical:>9}{slowest:>9}"
+        lines.append(f"{r['model']:34}{r['passed_first']:>6}/{n}{r['passed']:>5}/{n}{r['passed_in_time']:>6}/{n}{r['no_answer']:>11}{typical:>9}{slowest:>9}"
                      f"{'$%.3f' % r['cost']:>9}" + (f"  ({r['skipped']} skipped: spending cap)" if r["skipped"] else ""))
     return "\n".join(lines)
 
@@ -321,13 +334,18 @@ def parse_models(specs: list[str]) -> dict[str, str]:
 
 async def main(argv: list[str]) -> None:
     ap = argparse.ArgumentParser(description="Compare OpenRouter models at writing the coach's replies.")
-    ap.add_argument("models", nargs="*", default=DEFAULT_MODELS)
+    ap.add_argument("models", nargs="*")
     ap.add_argument("--live", action="store_true", help="send paid requests (made-up messages only)")
+    ap.add_argument("--gemini", action="store_true", help="send requests on GEMINI_API_KEY, free tier (made-up messages only)")
     ap.add_argument("--cap", type=float, default=2.0, help="never spend more than this many dollars")
     ap.add_argument("--repeats", type=int, default=2)
     a = ap.parse_args(argv)
-    models = parse_models(a.models)
+    if a.live and a.gemini:
+        raise SystemExit("Choose --live (OpenRouter) or --gemini, not both.")
+    models = parse_models(a.models or (GEMINI_MODELS if a.gemini else DEFAULT_MODELS))
     logging.getLogger("ironpath").setLevel(logging.ERROR)
+    if a.gemini and not os.environ.get("GEMINI_API_KEY"):
+        raise SystemExit("GEMINI_API_KEY is not set in backend/.env")
     key = os.environ.get("OPENROUTER_API_KEY", "") if a.live else "dry-run"
     if not key:
         raise SystemExit("OPENROUTER_API_KEY is not set in backend/.env")
@@ -335,19 +353,25 @@ async def main(argv: list[str]) -> None:
     budget = Budget(a.cap, prices)
     if a.live and sum(budget.worst(m) for m in models) * MAX_REQUESTS_PER_TURN > a.cap:
         raise SystemExit("The cap is too low for even one round with these models.")
-    writers = [make_writer(m, e, key, Metered(httpx.AsyncHTTPTransport() if a.live else fake_transport(), budget)) for m, e in models.items()]
+    if a.gemini:
+        budget.prices = {m: (0.0, 0.0) for m in models}
+        writers = [make_gemini_writer(m, e) for m, e in models.items()]
+    else:
+        writers = [make_writer(m, e, key, Metered(httpx.AsyncHTTPTransport() if a.live else fake_transport(), budget))
+                   for m, e in models.items()]
     settings = Settings(database_url=f"{SERVER}/{DATABASE}", redis_url=REDIS, s2_timeout_s=5.0, s7_timeout_s=WAIT_S)
-    print("LIVE: paid requests, made-up messages only" if a.live else "Dry run: fake replies, nothing is sent or spent")
+    print("Gemini free tier: real requests, made-up messages only" if a.gemini else "LIVE: paid requests, made-up messages only" if a.live else "Dry run: fake replies, nothing is sent or spent")
     await fresh_database()
     db, redis, t0 = Database(settings.database_url), Redis.from_url(REDIS), time.monotonic()
     try:
         await db.connect(min_size=1, max_size=5)
-        results = await compare(db, redis, settings, writers, budget, a.repeats)
+        results = await compare(db, redis, settings, writers, budget, a.repeats, pause_s=GEMINI_PAUSE_S if a.gemini else 0.0)
     finally:
         await db.close()
         await redis.aclose()
         for w in writers:
-            await w.provider.aclose()
+            if isinstance(w.provider, OpenRouterProvider):
+                await w.provider.aclose()
         await drop_database()
     names = list(models)
     random.shuffle(names)
@@ -355,12 +379,12 @@ async def main(argv: list[str]) -> None:
     rows = summary(results, budget)
     logs = BACKEND / "logs"
     logs.mkdir(exist_ok=True)
-    stem = f"model-compare-{datetime.now():%Y-%m-%d-%H%M}" + ("" if a.live else "-dry")
+    stem = f"model-compare-{datetime.now():%Y-%m-%d-%H%M}" + ("-gemini" if a.gemini else "" if a.live else "-dry")
     (logs / f"{stem}-replies.md").write_text(blind_page(results, letters), encoding="utf-8")
     (logs / f"{stem}.json").write_text(json.dumps({"thinking": models, "letters": letters, "summary": rows, "results": results},
                                                   indent=1, default=str), encoding="utf-8")
     print(table(rows))
-    print(f"{time.monotonic() - t0:.0f}s, ${budget.spent:.3f} {'spent' if a.live else 'of pretend cost'}" + (f" ({budget.unknown} requests with no answer counted at their worst case)"
+    print(f"{time.monotonic() - t0:.0f}s, ${budget.spent:.3f} {'spent' if a.live or a.gemini else 'of pretend cost'}" + (f" ({budget.unknown} requests with no answer counted at their worst case)"
                                                                         if budget.unknown else ""))
     print(f"Replies to judge: logs/{stem}-replies.md. Which letter is which model: logs/{stem}.json")
 

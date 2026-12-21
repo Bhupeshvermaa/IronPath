@@ -7,6 +7,7 @@ import importlib.util
 import json
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -15,6 +16,7 @@ from app.llm.provider import Tier
 
 from .conftest import ROOT, needs_db
 from .test_pipeline import grounded_composer
+from .test_provider import err
 
 spec = importlib.util.spec_from_file_location("compare_models", ROOT / "backend" / "scripts" / "compare_models.py")
 cm = importlib.util.module_from_spec(spec)
@@ -106,19 +108,21 @@ def test_the_thinking_level_is_part_of_the_model_argument():
 
 def result(model, seconds=5.0, passed=True, first=True, **more):
     return {"model": model, "scenario": "bad sleep", "passed": passed, "first_try": first, "seconds": seconds,
-            "calls": [{}], "reply": "Rest today." if passed else None, "question": None, **more}
+            "calls": [{}], "no_answer": False, "reply": "Rest today." if passed else None, "question": None, **more}
 
 
 def test_the_summary_counts_first_tries_late_replies_and_skipped_turns():
     b = cm.Budget(2.0, PRICES)
     b.add("m/one", 0.03)
-    rows = cm.summary([result("m/two"), result("m/one"), result("m/one", 20.0, first=False), result("m/one", 9.0, passed=False, first=False),
+    down = result("m/two", 25.0, passed=False, first=False, no_answer=True)
+    rows = cm.summary([down, result("m/two"), result("m/one"), result("m/one", 20.0, first=False), result("m/one", 9.0, passed=False, first=False),
                        {"model": "m/one", "scenario": "bad sleep", "skipped": "spending cap"}], b)
     one = rows[0]
     assert [r["model"] for r in rows] == ["m/one", "m/two"]
     assert (one["turns"], one["skipped"], one["passed_first"], one["passed"], one["passed_in_time"]) == (3, 1, 1, 2, 1)
     assert (one["typical_s"], one["slowest_s"], one["cost"]) == (9.0, 20.0, 0.03)
     assert "1 skipped" in cm.table(rows)
+    assert (rows[1]["no_answer"], rows[1]["slowest_s"], rows[1]["turns"]) == (1, 5.0, 2)      # an outage is not a slow reply
 
 
 def test_the_page_to_judge_never_names_a_model():
@@ -163,3 +167,24 @@ async def test_a_bad_reply_is_repaired_once_then_counted_as_failed_and_the_cap_s
     assert first["passed"] is False and first["reply"] is None and second["skipped"] == "spending cap"
     assert len(sent) <= cm.MAX_REQUESTS_PER_TURN and b.spent <= b.cap
     await w.provider.aclose()
+
+
+@needs_db
+@pytest.mark.parametrize("down", [False, True])
+async def test_gemini_is_asked_alone_and_an_outage_is_not_a_bad_reply(db, redis, settings, monkeypatch, down):
+    monkeypatch.setattr(cm, "SCENARIOS", {"bad sleep": cm.SCENARIOS["bad sleep"]})
+    monkeypatch.setenv("GEMINI_REASONING_FALLBACK_MODEL", "backup")
+    asked = []
+
+    class Models:
+        async def generate_content(self, model, contents, config):
+            asked.append((model, config.thinking_config.thinking_level.value.lower()))
+            if down:
+                raise err(400)
+            text = json.dumps(grounded_composer([{"content": contents[-1].parts[0].text}], {}))
+            return SimpleNamespace(text=text)
+    b = cm.Budget(2.0, {"gemini-3.1-flash-lite": (0.0, 0.0)})
+    w = cm.make_gemini_writer("gemini-3.1-flash-lite", "low", SimpleNamespace(aio=SimpleNamespace(models=Models())))
+    [r] = await cm.compare(db, redis, settings, [w], b, 1, say=lambda _: None)
+    assert asked == [("gemini-3.1-flash-lite", "low")] and w.provider.fallback_ids[Tier.REASONING] is None
+    assert (r["passed"], r["no_answer"]) == (not down, down)
