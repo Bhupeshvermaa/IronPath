@@ -6,9 +6,13 @@ import json
 
 import pytest
 
+from app.domain.cardio import minutes_question
+from app.domain.validate import PacketView, validate
 from app.llm.provider import ProviderError, ScriptedProvider
 from app.pipeline import compose
 from app.pipeline.orchestrator import Deps, run_chat_turn
+from app.pipeline.stages import (UNCLEAR_PAIN_QUESTION, UNREAD_QUESTION, WELLNESS_QUESTIONS, WHERE_QUESTION,
+                                 plain_score_question)
 from app.status import StatusBus
 
 from .conftest import make_user, needs_db
@@ -40,10 +44,65 @@ def test_with_no_question_waiting_nothing_changes(question):
     ("Rest today. How well did you  sleep,\nfrom 1 to 5?", "Rest today."),
     # not a whole sentence, or reworded: left as it is
     (f"Quick question: {Q}", f"Quick question: {Q}"), ("Rest today. How did you sleep?", "Rest today. How did you sleep?"),
-    (Q, Q), (f"**{Q}**", f"**{Q}**"),                          # never an empty message
+    (Q, "One quick question."), (f"**{Q}**", "One quick question."), ("", ""),   # nothing else in it: never empty, never twice
 ])
 def test_an_exact_copy_in_the_message_is_taken_out(message, left):
     assert compose.with_server_question(draft(message), Q)["message_markdown"] == left
+
+
+WALK = minutes_question("walk")
+ASKED = "How many minutes was your walk"
+
+
+def judged(message, pending=WALK, claims=()):
+    d = {"message_markdown": message, "decisions": [], "recommendations": [], "claims": list(claims), "question": pending,
+         "next_action": {"label": "Log walk duration", "type": "reply"}}
+    d = compose.with_server_question(d, pending)
+    return d, validate(d, PacketView(items={}, alias_map={}, decisions=[], pending_clarification=pending)).violations
+
+
+@pytest.mark.parametrize("message, left", [
+    (WALK, "One quick question."), (f"**{WALK}**", "One quick question."), (f"Thanks! {WALK}", "Thanks!"),
+    (f"Thanks! {ASKED}? For example, “20 minutes”.", "Thanks!"), (f"Thanks! {ASKED}? For example, '20 minutes'.", "Thanks!"),
+    (f"Thanks! {ASKED}? For example, 20 minutes.", "Thanks!"), (f'Thanks! {ASKED}? For example, "20 minutes."', "Thanks!"),
+    (f'Thanks! {ASKED}? For example "20 minutes"', "Thanks!"), (f'Thanks! {ASKED}? (For example, "20 minutes".)', "Thanks!"),
+    (f'Thanks! {ASKED} (for example, "20 minutes")?', "Thanks!"), (f"Thanks! {ASKED}, for example, 20 minutes?", "Thanks!"),
+    (f"Thanks! {ASKED} (e.g. 20 minutes)?", "Thanks!"), (f"Thanks! {ASKED}?", "Thanks!"), (f"Thanks!\n\n{WALK}\n\nEat well.", "Thanks!\n\nEat well."),
+    (f"Thanks! To log it, {ASKED.lower()}? For example, \"20 minutes\".", f"Thanks! To log it, {ASKED.lower()}?"),
+    (f'To log it, {ASKED.lower()} (for example, "20 minutes")?', f"To log it, {ASKED.lower()}?"),
+])
+def test_any_copy_of_the_minutes_question_passes(message, left):
+    d, violations = judged(message)
+    assert (d["message_markdown"], d["question"], violations) == (left, WALK, [])
+
+
+@pytest.mark.parametrize("message", [
+    "Your walk was 20 minutes.", "Walk for 20 minutes tomorrow.", f"{WALK} Walk for 20 minutes tomorrow.", f"Your walk was 20 minutes. {WALK}",
+    f"Thanks! {ASKED}? For example, 45 minutes.", f"Thanks! {ASKED}? For example, 20 minutes tomorrow.",
+    f"Thanks! {ASKED}? 20 minutes is a good start.", "Did you enjoy it? For example, 20 minutes.",
+    'How many minutes was your swim? For example, "20 minutes".',
+])
+def test_a_made_up_number_beside_the_question_is_still_rejected(message):
+    assert any(v.startswith("UNGROUNDED") for v in judged(message)[1])
+
+
+@pytest.mark.parametrize("pending", [None, Q])
+def test_the_minutes_question_when_it_is_not_the_one_waiting_is_rejected(pending):
+    assert any(v.startswith("UNGROUNDED") for v in judged(f"Thanks! {WALK}", pending)[1])
+
+
+def test_a_claim_quoting_the_example_goes_with_it():
+    claims = [{"text": "“20 minutes”", "ref": "f_1"}]
+    assert judged(f"Thanks! {WALK}", claims=claims)[0]["claims"] == []
+
+
+@pytest.mark.parametrize("q", [*WELLNESS_QUESTIONS.values(), WHERE_QUESTION, UNREAD_QUESTION, UNCLEAR_PAIN_QUESTION, plain_score_question("knee"),
+                               'When you say "pump", do you mean your arms?'])
+def test_the_other_questions(q):
+    curly = q.replace("'", "’").replace(' "', " “").replace('"', "”")
+    for said in (q, curly):
+        assert compose.with_server_question(draft(f"Rest today. {said}"), q)["message_markdown"] == "Rest today."
+        assert compose.with_server_question(draft(said), q) == draft("One quick question.", q)
 
 
 def test_a_claim_that_only_quoted_the_question_goes_with_it():
@@ -88,6 +147,16 @@ async def test_one_draft_is_enough(db, tell, message, question):
     out, fallback, checked, p = await tell(await make_user(db, "Asia/Kolkata"), composer(message, question))
     assert out["question"] == Q and Q not in out["message_markdown"]
     assert not fallback and checked["attempt_violations"] == [[]] and drafts(p) == 1
+
+
+@needs_db
+async def test_a_reply_that_is_only_the_minutes_question_needs_no_second_draft(db, redis, settings):
+    ex = extraction(["log_cardio"], [fact("cardio_sessions", {"local_date": "2026-12-21", "modality": "walk"}, "went for a walk")])
+    only = lambda messages, schema: {**grounded_composer(messages, schema), "message_markdown": WALK, "claims": []}  # noqa: E731
+    p = ScriptedProvider(fast=[ex], reasoning=only)
+    out = await run_chat_turn(Deps(db=db, redis=redis, provider=p, status=StatusBus(redis), settings=settings),
+                              await make_user(db, "Asia/Kolkata"), "went for a walk", "k-1")
+    assert (out["message_markdown"], out["question"], drafts(p)) == ("One quick question.", WALK, 1) and not out.get("template")
 
 
 @needs_db

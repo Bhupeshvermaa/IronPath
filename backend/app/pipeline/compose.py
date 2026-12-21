@@ -190,24 +190,48 @@ def repair_hints(violations: list[str], decisions: list[dict[str, Any]]) -> list
     return hints
 
 
+# Any quote or emphasis marks, or none, where the server's question has a quote
+_MARKS = "[\"'“”‘’*_`]*"
+_WITH_EXAMPLE = re.compile(r'(.+)\? For example, "([^"]+)"\.', re.S)
+ONLY_THE_QUESTION = "One quick question."      # the message when the draft was nothing but the question
+
+
+def _words(text: str) -> str:
+    """A pattern for text with any spacing and any quote marks."""
+    return r"\s+".join(re.sub("[\"'“”‘’]", lambda _: _MARKS, re.escape(w)) for w in text.split())
+
+
 def with_server_question(draft: dict[str, Any], question: str | None) -> dict[str, Any]:
     """The draft asking the server's waiting question in the server's words, whatever the model put there (decided 21
     Dec: S8 threw good drafts away for it). A copy standing as its own sentence in the message is taken out, so it is
-    not shown twice, with the claims that only quoted it; the message is never left empty."""
+    not shown twice, with the claims that only quoted it; a message that was only the question becomes
+    ONLY_THE_QUESTION. The minutes question ends with an example ('For example, "20 minutes".') that S8 would read as an
+    invented number (1.37.0): its copy goes too, in any quotes or brackets, and also after a lead-in of the model's own
+    ("To log it, how many minutes was your walk?"). Only the question's own words and its own example are taken out;
+    S8 judges every other number."""
     if not question:
         return draft
     said = str(draft.get("message_markdown") or "")
-    words = r"\s+".join(re.escape(w) for w in question.split())
-    left = re.sub(rf"(?:^|(?<=[.!?*])[ \t]+|\n+)[*_]*{words}[*_]*(?!\S)", "", said, flags=re.I).strip()
-    if not left or left == said.strip():
+    parts = _WITH_EXAMPLE.fullmatch(question)
+    copy = _words(question)
+    if parts:
+        asked = _words(parts[1])
+        example = rf"[\s,]*\(?{_MARKS}(?:for example|for instance|e\.g\.)[,:]?\s*{_MARKS}{_words(parts[2])}{_MARKS}"
+        ends = rf"(?:[.)]{_MARKS})+(?!\S)|(?=\s*(?:\n|$))"
+        copy = rf"{asked}(?:\?{example}(?:{ends})|{example}\)?\?|\?)"
+    left = re.sub(rf"(?:^|(?<=[.!?*])[ \t]+|\n+){_MARKS}{copy}{_MARKS}(?!\S)", "", said, flags=re.I).strip()
+    if parts:                                  # a lead-in keeps the question there, without the example
+        left = re.sub(rf"\b({asked})(?:\?{example}(?:{ends})|{example}\)?\?)", r"\1?", left, flags=re.I).strip()
+    if left == said.strip():
         return {**draft, "question": question}
+    left = left or ONLY_THE_QUESTION
     claims = [c for c in draft.get("claims") or []
               if _squash(c.get("text")) in _squash(left) or _squash(c.get("text")) not in _squash(question)]
     return {**draft, "question": question, "message_markdown": left, "claims": claims}
 
 
 def _squash(text: Any) -> str:
-    return " ".join(str(text or "").lower().split())
+    return " ".join(re.sub("[\"“”]", "", str(text or "").lower()).split())
 
 
 async def s7_compose(provider: LLMProvider, pkt: Packet, user_text: str, timeout_s: float,

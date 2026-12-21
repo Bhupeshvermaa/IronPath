@@ -141,6 +141,9 @@ guarantees.
   never that the plan stays as it is.
 - **The server asks its own question** (decided 21 Dec; `compose.with_server_question`, in `s7_compose` before S8): a waiting question is put in
   the draft in the server's words, whatever the model wrote there, and a copy standing as its own sentence leaves the message.
+  The minutes question's example ("20 minutes") goes with it in any quotes or brackets, also after a lead-in, so S8 never reads it as an
+  invented number; S8 itself allows nothing extra. A message that was only the question becomes "One quick question." A row in
+  `tests/test_server_question.py` for every change.
   S8's `PENDING_CLARIFICATION_NOT_ASKED` stays as a safety net.
 - **A walk is never lost** (decided 21 Dec; `domain/cardio.py`, in S3): the activity and effort words are put into the ones
   `cardio_sessions` takes. The user's own words win over S2's word, an unknown one or a treadmill alone is `other`, and an effort
@@ -215,7 +218,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 2441 passing when both are set.
+  Expect 2479 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
