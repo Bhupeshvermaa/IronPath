@@ -3,20 +3,20 @@
 Last checked: 22 Dec 2026, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
 Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
-## Resume here (updated 22 Dec 2026, end of day)
+## Resume here (updated 23 Dec 2026)
 **Paste this first next time:**
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up and that `git status` is clean, then propose the next smallest slice from "Not built yet" in CLAUDE.md, and wait for my go.
 
-**Where we stopped.** Meal logger, slice 1 of 3 (0031, rules 1.50.0, prompt 1.26): find foods, log, edit and delete meals, quiet diet notes,
-notes and typed names read for red flags, and chat reads phone meals. No model call and no calorie figure in it. 3110 tests pass, lint is clean, the
-dev database is on migration 0031 with 54 foods.
-Next: meal logger slice 2 (Next Up), on your go. S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more
+**Where we stopped.** Meal logger, slice 2 of 3 (no migration, rules 1.51.0, prompt 1.26): `GET /nutrition/day` gives a day's foods, their estimated
+calories and macros with a low and a high, and for today what is left of the started target. No model call, nothing stored. 3160 tests pass, lint is
+clean, the dev database is on migration 0031 with 54 foods.
+Next: meal logger slice 3 (saved meals and copy), on your go. S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more
 free-tier model benchmarking: core v0.9 work uses `IRONPATH_LLM=dev`; the server's last startup line still says `provider=gemini` (you switch it
 in `backend/.env` yourself).
 
-**Uncommitted changes: none.** Slice 1 is committed on local `main` as "Meal logger slice 1: find foods, log, edit and delete meals (0031)",
-not pushed. Push it yourself when you are ready: `cd /Users/bhupesh/Downloads/ironpath && git push`.
+**Uncommitted changes: none.** Slice 2 is committed on local `main` as "Meal logger slice 2: the day's food total", not pushed. When it was
+committed, slice 1 (`da92696`) was not on GitHub either. Push both yourself: `cd /Users/bhupesh/Downloads/ironpath && git push`.
 
 **Files from the last four slices**
 - `/Users/bhupesh/Downloads/ironpath/backend/app/api/workout_routes.py`: today, start, sets, pain, swaps, notes, finish, abandon.
@@ -36,9 +36,11 @@ not pushed. Push it yourself when you are ready: `cd /Users/bhupesh/Downloads/ir
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3110) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3160) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
+- **A maintenance target pauses in pregnancy because of rounding** (found 23 Dec): it is rounded down to a few kcal under the TDEE estimate, and no
+  deficit at all is allowed then. The plan screen, chat and `/day` agree (paused, "ask your doctor"), so it errs on the safe side. Needs your rule.
 - **A walk told in chat and logged on the phone is stored twice** (slice 4): the weekly cardio load counts both. Needs your rule (Later).
 - **A corrected cardio entry or set keeps its pain report on the old row**: the pain stays active, and deleting the corrected row leaves it.
 - **Pain on a set uses the sync time**; pain on a cardio entry uses the entry's `started_at`. A set queued offline for a day counts its pain from the sync.
@@ -103,7 +105,8 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
   (`workout_safety_event()`, the logger's only way to add a hold); tests in `backend/tests/test_workout_logger.py` and `test_workout_pain.py`.
 - `backend/app/api/cardio_routes.py`: cardio in the logger (`/api/v1/workouts/cardio`: PUT, DELETE, GET with the 7-day load), registered before the
   workout routes; database rules in `db/migrations/0030_logger_cardio.sql`; tests in `backend/tests/test_workout_cardio.py`.
-- `backend/app/api/nutrition_routes.py`: the meal logger (`/api/v1/nutrition`): `GET /foods`, `PUT`/`DELETE /food-logs/{id}`, `GET /food-logs`.
+- `backend/app/api/nutrition_routes.py`: the meal logger (`/api/v1/nutrition`): `GET /foods`, `PUT`/`DELETE /food-logs/{id}`, `GET /food-logs`, `GET /day`.
+- `backend/app/domain/nutrition_day.py`: the day's total: ranges, rounding, what is left and its wording, figures taken out for supportive mode.
   Its rules (search, amounts, diet notes, note and name checks) are in `backend/app/domain/meals.py`; database rules in
   `db/migrations/0031_meal_logger.sql`; tests in `backend/tests/test_meal_logger.py`. `retrieve.meal_foods` is what chat and "based on" read.
 - `backend/app/pipeline/orchestrator.py`: runs S0–S10 in order. `backend/app/pipeline/stages.py` (S0–S3, S5–S6),
@@ -132,7 +135,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **3110 passed** (22 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **3160 passed** (23 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -369,6 +372,13 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
+- Meal logger slice 2 (23 Dec; you decided the picks 22 Dec; no migration, rules 1.51.0): `GET /nutrition/day?date=` (no date: the user's own today) gives
+  `meals` (FACT), `estimated` (EST: calories, protein, carbs, fat, each with value, low, high), `uncounted`, `target_state`, `remaining` (REC) and
+  `notes`. Worked out on each read, so an edit shows at once and nothing is stored. Typed foods and chat meals are in `uncounted` and make the total
+  partial: then only "Up to about X left" is given; with nothing countable there is no total and nothing "left", never 0. `remaining` comes from
+  `plan_facts.started_target()`: all, calories only (medical), or none (`paused`, `not_started`, `not_today`: any other date). Over the target is "About 150 kcal
+  above today's target". In supportive mode the fields for figures are not there, and a figure in the user's own words ("500 kcal shake") is left
+  out. 50 tests; all 37 undo-checks caught (one after a test was fixed); checked live with made-up users, no model called.
 - Meal logger slice 1 (22 Dec; you decided; 0031, rules 1.50.0): `GET /nutrition/foods?q=` finds the 54 foods by English or Hinglish name;
   `PUT /nutrition/food-logs/{id}` stores a meal and its foods together under the phone's id and key (same content answers the same, other content
   409, an edit is a new id with `replaces_id`, also over a chat meal). An untouched amount is an estimate ("assumed"), an amount the user set a fact.
@@ -461,11 +471,10 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
 3. **The meal logger**, in three slices (you approved the plan 22 Dec):
    1. **Find foods, log, edit, delete:** built 22 Dec (Built & Working). For the dietitian (†): the largest amounts (3,000 g or ml, 20 portions, 50
       pieces, 30 foods), the diet-note wording. For the doctor (†): the `MEAL` holds, the medicine list, food words that are not body parts.
-   2. **Estimates and the day's total:** `GET /nutrition/day?date=`: foods (FACT), calories and macros with low and high (EST), what is left of
-      today's target (REC). No figures in supportive mode; calories only under a medical constraint; no target when it is paused.
+   2. **Estimates and the day's total:** built 23 Dec (Built & Working). For the dietitian (†): the ranges, and the wording for what is left and above.
    3. **Saved meals and copy:** list, save, edit, remove; `POST /food-logs/copy` from the last day the slot was logged, naming that date.
 
-   **Decided for slices 2 and 3 (22 Dec); fold into `docs/spec-v1.1.md` in the next spec pass, which this work leaves untouched:**
+   **Decided for slices 2 and 3 (22 Dec; the first three are built); fold into `docs/spec-v1.1.md` in the next spec pass, which this work leaves untouched:**
    - Ranges († dietitian): ±10% for grams, ±20% for household units, ±30% for assumed amounts and mixed dishes.
    - Foods we cannot count: a partial total ("up to X left") with the list of what was not counted.
    - Estimates are worked out on each read, with no `estimates` rows (differs from Screen 6's "Writes").

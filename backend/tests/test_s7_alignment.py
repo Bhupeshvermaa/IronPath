@@ -152,7 +152,7 @@ def test_settings_take_the_prompt_version_from_the_prompt(monkeypatch):
     from app.llm.prompts import PROMPT_VERSION
     monkeypatch.delenv("RULES_VERSION", raising=False)
     s = Settings()
-    assert PROMPT_VERSION == "1.26" and s.prompt_version == PROMPT_VERSION and s.rules_version == "1.50.0"
+    assert PROMPT_VERSION == "1.26" and s.prompt_version == PROMPT_VERSION and s.rules_version == "1.51.0"
     monkeypatch.setenv("RULES_VERSION", "9.9.9")                         # the rules version may still be set
     assert Settings().rules_version == "9.9.9"
 
