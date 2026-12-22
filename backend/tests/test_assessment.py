@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from app.domain import energy
-from app.domain.assessment import MEDICAL_NOTE, SUPPORTIVE_NOTE, Facts, assess
+from app.domain.assessment import MEDICAL_NOTE, SUPPORTIVE_NOTE, Facts, assess, max_deficit, still_fits
 from app.db import user_tx
 from app.llm.dev_provider import dev_provider
 from app.main import app
@@ -44,6 +44,34 @@ def test_no_target_is_ever_below_the_floor_or_the_deficit_limit():
         limit = 0 if "pregnant" in guarded or w / (h / 100) ** 2 < 18.5 else 0.10 if "cautious" in guarded else 0.25
         assert t.kcal >= tdee.value * (1 - limit) - 1e-6, case
         assert t.carbs_g >= 0 and abs(t.protein_g * 4 + t.fat_g * 9 + t.carbs_g * 4 - t.kcal) <= 25, case
+
+
+@pytest.mark.parametrize("goal", ["general_fitness", "strength", "endurance"])
+def test_maintenance_is_never_under_the_estimate_and_survives_a_pregnancy(goal):
+    moved = 0
+    for w, age, occ in itertools.product(range(51, 111), (22, 30, 38), ("sedentary", "light", "moderate")):
+        f = dataclasses.replace(BASE, goal_type=goal, weight_kg=w, age=age, occupation_activity=occ)
+        a = assess(f)
+        assert a.tdee.value <= a.targets.kcal < a.tdee.value + 50 and a.targets.kcal % 50 == 0
+        assert a.targets.kcal - 50 * round(a.tdee.value / 50) in (0, 50)
+        moved += a.targets.kcal != 50 * round(a.tdee.value / 50)
+        pregnant = dataclasses.replace(f, medical=frozenset({"pregnancy"}))
+        assert still_fits(pregnant, a.targets.kcal, max_deficit(f)) == "calories_only"
+    assert moved > 100                                            # the profiles that used to round down
+
+
+def test_goals_with_a_deficit_or_surplus_still_round_to_the_nearest_50():
+    for goal, pct in (("fat_loss", -.175), ("recomposition", -.05), ("muscle_gain", .075)):
+        down = 0
+        for w in range(60, 111):
+            f = dataclasses.replace(BASE, goal_type=goal, weight_kg=w)
+            a = assess(f)
+            want = 50 * round(a.tdee.value * (1 + pct) / 50)
+            assert a.targets.kcal == want or a.targets.floor_applied
+            down += want < a.tdee.value * (1 + pct)
+            if pct < 0:                                           # a real deficit still pauses
+                assert still_fits(dataclasses.replace(f, medical=frozenset({"pregnancy"})), a.targets.kcal, max_deficit(f)) == "no"
+        assert down > 5
 
 
 def test_the_case_that_was_under_the_floor():

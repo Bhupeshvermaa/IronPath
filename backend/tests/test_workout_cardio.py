@@ -330,7 +330,9 @@ async def test_no_calorie_figure_and_no_model(user, cipher):
         cid, got = await put(u, **body(workout_session_id=s.id, modality="run", distance_km=5, speed_kmh=10, intensity="hard",
                                        pain={"score": 4, "region": "hip", "side": "left"}, notes="steady"))
         texts = [got, await u.get(C), await u.post(f"{W}/{s.id}/finish", {}), await u.get(f"{W}/{s.id}"),
-                 await u.get("/api/v1/dashboard")]
+                 dash := await u.get("/api/v1/dashboard")]
+        if not supportive:
+            del dash["cards"]["food"]               # what is left to eat is its own; nothing burned may be anywhere
         blob = json.dumps(texts).lower()
         assert not any(w in blob for w in ("kcal", "calorie", "burn")), (supportive, blob[:300])
     assert spy.calls == []

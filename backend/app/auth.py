@@ -21,7 +21,7 @@ from typing import Protocol
 
 from cryptography.fernet import Fernet
 
-from .config import Settings
+from .config import Settings, environment_name
 
 log = logging.getLogger("ironpath")
 
@@ -109,7 +109,7 @@ def make_sender(s: Settings) -> EmailSender:
 def startup_problems(s: Settings, provider_kind: str) -> list[str]:
     """Reasons the server must not start. Values are never included, only setting names."""
     problems = []
-    prod = s.environment == "production"
+    prod = environment_name(s.environment) == "production"
     if prod and s.dev_auth:
         problems.append("IRONPATH_DEV_AUTH=1 is not allowed with IRONPATH_ENV=production")
     if not s.smtp_host and not s.dev_auth:
@@ -130,7 +130,14 @@ def startup_problems(s: Settings, provider_kind: str) -> list[str]:
     elif prod or provider_kind != "dev":
         problems.append(f"FERNET_KEY is not set; it is required with IRONPATH_LLM={provider_kind}"
                         + (" and IRONPATH_ENV=production" if prod else ""))
-    return problems
+    for origin in s.cors_origins:
+        local = re.match(r"https?://(?:localhost|[^/]*\.localhost|127\.[\d.]+|0\.0\.0\.0)(?::|$)", origin)
+        if not re.fullmatch(r"https?://[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?", origin):
+            problems.append("IRONPATH_CORS_ORIGINS must list origins like https://app.example.com: lowercase, no path, no "
+                            "trailing slash, never *")
+        elif prod and (local or not origin.startswith("https://")):
+            problems.append("IRONPATH_CORS_ORIGINS may hold only https:// origins that are not local with IRONPATH_ENV=production")
+    return list(dict.fromkeys(problems))
 
 
 def startup_warnings(s: Settings) -> list[str]:

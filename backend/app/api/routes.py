@@ -754,9 +754,9 @@ def _value(value: Any, kind: str, ref: UUID, as_of: Any) -> dict[str, Any]:
 @router.get("/dashboard")
 async def dashboard(user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> dict[str, Any]:
     """Spec §3 Screen 2, cards in their fixed order. Built so far: the safety banner (null when there is
-    no active safety hold), readiness, the coach note and progress. "Today" is the user's local date, taken from the
+    no active safety hold), readiness, today's session, the coach note, food and progress; the week card is not. "Today" is the user's local date, taken from the
     database clock so it agrees with the rows' own timestamps."""
-    from . import workout_targets           # here: it imports the plan routes, which import this module
+    from . import nutrition_routes, workout_routes, workout_targets         # here: they import this module
     async with user_tx(d.db.api, user) as conn:
         u = await conn.fetchrow("SELECT timezone, (now() AT TIME ZONE timezone)::date AS today, "
                                 "nutrition_mode = 'supportive' AS supportive FROM users WHERE id = $1", user)
@@ -787,6 +787,8 @@ async def dashboard(user: UUID = Depends(current_user), d: Deps = Depends(deps))
         waist = await conn.fetchrow(
             "SELECT id, value, unit, local_date FROM measurements WHERE user_id = $1 AND voided_at IS NULL "
             "AND metric = 'waist' ORDER BY local_date DESC, measured_at DESC, id DESC LIMIT 1", user)
+        today = await workout_routes.today_card(conn, user)
+        food = await nutrition_routes.food_card(conn, user, d)
     safety = None
     if holds:
         safety = {"holds": [_value({"pattern": h["pattern"], "reason_code": h["reason_code"]}, "REC", h["id"],
@@ -807,7 +809,7 @@ async def dashboard(user: UUID = Depends(current_user), d: Deps = Depends(deps))
                                                "REC", rec["id"], rec["valid_from"]),
                       "based_on": [str(b) for b in rec["based_on"]]}
     return {"local_date": u["today"].isoformat(),
-            "cards": {"safety": safety, "readiness": readiness, "coach_note": coach_note,
+            "cards": {"safety": safety, "readiness": readiness, "today": today, "coach_note": coach_note, "food": food,
                       "progress": _progress_card(series, waist, u["today"], u["supportive"])}}
 
 

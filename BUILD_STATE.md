@@ -8,14 +8,16 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up and that `git status` is clean, then propose the next smallest slice from "Not built yet" in CLAUDE.md, and wait for my go.
 
-**Where we stopped.** Meal logger, slice 3 of 3 (no migration, rules 1.52.0, prompt 1.26): saved meals, and copying a slot from the last day it was
-logged. No model call and no calorie figure. 3192 tests pass, lint is clean, the dev database is on migration 0031 with 54 foods.
-Next: the small cleanup pass (pregnancy rounding, Next Up) or the next slice, on your go. S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more
+**Where we stopped.** Client-Unlock (no migration, rules 1.53.0, prompt 1.26): CORS for the local frontend, the dashboard's Today and Food cards,
+maintenance targets that round up, one reading of `IRONPATH_ENV`. No model call. 3256 tests pass, lint is clean, the dev database is on migration 0031.
+Next: the thin browser frontend (`http://localhost:3000`), on your go. Week card, weekly review and Undo wait for it.
+S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more
 free-tier model benchmarking: core v0.9 work uses `IRONPATH_LLM=dev`; the server's last startup line still says `provider=gemini` (you switch it
 in `backend/.env` yourself).
 
-**Uncommitted changes: none.** Slice 3 is committed on local `main` as "Meal logger slice 3: saved meals and copying a meal". Slices 1 and 2 are on
-GitHub (`5df9eba`); slice 3 was not pushed when it was committed. Push it yourself: `cd /Users/bhupesh/Downloads/ironpath && git push`.
+**Uncommitted changes: none.** Client-Unlock is committed on local `main` as "Client-Unlock: CORS, dashboard Today and Food cards, maintenance rounding".
+When it was committed, GitHub's `main` was at `5df9eba` (meal logger slice 3 is `30b3d6e`). Push it yourself:
+`cd /Users/bhupesh/Downloads/ironpath && git push`.
 
 **Files from the last four slices**
 - `/Users/bhupesh/Downloads/ironpath/backend/app/api/workout_routes.py`: today, start, sets, pain, swaps, notes, finish, abandon.
@@ -35,7 +37,7 @@ GitHub (`5df9eba`); slice 3 was not pushed when it was committed. Push it yourse
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3192) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3256) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **A red flag in a saved meal's name adds no hold when it is saved** (slice 3, no migration): `workout_safety_event()` takes only something logged. The
@@ -43,8 +45,10 @@ GitHub (`5df9eba`); slice 3 was not pushed when it was committed. Push it yourse
 - **In supportive mode, a saved food named with a figure is logged under its stand-in**: the phone sees "a food the user added" for "500 kcal
   shake" and sends that back when it logs or edits the saved meal. A copy keeps the real name in the database.
 - **`PUT` and `GET /food-logs` still show a figure the user typed in supportive mode** (slice 1): `/day`, saved meals and copy leave it out.
-- **A maintenance target pauses in pregnancy because of rounding** (found 23 Dec): it is rounded down to a few kcal under the TDEE estimate, and no
-  deficit at all is allowed then. The plan screen, chat and `/day` agree (paused, "ask your doctor"), so it errs on the safe side. You decided: round up (Next Up).
+- **A maintenance target can still pause in pregnancy as weight goes up** (found 23 Dec): each kg raises the TDEE estimate, and no deficit is allowed then.
+  Of 1,620 made-up profiles, 3 kg more paused 1,416. It errs on the safe side ("ask your doctor"). Needs a rule, with the dietitian.
+- **An unknown `IRONPATH_ENV`, like `prod`, still counts as not production**: only case and spaces are forgiven. Refusing unknown names would close it.
+- **An unexpected 500 looks like a CORS error in the browser**: it is answered outside the CORS layer. Look in the server log.
 - **A walk told in chat and logged on the phone is stored twice** (slice 4): the weekly cardio load counts both. Needs your rule (Later).
 - **A corrected cardio entry or set keeps its pain report on the old row**: the pain stays active, and deleting the corrected row leaves it.
 - **Pain on a set uses the sync time**; pain on a cardio entry uses the entry's `started_at`. A set queued offline for a day counts its pain from the sync.
@@ -98,7 +102,7 @@ GitHub (`5df9eba`); slice 3 was not pushed when it was committed. Push it yourse
 All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 - `README.md` (setup, layout, database guarantees), `CLAUDE.md` (rules and commands), `BUILD_STATE.md` (this file).
 - `backend/app/main.py`: FastAPI entry point; checks config at startup and wires the DB, Redis and LLM provider. No
-  client app yet: a browser sees `/docs`, `/redoc`, the JSON/SSE endpoints and `/dev/chat` (no CORS, `/` is a 404).
+  client app yet: a browser sees `/docs`, `/redoc`, the JSON/SSE endpoints and `/dev/chat` (`/` is a 404).
 - `backend/app/dev/__init__.py` + `backend/app/dev/chat.html`: the local chat page, a test bench (404 without dev sign-in).
 - `backend/app/api/routes.py`: the coach API: `/me`, `/coach/chat`, `/coach/history`, `/coach/stream/{id}` (SSE),
   `/confirmations`, `/memory/items`, `/dashboard`, `/profile` (onboarding), `/facts/{table}/{id}/correct`, `DELETE /facts/{table}/{id}`,
@@ -141,7 +145,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **3192 passed** (23 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **3256 passed** (23 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -378,6 +382,13 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
+- Client-Unlock (23 Dec; you decided; no migration, rules 1.53.0). **CORS:** `IRONPATH_CORS_ORIGINS` (comma-separated); empty is `http://localhost:3000` in
+  development and none elsewhere (`http://127.0.0.1:3000` is another origin); no credentials; `X-User-Id` only with dev sign-in; startup refuses `*`,
+  paths and, in production, http or local origins. **Dashboard:** `today` (state, blocked, notes, planned, open_session) and `food` (state, meals_logged, estimated,
+  uncounted_count, target_state, remaining, notes) come from the same code as `/workouts/today` and `/nutrition/day`; order safety, readiness, today,
+  coach_note, food, progress. In supportive mode food is only `state` and `meals_logged`. **Rounding:** a goal with no planned deficit or surplus rounds
+  up to 50 kcal: 777 of 1,620 made-up profiles paused on a later pregnancy before, none now. Targets already started keep their figure.
+  **`IRONPATH_ENV`:** `config.environment_name()` is the one reader. All 26 undo-checks caught; checked live with a made-up user, no model called.
 - Meal logger slice 3 (23 Dec; no migration, rules 1.52.0): `GET /nutrition/saved-meals` (last used first), `PUT`/`DELETE /saved-meals/{id}` with phone ids, keys
   and `replaces_id`; a meal logged from one carries `saved_meal_id` (the user's own only; one removed since still counts). Names are checked as a logged
   meal's; flagged ones are ciphertext inside `items` (`saved_meals` has no encrypted column). An eating cue enters supportive mode on saving, with its event.
@@ -487,8 +498,9 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
    2. **Estimates and the day's total:** built 23 Dec (Built & Working). For the dietitian (†): the ranges, and the wording for what is left and above.
    3. **Saved meals and copy:** built 23 Dec (Built & Working). For the doctor (†): a red flag in a saved name holds only when the meal is logged.
 
-4. **Small cleanup pass** (not built yet). **Decided 23 Dec:** whenever no deficit is allowed (pregnancy, or BMI under 18.5), the calorie target rounds **up**
-   to the next 50 kcal (`ceil`), so a maintenance target is never a few kcal under the TDEE estimate and is not paused for it.
+4. **Client-Unlock:** built 23 Dec (Built & Working). The rounding decision first written here ("round up when no deficit is allowed") was already how it
+   worked; the pause came from maintenance targets rounded down before the pregnancy. You approved the fix: they always round up.
+5. **The thin browser frontend**, on your go; then the Week card with the weekly review, and same-day Undo.
 
    **Decided for slices 2 and 3 (22 Dec; all built except what is held); fold into `docs/spec-v1.1.md` in the next spec pass, which this work leaves untouched:**
    - Ranges († dietitian): ±10% for grams, ±20% for household units, ±30% for assumed amounts and mixed dishes.
@@ -538,12 +550,12 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
   `db/dev_service_user.sql`; harmless (its GRANT still runs), but it reads like a failure.
 - "Undo change" on an active same-day recommendation — `POST /recommendations/{id}/respond` only answers
   proposed ones (409 otherwise). Decided 22 Dec (Decisions locked); needed before the client.
-- Dashboard cards Today, Food, Week — after plan generation, meal endpoints and the workout logger exist.
+- Dashboard card Week — with the weekly review.
 - Weight series choice — the card follows morning weights, else post-workout (as S5 does); the spec's
   "Weigh-in" preference (Screen 1) isn't stored yet.
 - Safety banner wording — `reason_code` may join several codes with commas (`S1_CHEST_PAIN,S1_FAINTING`),
   and a user can have two holds for the same cause; the client should split and group them.
-- Client app and CORS — the queued read endpoints are done; still needs Undo built (Decisions locked).
+- Client app — CORS and the read endpoints are done; Undo (Decisions locked) waits until the thin client loop works.
 - "Used for this reply" panel ids (`coaching_events.context_item_ids`) — not in the payload either; decide with the panel design.
 - History in supportive mode — old replies may show calorie figures; whether to hide them is your call.
 - `based_on` ids that are not memory items (past decisions, planned sessions) come back in `missing`

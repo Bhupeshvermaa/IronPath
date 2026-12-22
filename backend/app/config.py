@@ -48,6 +48,19 @@ DEFAULT_SUPPORT_RESOURCES_TEXT = (
     "has been feeling. If you ever feel unsafe, contact your local emergency number.")
 
 
+def environment_name(value: str | None = None) -> str:
+    """IRONPATH_ENV (or a value given in its place) as every check compares it: "Production " is production. The one reader."""
+    return (os.environ.get("IRONPATH_ENV", "") if value is None else value).strip().lower() or "development"
+
+
+def cors_origins(raw: str | None = None, environment: str | None = None) -> tuple[str, ...]:
+    """The web pages that may call this API from a browser: IRONPATH_CORS_ORIGINS, comma-separated. Not set: the local
+    frontend in development, none anywhere else. app.auth.startup_problems refuses an unsafe list."""
+    raw = os.environ.get("IRONPATH_CORS_ORIGINS", "") if raw is None else raw
+    given = tuple(dict.fromkeys(o.strip() for o in raw.split(",") if o.strip()))
+    return given or (("http://localhost:3000",) if environment_name(environment) == "development" else ())
+
+
 @dataclass(frozen=True)
 class Settings:
     # Without DATABASE_URL: the local docker-compose Postgres (port 5433). backend/.env (from .env.example)
@@ -114,7 +127,8 @@ class Settings:
     # 1.50.0: the meal logger (0031): amount limits, diet notes, MEAL note and food-name checks (domain/meals.py)
     # 1.51.0: the day's food total (domain/nutrition_day.py): the ranges, uncounted foods, what is left of today's target
     # 1.52.0: saved meals and copying a meal: their names read for red flags and eating cues, assumed amounts stay assumed
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.52.0"))
+    # 1.53.0: a maintenance target (no planned deficit or surplus) rounds up, never under the TDEE estimate
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.53.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))
@@ -135,7 +149,8 @@ class Settings:
     # Dev conveniences (X-User-Id header, login codes written to the server log) need this flag, and
     # IRONPATH_ENV=production refuses to start with it (see app.auth.startup_problems).
     dev_auth: bool = field(default_factory=lambda: os.environ.get("IRONPATH_DEV_AUTH", "0") == "1")
-    environment: str = field(default_factory=lambda: os.environ.get("IRONPATH_ENV", "development"))
+    environment: str = field(default_factory=environment_name)
+    cors_origins: tuple[str, ...] = field(default_factory=cors_origins)
     # Auth (spec §0: adults 18+, invite-only pilot). Secrets are read here and never logged.
     auth_pepper: str = field(default_factory=lambda: os.environ.get("AUTH_PEPPER", ""))
     session_ttl_days: int = field(default_factory=lambda: int(os.environ.get("SESSION_TTL_DAYS", "30")))

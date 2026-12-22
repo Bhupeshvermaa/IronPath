@@ -447,34 +447,50 @@ async def day_total(day: date | None = Query(None, alias="date"), user: UUID = D
     left of the started target (REC). Without a date, today. In supportive mode the answer is the foods alone: the fields
     for figures are not there at all, and a figure in the user's own words is left out."""
     async with user_tx(d.db.api, user) as conn:
-        today = await conn.fetchval("SELECT (now() AT TIME ZONE timezone)::date FROM users WHERE id = $1", user)
-        day = day or today
-        logs = await conn.fetch("SELECT * FROM food_logs WHERE user_id = $1 AND local_date = $2 AND voided_at IS NULL "
-                                "ORDER BY eaten_at, recorded_at, id", user, day)
-        views = await _views(conn, user, logs, d.cipher)
-        out: dict[str, Any] = {"date": day.isoformat(), "meals": [_fact(m) for m in views]}
-        if await _supportive(conn, user):
-            for m in out["meals"]:
-                m["text"] = nutrition_day.without_figures(m["text"], CHAT_MEAL)
-                for f in m["foods"]:
-                    f["name"] = nutrition_day.without_figures(f["name"], meals.PRIVATE_FOOD)
-            return out
-        items = [i for m in views for i in m["items"] if not i["custom"]]
-        table = {r["id"]: r for r in await conn.fetch("SELECT id, kind, per_100g FROM foods WHERE source <> 'custom' "
-                                                      "AND id = ANY($1::uuid[])", [UUID(i["food_id"]) for i in items])}
-        counted = [i for i in items if UUID(i["food_id"]) in table]
-        missing = _uncounted(views, table)
-        eaten = nutrition_day.total({**table[UUID(i["food_id"])], "grams": i["grams"], "unit": i["unit"],
-                                     "assumed": i["amount_is"] == "assumed"} for i in counted)
-        out["estimated"] = {"kind": "EST", "partial": bool(missing), "based_on": [i["id"] for i in counted],
-                            **{k: nutrition_day.shown(r) for k, r in eaten.items()}} if counted else None
-        out["uncounted"] = missing
-        target = (await _remaining(conn, user, eaten if counted or not views else None, bool(missing))
-                  if day == today else {"target_state": "not_today", "remaining": None})
-        out.update(target)
-        state = target["target_state"]
-        out["notes"] = [n for n, said in (
-            (nutrition_day.EMPTY_NOTE, not views), (nutrition_day.UNCOUNTED_NOTE, bool(missing) and not counted),
-            (nutrition_day.PARTIAL_NOTE, bool(missing) and bool(counted)), (nutrition_day.OIL_NOTE, bool(counted)),
-            (assessment.REVIEW_NOTE, state == "paused"), (assessment.MEDICAL_NOTE, state == "calories_only")) if said]
+        return await _day(conn, user, day, d)
+
+
+async def _day(conn, user: UUID, day: date | None, d: Deps) -> dict[str, Any]:
+    today = await conn.fetchval("SELECT (now() AT TIME ZONE timezone)::date FROM users WHERE id = $1", user)
+    day = day or today
+    logs = await conn.fetch("SELECT * FROM food_logs WHERE user_id = $1 AND local_date = $2 AND voided_at IS NULL "
+                            "ORDER BY eaten_at, recorded_at, id", user, day)
+    views = await _views(conn, user, logs, d.cipher)
+    out: dict[str, Any] = {"date": day.isoformat(), "meals": [_fact(m) for m in views]}
+    if await _supportive(conn, user):
+        for m in out["meals"]:
+            m["text"] = nutrition_day.without_figures(m["text"], CHAT_MEAL)
+            for f in m["foods"]:
+                f["name"] = nutrition_day.without_figures(f["name"], meals.PRIVATE_FOOD)
         return out
+    items = [i for m in views for i in m["items"] if not i["custom"]]
+    table = {r["id"]: r for r in await conn.fetch("SELECT id, kind, per_100g FROM foods WHERE source <> 'custom' "
+                                                  "AND id = ANY($1::uuid[])", [UUID(i["food_id"]) for i in items])}
+    counted = [i for i in items if UUID(i["food_id"]) in table]
+    missing = _uncounted(views, table)
+    eaten = nutrition_day.total({**table[UUID(i["food_id"])], "grams": i["grams"], "unit": i["unit"],
+                                 "assumed": i["amount_is"] == "assumed"} for i in counted)
+    out["estimated"] = {"kind": "EST", "partial": bool(missing), "based_on": [i["id"] for i in counted],
+                        **{k: nutrition_day.shown(r) for k, r in eaten.items()}} if counted else None
+    out["uncounted"] = missing
+    target = (await _remaining(conn, user, eaten if counted or not views else None, bool(missing))
+              if day == today else {"target_state": "not_today", "remaining": None})
+    out.update(target)
+    state = target["target_state"]
+    out["notes"] = [n for n, said in (
+        (nutrition_day.EMPTY_NOTE, not views), (nutrition_day.UNCOUNTED_NOTE, bool(missing) and not counted),
+        (nutrition_day.PARTIAL_NOTE, bool(missing) and bool(counted)), (nutrition_day.OIL_NOTE, bool(counted)),
+        (assessment.REVIEW_NOTE, state == "paused"), (assessment.MEDICAL_NOTE, state == "calories_only")) if said]
+    return out
+
+
+async def food_card(conn, user: UUID, d: Deps) -> dict[str, Any]:
+    """The dashboard's Food card: today's GET /nutrition/day without the list of foods. In supportive mode it says only how
+    many meals are logged: the fields for figures are not there."""
+    day = await _day(conn, user, None, d)
+    meals_logged = len(day["meals"])
+    if "estimated" not in day:
+        return {"state": "supportive", "meals_logged": meals_logged}
+    return {"state": "logged" if meals_logged else "empty", "meals_logged": meals_logged, "estimated": day["estimated"],
+            "uncounted_count": len(day["uncounted"]), "target_state": day["target_state"], "remaining": day["remaining"],
+            "notes": day["notes"]}

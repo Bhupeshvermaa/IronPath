@@ -34,7 +34,7 @@ PEPPER = "p" * 48
 
 def _s(**kw) -> Settings:
     base = dict(database_url="", smtp_host="smtp.example.com", smtp_from="coach@example.com",
-                auth_pepper=PEPPER, fernet_key=FERNET, dev_auth=False, environment="production")
+                auth_pepper=PEPPER, fernet_key=FERNET, dev_auth=False, environment="production", cors_origins=())
     return Settings(**{**base, **kw})
 
 
@@ -52,6 +52,8 @@ def test_a_complete_production_config_starts():
     (dict(auth_pepper=""), "gemini", "AUTH_PEPPER is not set"),
     (dict(auth_pepper="short"), "gemini", "AUTH_PEPPER is too short"),
     (dict(environment="development", fernet_key=""), "gemini", "FERNET_KEY is not set"),   # any real model
+    *[(dict(environment=e, dev_auth=True), "gemini", "IRONPATH_DEV_AUTH=1 is not allowed") for e in ("Production", " PRODUCTION ", "production\t")],
+    (dict(environment="Production", fernet_key=""), "dev", "FERNET_KEY is not set"),
 ])
 def test_startup_refuses_unsafe_settings(kw, provider, needle):
     problems = startup_problems(_s(**kw), provider)

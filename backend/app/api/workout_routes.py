@@ -17,6 +17,7 @@ strong eating cue enters supportive mode. A note is never read as a fact.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 from uuid import UUID
@@ -208,40 +209,71 @@ async def today(user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> 
     clearance_pending, pregnancy, no_safe_exercises), which show no session to start. `blocked` says one of those also
     while a session is open (it can still be finished)."""
     async with user_tx(d.db.api, user) as conn:
-        u = await conn.fetchrow("SELECT timezone, (now() AT TIME ZONE timezone)::date AS today FROM users WHERE id = $1", user)
-        if u is None:
+        t = await _today(conn, user)
+        if t is None:
             raise HTTPException(404)
-        plan = await _plan_state(conn, user)
-        rows = await conn.fetch(
-            "SELECT id, status FROM workout_sessions WHERE user_id = $1 AND voided_at IS NULL AND (status = 'in_progress' "
-            "OR (started_at AT TIME ZONE $2)::date = $3) ORDER BY started_at", user, u["timezone"], u["today"])
-        out: dict[str, Any] = {"local_date": u["today"].isoformat(), "state": plan["state"], "notes": plan["notes"],
-                               "blocked": plan["state"] if plan["state"] in BLOCKED else None, "pain_rules": PAIN_RULES,
-                               "planned": None, "open_session": None,
-                               "today_sessions": [{"id": str(r["id"]), "status": r["status"]} for r in rows]}
-        opened = next((r for r in rows if r["status"] == "in_progress"), None)
-        if opened:
-            out["open_session"] = await _session_view(conn, user, opened["id"], u["timezone"], d.cipher)
-        if plan["state"] == "started":
-            day = u["today"].isoweekday()
-            ps = next((s for s in plan["plan"]["value"]["sessions"] if s["day_of_week"] == day), None)
-            if ps is None:
-                out["state"] = "rest_day"
-            else:
-                items = await _plan_session(conn, user, UUID(ps["id"]))
-                planned = {i["exercise_id"] for i in items}
-                ctx = await targets.context(conn, user, u["today"])
-                out["state"], out["planned"] = "ready", {
-                    "plan_session_id": ps["id"], "name": ps["name"], "est_minutes": ps["est_minutes"],
-                    "exercises": [{**_target(i), "last_time": await _last_time(
-                        conn, user, i["exercise_id"], planned, UUID(ps["id"]), u["today"], u["timezone"]),
-                                   "next": await targets.next_target(conn, user, ctx, i, planned, UUID(ps["id"]), u["today"],
-                                                                     u["timezone"])} for i in items]}
-        if opened:
-            out["state"] = "in_progress"
-        elif any(r["status"] == "completed" for r in rows):
-            out["state"] = "done"
+        out: dict[str, Any] = {"local_date": t.day.isoformat(), "state": t.state, "notes": t.notes, "blocked": t.blocked,
+                               "pain_rules": PAIN_RULES, "planned": None, "open_session": None,
+                               "today_sessions": [{"id": str(r["id"]), "status": r["status"]} for r in t.sessions]}
+        if t.opened:
+            out["open_session"] = await _session_view(conn, user, t.opened["id"], t.tz, d.cipher)
+        if t.planned:
+            ps = t.planned
+            items = await _plan_session(conn, user, UUID(ps["id"]))
+            planned = {i["exercise_id"] for i in items}
+            ctx = await targets.context(conn, user, t.day)
+            out["planned"] = {
+                "plan_session_id": ps["id"], "name": ps["name"], "est_minutes": ps["est_minutes"],
+                "exercises": [{**_target(i), "last_time": await _last_time(
+                    conn, user, i["exercise_id"], planned, UUID(ps["id"]), t.day, t.tz),
+                               "next": await targets.next_target(conn, user, ctx, i, planned, UUID(ps["id"]), t.day, t.tz)}
+                              for i in items]}
         return out
+
+
+@dataclass(frozen=True)
+class _Today:
+    day: date
+    tz: str
+    state: str
+    notes: list[str]
+    blocked: str | None
+    planned: dict[str, Any] | None      # the plan screen's session for today
+    opened: Any                         # the session that is open, from any day
+    sessions: list[Any]
+
+
+async def _today(conn, user: UUID) -> _Today | None:
+    """What today is, for the logger and the dashboard's card alike. None: no such user."""
+    u = await conn.fetchrow("SELECT timezone, (now() AT TIME ZONE timezone)::date AS today FROM users WHERE id = $1", user)
+    if u is None:
+        return None
+    plan = await _plan_state(conn, user)
+    rows = await conn.fetch(
+        "SELECT id, status, started_at FROM workout_sessions WHERE user_id = $1 AND voided_at IS NULL AND (status = 'in_progress' "
+        "OR (started_at AT TIME ZONE $2)::date = $3) ORDER BY started_at", user, u["timezone"], u["today"])
+    opened = next((r for r in rows if r["status"] == "in_progress"), None)
+    state, planned = plan["state"], None
+    if state == "started":
+        planned = next((s for s in plan["plan"]["value"]["sessions"] if s["day_of_week"] == u["today"].isoweekday()), None)
+        state = "ready" if planned else "rest_day"
+    if opened:
+        state = "in_progress"
+    elif any(r["status"] == "completed" for r in rows):
+        state = "done"
+    return _Today(u["today"], u["timezone"], state, plan["notes"], plan["state"] if plan["state"] in BLOCKED else None, planned,
+                  opened, rows)
+
+
+async def today_card(conn, user: UUID) -> dict[str, Any]:
+    """The dashboard's Today card: GET /workouts/today in short. The exercises' targets and weights stay on that screen."""
+    t = await _today(conn, user)
+    assert t is not None                                        # the dashboard has read the user
+    return {"state": t.state, "blocked": t.blocked, "notes": t.notes,
+            "planned": {"kind": "REC", "ref": t.planned["id"], "name": t.planned["name"], "est_minutes": t.planned["est_minutes"],
+                        "exercise_count": len(t.planned["exercises"])} if t.planned else None,
+            "open_session": {"kind": "FACT", "ref": str(t.opened["id"]), "started_at": t.opened["started_at"].isoformat()}
+            if t.opened else None}
 
 
 @router.get("/{session_id}")

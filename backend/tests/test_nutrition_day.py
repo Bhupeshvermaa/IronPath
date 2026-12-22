@@ -18,7 +18,7 @@ from . import test_targets_hidden as th
 from .conftest import needs_db
 from .test_meal_logger import FOOD, LOGS, N, TZ, chat_meal, ids, meal, put, q
 from .test_plan import _constraint, _hold
-from .test_start_plan import ADJUST, START, A
+from .test_start_plan import A
 from .test_workout_logger import now
 
 client = ml.client                   # the fixtures
@@ -223,10 +223,7 @@ async def test_going_over_is_said_plainly(user):
 @needs_db
 @pytest.mark.parametrize("kind", ["condition", "medication_flag", "pregnancy"])
 async def test_a_medical_constraint_leaves_calories_only(user, kind):
-    u = await user(start=False, goal="general_fitness")
-    if kind == "pregnancy":                                                             # no deficit at all fits then
-        u.targets = (await u.post(ADJUST, u.adjust_body(kcal=u.targets["value"]["kcal"] + 100)))["targets"]
-    await u.post(START, u.ids())
+    u = await user(goal="general_fitness")
     await _constraint(u.db, u.uid, kind)
     await lunch(u, await paneer(u))
     got = await day(u)
@@ -250,12 +247,15 @@ async def test_a_paused_target_gives_totals_only(user, kind):
 
 
 @needs_db
-async def test_a_target_a_little_under_maintenance_is_paused_in_pregnancy(user):
+async def test_a_maintenance_target_is_not_paused_by_a_pregnancy_told_later(user):
+    """Found 23 Dec: it was rounded down to a few kcal under the TDEE estimate, and pregnancy allows no deficit at all."""
     u = await user(goal="general_fitness")
-    tdee = await u.one("SELECT value FROM estimates WHERE estimate_type = 'tdee_formula'")
-    assert 0 < tdee["value"] - u.targets["value"]["kcal"] < 10                          # only by rounding, and still not allowed
+    tdee = (await u.one("SELECT value FROM estimates WHERE estimate_type = 'tdee_formula'"))["value"]
+    assert tdee <= u.targets["value"]["kcal"] < tdee + 50 and tdee % 50 < 25             # it used to round down here
     await _constraint(u.db, u.uid, "pregnancy")
-    assert (await day(u))["target_state"] == "paused" and (await u.get(A))["targets"] is None
+    got = await day(u)
+    assert got["target_state"] == "calories_only" and set(got["remaining"]) == {"kind", "ref", "kcal"}
+    assert (await u.get(A))["targets"]["value"]["kcal"] == u.targets["value"]["kcal"]
 
 
 @needs_db

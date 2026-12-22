@@ -271,6 +271,12 @@ guarantees.
   chat-only day is refused by name, never guessed at or skipped. Names are checked like a logged meal's; a flagged one is ciphertext inside
   `saved_meals.items` (`meals.saved_name`), and only `meals.saved_in_words` may show the row elsewhere. A saved meal cannot add a hold: its name is read
   again when it is logged. A row in `tests/test_saved_meals.py` for every change.
+- **The dashboard says what the screens say** (decided 23 Dec): its `today` and `food` cards come from the functions behind `/workouts/today` and
+  `/nutrition/day` (`workout_routes._today`, `nutrition_routes._day`), never their own queries. A row in `tests/test_client_unlock.py` for every change.
+- **A maintenance target never rounds below the TDEE estimate** (decided 23 Dec; `energy.propose_targets`): goals with no planned deficit or surplus round
+  up to 50 kcal, so a pregnancy told later does not pause them for rounding alone.
+- **CORS and `IRONPATH_ENV`** (decided 23 Dec): origins come from `config.cors_origins()`, never a wildcard and never with credentials. Read the environment
+  name only through `config.environment_name()`.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -304,7 +310,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 3192 passing when both are set.
+  Expect 3256 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -372,8 +378,8 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The client app (and CORS), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
-weekly review job, the dashboard's Today, Food and Week cards, an email provider for login
+The client app, re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until
 ICMR-NIN permission is in writing.

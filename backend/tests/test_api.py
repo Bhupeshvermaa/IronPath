@@ -31,7 +31,8 @@ async def test_routes_end_to_end(db, redis, settings):
         r = await client.post("/api/v1/coach/chat", json={"message": "hi coach", "idempotency_key": "api-key-1"}, headers=h)
         assert r.status_code == 202
         eid = r.json()["event_id"]
-        async with client.stream("GET", f"/api/v1/coach/stream/{eid}", headers=h) as s:
+        async with client.stream("GET", f"/api/v1/coach/stream/{eid}", headers={**h, "Origin": "http://localhost:3000"}) as s:
+            assert s.headers["access-control-allow-origin"] == "http://localhost:3000"       # a browser page may read it
             body = ""
             async for chunk in s.aiter_text():
                 body += chunk
@@ -259,7 +260,10 @@ async def test_dashboard_safety_banner_and_readiness(db, redis, settings):
             today = await c.fetchval("SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date")
         assert body == {"local_date": today.isoformat(), "cards": {
             "safety": None, "readiness": {"state": "check_in", "estimate": None, "sleep_hours": None},
+            "today": {"state": "not_started", "blocked": None, "notes": ["Start your plan first."], "planned": None, "open_session": None},
             "coach_note": {"state": "empty", "recommendation": None, "based_on": []},
+            "food": {"state": "empty", "meals_logged": 0, "estimated": None, "uncounted_count": 0, "target_state": "not_started",
+                     "remaining": None, "notes": ["Nothing is logged for this day yet."]},
             "progress": {"weight": {"state": "no_readings", "series": None, "trend": None, "readings": 0,
                                     "readings_needed": 4, "days_covered": 0, "days_needed": 10},
                          "waist": None}}}

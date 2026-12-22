@@ -238,6 +238,8 @@ def propose_targets(
     kcal = _round_to(max(wanted, floor), 50)
     if kcal < least:
         kcal = 50 * math.ceil(least / 50)
+    if pct == 0:            # maintenance is never under the estimate: a pregnancy told later allows no deficit at all
+        kcal = max(kcal, 50 * math.ceil(tdee.value / 50))
 
     rationale = (f"Based on your estimated daily energy use of about {tdee.value:.0f} kcal "
                  f"(between {tdee.low:.0f} and {tdee.high:.0f}) and your goal.")

@@ -31,6 +31,8 @@ from typing import Any
 
 import httpx
 
+from ..config import environment_name
+
 from .provider import ProviderError, Tier, record_attempt
 
 log = logging.getLogger("ironpath")
@@ -141,7 +143,7 @@ class OpenRouterProvider:
         self.data_collection = (data_collection or env("OPENROUTER_DATA_COLLECTION", "deny")).lower()
         if self.data_collection not in ("deny", "allow"):
             raise RuntimeError(f"OPENROUTER_DATA_COLLECTION must be deny or allow (got {self.data_collection})")
-        if self.data_collection == "allow" and (environment or env("IRONPATH_ENV", "development")) == "production":
+        if self.data_collection == "allow" and environment_name(environment) == "production":
             raise RuntimeError("OPENROUTER_DATA_COLLECTION=allow is refused in production: those providers may keep "
                                "or train on users' health text")
         self.primary_share: dict[Tier, float] = {}

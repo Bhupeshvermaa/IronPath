@@ -6,13 +6,14 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
 from .api import auth_routes, cardio_routes, nutrition_routes, plan_routes, saved_meal_routes, workout_routes
 from . import auth, dev
 from .api.routes import drain_turns, router
 from .auth import AuthDeps, make_sender, pepper_bytes, startup_problems
-from .config import DOTENV_KEYS, settings
+from .config import DOTENV_KEYS, Settings, settings
 from .crypto import FieldCipher
 from .db import Database
 from .llm.dev_provider import dev_provider
@@ -97,7 +98,16 @@ async def lifespan(app: FastAPI):
     await redis.aclose()
 
 
+def allow_origins(app: FastAPI, s: Settings) -> None:
+    """Lets the listed web pages call the API. No credentials: sign-in is a bearer token the page sends itself, never a
+    cookie. X-User-Id may be sent only where dev sign-in is on."""
+    app.add_middleware(CORSMiddleware, allow_origins=list(s.cors_origins), allow_credentials=False,
+                       allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+                       allow_headers=["Authorization", "Content-Type", *(["X-User-Id"] if s.dev_auth else [])], max_age=600)
+
+
 app = FastAPI(title="Iron Path", version=settings.engine_version, lifespan=lifespan)
+allow_origins(app, settings)
 app.include_router(router)
 app.include_router(auth_routes.router)
 app.include_router(plan_routes.router)
