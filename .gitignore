@@ -15,3 +15,11 @@ CLAUDE.local.md
 
 # Local database seed and dump (not part of the code)
 /data/seed/v2/
+
+# Frontend
+frontend/node_modules/
+frontend/.next/
+frontend/next-env.d.ts
+frontend/*.tsbuildinfo
+frontend/.env*
+!frontend/.env.example

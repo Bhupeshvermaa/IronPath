@@ -277,6 +277,10 @@ guarantees.
   up to 50 kcal, so a pregnancy told later does not pause them for rounding alone.
 - **CORS and `IRONPATH_ENV`** (decided 23 Dec): origins come from `config.cors_origins()`, never a wildcard and never with credentials. Read the environment
   name only through `config.environment_name()`.
+- **The frontend shows, it never decides** (decided 23 Dec; `frontend/`): no figure or health rule is worked out there. A state it does not know shows
+  "Update needed", never a session or a figure; reason codes never reach the screen (`SafetyBanner`: a new S1 code needs its words there); supportive mode is
+  checked before any figure. Only `lib/api.ts` calls the API, from the browser. No third-party scripts (the token is in `localStorage`). Brand colours, typeface
+  and tab bar are still proposed: neutral styling until approved. A test in `frontend/tests/` for every change.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -332,6 +336,10 @@ guarantees.
   `--gemini` asks the two Flash-Lite models on the free Gemini key instead (made-up messages, real requests, about 4 minutes).
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
+## Frontend (run from `frontend/`; Node 22.12 or newer)
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 54), `npm run typecheck`, `npm run build`.
+- `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
+
 ## Auth (pilot)
 - Invite-only signup + email one-time codes: `POST /api/v1/auth/code` → `/auth/login` (404 `no_account`
   leaves the code unspent) or `/auth/signup` (invite, birth date 18+, timezone, health_data consent)
@@ -378,7 +386,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The client app, re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (readiness, coach note and progress cards, logger, meals, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until

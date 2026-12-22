@@ -1,0 +1,60 @@
+import { type CountedFood, type Food, NUTRIENTS, type Range, type SupportiveFood } from "../lib/types";
+import css from "./card.module.css";
+import { UpdateNeeded } from "./UpdateNeeded";
+
+const TITLE = "Food today";
+const TARGET_STATES = ["all", "calories_only", "paused", "not_started"];
+const n = (x: number) => x.toLocaleString("en-IN");
+const about = (r: Range, unit: string) => `≈ ${n(r.value)} ${unit} (${n(r.low)} to ${n(r.high)})`;
+const meals = (count: number) => (count === 0 ? "No meals logged" : `${count} ${count === 1 ? "meal" : "meals"} logged`);
+const isSupportive = (f: Food): f is SupportiveFood => f.state === "supportive";
+
+export function FoodCard({ food }: { food: Food }) {
+  // First, and on its own: in supportive mode nothing about figures is ever looked at.
+  if (isSupportive(food)) {
+    return (
+      <section className={css.card} aria-label={TITLE}>
+        <h2>{TITLE}</h2>
+        <p className={css.main}>{meals(food.meals_logged)}</p>
+      </section>
+    );
+  }
+  if (!["logged", "empty"].includes(food.state) || !TARGET_STATES.includes(food.target_state)) return <UpdateNeeded title={TITLE} />;
+  return <Counted food={food} />;
+}
+
+function Counted({ food }: { food: CountedFood }) {
+  const { estimated: est, uncounted_count: missed, remaining } = food;
+  const left = remaining && NUTRIENTS.flatMap((k) => (remaining[k] ? [{ k, ...remaining[k] }] : []));
+  return (
+    <section className={css.card} aria-label={TITLE}>
+      <h2>{TITLE}</h2>
+      <p className={css.main}>{est ? about(est.kcal, "kcal") : meals(food.meals_logged)}</p>
+      {est && (
+        <>
+          <p className={css.line}>
+            {meals(food.meals_logged)}. {est.partial ? "Estimate for the foods we can count." : "Estimate."}
+          </p>
+          <p className={css.line}>
+            Protein {about(est.protein_g, "g")}, carbs {about(est.carbs_g, "g")}, fat {about(est.fat_g, "g")}
+          </p>
+        </>
+      )}
+      {missed > 0 && <p className={css.line}>{missed === 1 ? "1 entry isn't counted." : `${missed} entries aren't counted.`}</p>}
+      {left && left.length > 0 && (
+        <ul className={css.list} aria-label="Left of today's coach target">
+          {left.map(({ k, text, target }) => (
+            <li key={k}>
+              {text}
+              {k === "kcal" && ` (coach target ${n(target)} kcal)`}
+            </li>
+          ))}
+        </ul>
+      )}
+      {food.target_state === "not_started" && <p className={css.note}>No food target started yet.</p>}
+      {food.notes.map((note) => (
+        <p key={note} className={css.note}>{note}</p>
+      ))}
+    </section>
+  );
+}

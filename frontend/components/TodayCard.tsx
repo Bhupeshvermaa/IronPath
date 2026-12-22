@@ -1,0 +1,39 @@
+import type { Today } from "../lib/types";
+import css from "./card.module.css";
+import { UpdateNeeded } from "./UpdateNeeded";
+
+const TITLE = "Today's session";
+const HEADLINE: Record<string, string> = {
+  in_progress: "Workout in progress",
+  done: "Workout done for today",
+  rest_day: "Rest day",
+  not_started: "No plan started yet",
+};
+const BLOCKED: Record<string, string> = {
+  on_hold: "Training is paused",
+  clearance_pending: "Waiting for a doctor's OK",
+  pregnancy: "No training plan right now",
+  no_safe_exercises: "No safe exercises to suggest",
+};
+
+export function TodayCard({ today }: { today: Today }) {
+  const { state, blocked, planned, notes } = today;
+  const known = state === "ready" ? planned !== null && blocked === null : Object.hasOwn(HEADLINE, state) || state === blocked;
+  if (!known || (blocked !== null && !Object.hasOwn(BLOCKED, blocked))) return <UpdateNeeded title={TITLE} />;
+  const session = blocked === null ? planned : null; // a blocked day never shows a session, whatever came with it
+  const size = session && [
+    session.est_minutes !== null && `${session.est_minutes} min`,
+    `${session.exercise_count} ${session.exercise_count === 1 ? "exercise" : "exercises"}`,
+  ].filter(Boolean).join(", ");
+  return (
+    <section className={css.card} aria-label={TITLE}>
+      <h2>{TITLE}</h2>
+      <p className={css.main}>{state === "ready" ? session!.name : (HEADLINE[state] ?? BLOCKED[state])}</p>
+      {session && <p className={css.line}>{state === "ready" ? size : `${session.name}: ${size}`}</p>}
+      {blocked !== null && state !== blocked && <p className={css.line}>{BLOCKED[blocked]}</p>}
+      {notes.map((n) => (
+        <p key={n} className={css.note}>{n}</p>
+      ))}
+    </section>
+  );
+}

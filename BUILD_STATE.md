@@ -8,16 +8,15 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up and that `git status` is clean, then propose the next smallest slice from "Not built yet" in CLAUDE.md, and wait for my go.
 
-**Where we stopped.** Client-Unlock (no migration, rules 1.53.0, prompt 1.26): CORS for the local frontend, the dashboard's Today and Food cards,
-maintenance targets that round up, one reading of `IRONPATH_ENV`. No model call. 3256 tests pass, lint is clean, the dev database is on migration 0031.
-Next: the thin browser frontend (`http://localhost:3000`), on your go. Week card, weekly review and Undo wait for it.
+**Where we stopped.** Frontend slice 1 (new `frontend/`, Next.js; no backend change): sign in with an email code, then Today with the safety banner,
+today's session and food, and sign out. 54 frontend tests and 3256 backend tests pass; type check, build and lint are clean. Checked live with a made-up user.
+Next: the other three dashboard cards (readiness, coach note, progress), on your go.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more
-free-tier model benchmarking: core v0.9 work uses `IRONPATH_LLM=dev`; the server's last startup line still says `provider=gemini` (you switch it
-in `backend/.env` yourself).
+free-tier model benchmarking: core v0.9 work uses `IRONPATH_LLM=dev`, and the server runs on it since 23 Dec 02:32. `backend/.env` still has a
+second, unused line `IRONPATH_LLM=openrouter` below it: delete it yourself.
 
-**Uncommitted changes: none.** Client-Unlock is committed on local `main` as "Client-Unlock: CORS, dashboard Today and Food cards, maintenance rounding".
-When it was committed, GitHub's `main` was at `5df9eba` (meal logger slice 3 is `30b3d6e`). Push it yourself:
-`cd /Users/bhupesh/Downloads/ironpath && git push`.
+**Uncommitted changes: none.** Frontend slice 1 is committed on local `main` as "Frontend slice 1: sign in and Today".
+When it was committed, GitHub's `main` was at `8a9c8c9`. Push it yourself: `cd /Users/bhupesh/Downloads/ironpath && git push`.
 
 **Files from the last four slices**
 - `/Users/bhupesh/Downloads/ironpath/backend/app/api/workout_routes.py`: today, start, sets, pain, swaps, notes, finish, abandon.
@@ -33,8 +32,11 @@ When it was committed, GitHub's `main` was at `5df9eba` (meal logger slice 3 is 
 - Dev server: yours, in a window outside Claude's Terminal panel, from `backend/`:
   `cd /Users/bhupesh/Downloads/ironpath/backend && .venv/bin/uvicorn app.main:app --reload --reload-include .env 2>&1 | tee -a logs/server.log`.
   It reloads on code and `backend/.env` changes; stop it with Ctrl-C in that window. Log: `backend/logs/server.log`.
-  Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
+  Startup line: `provider=dev … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
+- Frontend, in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
+  First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
+- Frontend checks, from `frontend/`: `npm test` (expect 54), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
   TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3256) and `.venv/bin/python -m pyflakes app tests`.
@@ -48,6 +50,8 @@ When it was committed, GitHub's `main` was at `5df9eba` (meal logger slice 3 is 
 - **A maintenance target can still pause in pregnancy as weight goes up** (found 23 Dec): each kg raises the TDEE estimate, and no deficit is allowed then.
   Of 1,620 made-up profiles, 3 kg more paused 1,416. It errs on the safe side ("ask your doctor"). Needs a rule, with the dietitian.
 - **An unknown `IRONPATH_ENV`, like `prod`, still counts as not production**: only case and spaces are forgiven. Refusing unknown names would close it.
+- **The frontend keeps the sign-in in `localStorage`** (your default, 23 Dec): a malicious script on the page could read it. No third-party scripts are
+  loaded; there is no content security policy yet. Review before real testers join.
 - **An unexpected 500 looks like a CORS error in the browser**: it is answered outside the CORS layer. Look in the server log.
 - **A walk told in chat and logged on the phone is stored twice** (slice 4): the weekly cardio load counts both. Needs your rule (Later).
 - **A corrected cardio entry or set keeps its pain report on the old row**: the pain stays active, and deleting the corrected row leaves it.
@@ -69,8 +73,7 @@ When it was committed, GitHub's `main` was at `5df9eba` (meal logger slice 3 is 
 - **Both free OpenRouter models fail at writing replies**: Nemotron took 33 and 28 s, and was cut off at 11 s and four times at 34 s; GLM-5.3 (free) gave a
   429 all five times it was asked.
 - **OpenRouter limits:** 50 free requests a day cover all free models together, so the backup does not help then. `deny` is OpenRouter's best
-  knowledge, not a guarantee: add its `zdr` setting before real testers. `IRONPATH_ENV=Production` (capital P) slips past the production
-  checks, here and in `backend/app/auth.py`.
+  knowledge, not a guarantee: add its `zdr` setting before real testers. (`Production` with a capital P is caught since 23 Dec.)
 - **No live proof yet that a reply comes without labels**: resend "Slept badly, energy 9 today" when Gemini answers.
 - **"Slept badly" is not saved** (live 21 Dec): S2 gave no sleep quality once, and the next time one that is no number, so the
   coach asked "How well did you sleep, from 1 to 5?". "Energy 4" with no scale is read as 4 out of 5.
@@ -102,7 +105,7 @@ When it was committed, GitHub's `main` was at `5df9eba` (meal logger slice 3 is 
 All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 - `README.md` (setup, layout, database guarantees), `CLAUDE.md` (rules and commands), `BUILD_STATE.md` (this file).
 - `backend/app/main.py`: FastAPI entry point; checks config at startup and wires the DB, Redis and LLM provider. No
-  client app yet: a browser sees `/docs`, `/redoc`, the JSON/SSE endpoints and `/dev/chat` (`/` is a 404).
+  client app yet: a browser sees `/docs`, `/redoc`, the JSON/SSE endpoints and `/dev/chat` (`/` is a 404); the app itself is `frontend/` on port 3000.
 - `backend/app/dev/__init__.py` + `backend/app/dev/chat.html`: the local chat page, a test bench (404 without dev sign-in).
 - `backend/app/api/routes.py`: the coach API: `/me`, `/coach/chat`, `/coach/history`, `/coach/stream/{id}` (SSE),
   `/confirmations`, `/memory/items`, `/dashboard`, `/profile` (onboarding), `/facts/{table}/{id}/correct`, `DELETE /facts/{table}/{id}`,
@@ -136,6 +139,8 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 - `backend/tests/`: 55 test modules (`test_*.py`, `conftest.py`); `backend/tests/data/s1_labelled.tsv` and
   `backend/tests/data/ed_labelled.tsv` are the labelled safety and eating phrase sets.
 - `backend/scripts/`: `create_invite.py`, `gen_secrets.py`, `live_hold_test.sh`, `probe_models.py`, `attempt_stats.sql`.
+- `frontend/`: `app/page.tsx` (Today: loading, retry, sign out), `app/signin/page.tsx`, `components/` (`SafetyBanner`, `TodayCard`, `FoodCard`,
+  `UpdateNeeded`), `lib/api.ts` (the only file that calls the API), `lib/session.ts`, `lib/types.ts` (answers written by hand), `tests/`.
 - Config and tooling: `.env.example` (template), `backend/.env` (secrets; never read or printed),
   `backend/pyproject.toml`, `.claude/settings.json`, `docker-compose.yml` (Postgres on 5433, Redis on 6379),
   `.gitignore`. Logs: `backend/logs/` (git-ignored; `server.log` is the dev server's).
@@ -382,6 +387,11 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
+- Frontend slice 1 (23 Dec; you decided the three defaults: `localStorage`, neutral styling until the brand is approved, existing accounts only). Next.js 16.5.3,
+  React 19.3.1, TypeScript 7.1.2, Vitest 5.1.2, exact versions. The browser calls the API directly. An unknown state shows "Update needed", an answer with no
+  safety card is refused, a failed reload takes the old figures away, supportive mode never looks at figures. 23 of 23 undo-checks caught. Next.js's
+  own `AGENTS.md` is switched off in `next.config.ts`. Checked live at
+  phone and desktop width: wrong code, sign-in, ready day, a hold with two reasons, supportive mode, sign-out. No chat message, no model called.
 - Client-Unlock (23 Dec; you decided; no migration, rules 1.53.0). **CORS:** `IRONPATH_CORS_ORIGINS` (comma-separated); empty is `http://localhost:3000` in
   development and none elsewhere (`http://127.0.0.1:3000` is another origin); no credentials; `X-User-Id` only with dev sign-in; startup refuses `*`,
   paths and, in production, http or local origins. **Dashboard:** `today` (state, blocked, notes, planned, open_session) and `food` (state, meals_logged, estimated,
@@ -500,7 +510,9 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
 
 4. **Client-Unlock:** built 23 Dec (Built & Working). The rounding decision first written here ("round up when no deficit is allowed") was already how it
    worked; the pause came from maintenance targets rounded down before the pregnancy. You approved the fix: they always round up.
-5. **The thin browser frontend**, on your go; then the Week card with the weekly review, and same-day Undo.
+5. **Frontend slice 1:** built 23 Dec (Built & Working).
+6. **Frontend slice 2: readiness, coach note and progress cards**, on your go. Then the workout logger with offline sets, meals, onboarding with sign-up,
+   and chat. The Week card with the weekly review and same-day Undo come after.
 
    **Decided for slices 2 and 3 (22 Dec; all built except what is held); fold into `docs/spec-v1.1.md` in the next spec pass, which this work leaves untouched:**
    - Ranges († dietitian): ±10% for grams, ±20% for household units, ±30% for assumed amounts and mixed dishes.

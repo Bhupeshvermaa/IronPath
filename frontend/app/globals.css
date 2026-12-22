@@ -1,0 +1,21 @@
+/* Neutral on purpose: the brand colours, typeface and tab bar are still proposed (docs/spec-v1.1.md, Pending Appendix). */
+:root {
+  color-scheme: light dark;
+  --page: #f4f5f6; --surface: #ffffff; --ink: #1a1d21; --muted: #555c65; --line: #d5d9de; --control: #868e98;
+  --stop: #a61b1b; --on-stop: #ffffff; --stop-surface: #fdf1f0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #121417; --surface: #1c1f23; --ink: #eef0f2; --muted: #a9b0b8; --line: #343a41; --control: #7b848e;
+    --stop: #ff9a92; --on-stop: #2b0705; --stop-surface: #2c1716;
+  }
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--page); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; }
+main { max-width: 560px; margin: 0 auto; padding: 24px 16px 48px; }
+button, input { font: inherit; color: inherit; min-height: 48px; border-radius: 10px; }
+button { cursor: pointer; padding: 0 20px; font-weight: 600; background: var(--ink); color: var(--page); border: 1px solid var(--ink); }
+button.quiet { background: transparent; color: var(--ink); border-color: var(--control); }
+button:disabled { opacity: 0.6; cursor: default; }
+input { width: 100%; padding: 0 14px; background: var(--surface); border: 1px solid var(--control); }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }

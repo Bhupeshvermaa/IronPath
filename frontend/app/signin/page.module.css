@@ -1,0 +1,7 @@
+.form { display: grid; gap: 14px; margin-top: 20px; }
+.form label { font-weight: 600; }
+.code { font-size: 1.4rem; letter-spacing: 0.2em; font-variant-numeric: tabular-nums; }
+.error { color: var(--stop); }
+.notice { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.more { display: flex; flex-wrap: wrap; gap: 10px; }
+.page h1 { font-size: 1.6rem; line-height: 1.2; }
