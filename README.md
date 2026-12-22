@@ -2,8 +2,8 @@
 
 Backend scaffold for the Iron Path coaching engine, built to the frozen **spec v1.1**
 (Iron Path — foundational architecture spec). It covers the database, the rules engine,
-the S0–S10 chat pipeline, invite-only sign-in, onboarding and the read endpoints a client needs. There
-is no client app yet; screens, plan generation, logging and the weekly review job come next.
+the S0–S10 chat pipeline, invite-only sign-in, onboarding with plan generation, the workout and cardio logger, and the read
+endpoints a client needs. There is no client app yet; screens, meal logging and the weekly review job come next.
 
 ## Run it locally
 
@@ -77,7 +77,7 @@ turns, and auth. Tests never call a real model.
 | `backend/app/lock.py` | §1A | Redis per-user lock: owner token, 45 s TTL, Lua renew and compare-and-delete |
 | `backend/app/status.py` | §1A | Per-event Redis stream behind the SSE endpoint; status events, then the validated payload |
 | `backend/app/api/routes.py` | §3 | me, chat, stream, history, confirmations (list, confirm), memory items, dashboard, profile (onboarding stages 1–5), correct, undo, respond, healthz |
-| `backend/app/api/plan_routes.py`, `backend/app/domain/assessment.py` | §1B, §3 | Onboarding stage 6 so far: `GET`/`POST /plan/assessment` (BMR, TDEE, proposed targets) |
+| `backend/app/api/plan_routes.py`, `backend/app/domain/assessment.py` | §1B, §3 | Onboarding stage 6, the starting point: `GET`/`POST /plan/assessment` (BMR, TDEE, proposed targets) |
 | `backend/app/pipeline/plan_facts.py` | §1B | Which part of a started target may be shown today: one rule for the plan screen, chat and "based on" |
 | `backend/app/domain/plan.py` (routes in `plan_routes.py`) | §1B, §3 | `GET`/`POST /plan/training`: the proposed week, built by fixed rules from the exercise library |
 | `backend/app/api/plan_routes.py` | §3 | `POST /plan/targets/adjust` (the user's own figures, inside the limits) and `POST /plan/start` (plan and targets active together) |
@@ -105,12 +105,11 @@ turns, and auth. Tests never call a real model.
 
 ## Not built yet (v0.9 weeks 2–5, spec §5)
 
-- Plan generation (the plan-request pipeline) and the user-authored plan path.
-- Workout logger endpoints (sessions and sets; the progression service already reads them), with offline set
-  logging from the start: the client makes ids and idempotency keys and the queue syncs in order (decided 19 Dec).
+- The user-authored plan path, and changing a started plan or its targets.
 - Meal sheet: food search, saved meals, copy-yesterday, meal estimates. `foods` has 54 foods once `db/load_foods.py` has run; mixed dishes still need reviewed cooked-staples recipes; no IFCT 2017 rows until ICMR-NIN permission is in writing.
 - Weekly review job, and the dashboard's Today, Food and Week cards.
-- The client app (spec §0: Next.js); browser access also needs CORS and a stream that works without an `Authorization` header.
+- The client app (spec §0: Next.js), with the logger's offline queue (the endpoints already take the phone's ids and keys). Browser access also
+  needs CORS. The client reads the reply stream with `fetch` and the bearer token, never `EventSource` or a token in the URL (decided 21 Dec).
 - Privacy: consent withdrawal, privacy requests, data export, the account-deletion job, privacy notice and breach runbook.
 - An email provider for login codes (any SMTP works), deployment, backups and monitoring.
 - S7 read-only tools (interface ready; part of v0.9 scope, §1C). Deferred to v1.0: pgvector recall, S11 outcome evaluator, photos.
