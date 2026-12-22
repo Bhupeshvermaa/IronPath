@@ -1,24 +1,30 @@
 # Iron Path — build state
 
-Last checked: 22 Dec 2026, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
+Last checked: 23 Dec 2026, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
 Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 ## Resume here (updated 23 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up and that `git status` is clean, then propose the next smallest slice from "Not built yet" in CLAUDE.md, and wait for my go.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server (`provider=dev`) are up and that `git status` is clean, then show me the short version of the Frontend slice 2 (Meal Logger) plan in "Next Up" and wait for my go before writing any code.
 
-**Where we stopped.** Frontend slice 1 (new `frontend/`, Next.js; no backend change): sign in with an email code, then Today with the safety banner,
-today's session and food, and sign out. 54 frontend tests and 3256 backend tests pass; type check, build and lint are clean. Checked live with a made-up user.
-Next: the other three dashboard cards (readiness, coach note, progress), on your go.
-S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more
-free-tier model benchmarking: core v0.9 work uses `IRONPATH_LLM=dev`, and the server runs on it since 23 Dec 02:32. `backend/.env` still has a
-second, unused line `IRONPATH_LLM=openrouter` below it: delete it yourself.
+**Where we stopped.** Frontend slice 1 (sign in, Today) is built, committed and on GitHub (`afcab46`). You changed the plan: skip the readiness, coach note and
+progress cards for now and build the **Meal Logger** in the browser next. Its plan is written (Next Up, item 6) but **not approved yet, and no code is written**.
+Last checks (on `afcab46`): 54 frontend and 3256 backend tests pass; type check, build and lint are clean. Dev database on migration 0031, rules 1.53.0, prompt 1.26.
+S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
+`IRONPATH_LLM=dev`, and the server runs on it. You removed the unused `IRONPATH_LLM=openrouter` line from `backend/.env` (your word: Claude can't read that file).
 
-**Uncommitted changes: none.** Frontend slice 1 is committed on local `main` as "Frontend slice 1: sign in and Today".
-When it was committed, GitHub's `main` was at `8a9c8c9`. Push it yourself: `cd /Users/bhupesh/Downloads/ironpath && git push`.
+**Uncommitted changes: none.** These notes are committed on local `main` as "Build state: stopping notes and the Meal Logger plan". All code is on GitHub
+(`afcab46`); push the notes yourself: `cd /Users/bhupesh/Downloads/ironpath && git push`.
 
-**Files from the last four slices**
+**Files for the next slice (frontend Meal Logger)**
+- To change: `/Users/bhupesh/Downloads/ironpath/frontend/lib/api.ts` (it drops the server's `{code, message}` refusals), `frontend/lib/types.ts`,
+  `frontend/components/FoodCard.tsx`, `frontend/app/page.tsx`. Tests: `frontend/tests/cards.test.tsx`, `pages.test.tsx`, `helpers.ts`.
+- To create: `/Users/bhupesh/Downloads/ironpath/frontend/app/food/page.tsx`, `frontend/app/food/log/page.tsx`, `frontend/lib/meal.ts`, and components for the
+  navigation, meal list, meal form and food search.
+- To read only: `/Users/bhupesh/Downloads/ironpath/backend/app/api/nutrition_routes.py`, `backend/app/domain/meals.py`, `backend/app/domain/nutrition_day.py`.
+
+**Backend files of the workout logger**
 - `/Users/bhupesh/Downloads/ironpath/backend/app/api/workout_routes.py`: today, start, sets, pain, swaps, notes, finish, abandon.
 - `/Users/bhupesh/Downloads/ironpath/backend/app/api/workout_targets.py`: next targets and the session review.
 - `/Users/bhupesh/Downloads/ironpath/backend/app/api/cardio_routes.py`: cardio PUT, DELETE, GET (registered before the workout routes in `backend/app/main.py`).
@@ -28,13 +34,13 @@ When it was committed, GitHub's `main` was at `8a9c8c9`. Push it yourself: `cd /
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `cd /Users/bhupesh/Downloads/ironpath && docker compose up -d`. Postgres (`ironpath-postgres-1`) is on localhost:5433,
-  Redis (`ironpath-redis-1`) on 6379. Both are up now (3 days).
+  Redis (`ironpath-redis-1`) on 6379. Both were up when we stopped.
 - Dev server: yours, in a window outside Claude's Terminal panel, from `backend/`:
   `cd /Users/bhupesh/Downloads/ironpath/backend && .venv/bin/uvicorn app.main:app --reload --reload-include .env 2>&1 | tee -a logs/server.log`.
   It reloads on code and `backend/.env` changes; stop it with Ctrl-C in that window. Log: `backend/logs/server.log`.
   Startup line: `provider=dev … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
-- Frontend, in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
+- Frontend (not running when we stopped), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
   First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
 - Frontend checks, from `frontend/`: `npm test` (expect 54), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
@@ -42,11 +48,14 @@ When it was committed, GitHub's `main` was at `8a9c8c9`. Push it yourself: `cd /
   TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3256) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
+- **No meal can be logged in the browser yet**, and there is no sign-up there: daily use needs an account with a started plan, made through the API.
+- **The dev database has no backups**: treat what you log there as test data.
 - **A red flag in a saved meal's name adds no hold when it is saved** (slice 3, no migration): `workout_safety_event()` takes only something logged. The
   answer says to get medical help and to tell the coach; the hold is added when the meal is first logged. A hold at once needs a small migration.
 - **In supportive mode, a saved food named with a figure is logged under its stand-in**: the phone sees "a food the user added" for "500 kcal
   shake" and sends that back when it logs or edits the saved meal. A copy keeps the real name in the database.
 - **`PUT` and `GET /food-logs` still show a figure the user typed in supportive mode** (slice 1): `/day`, saved meals and copy leave it out.
+  The frontend must show the names from `/day` in that mode (Next Up, item 6).
 - **A maintenance target can still pause in pregnancy as weight goes up** (found 23 Dec): each kg raises the TDEE estimate, and no deficit is allowed then.
   Of 1,620 made-up profiles, 3 kg more paused 1,416. It errs on the safe side ("ask your doctor"). Needs a rule, with the dietitian.
 - **An unknown `IRONPATH_ENV`, like `prod`, still counts as not production**: only case and spaces are forgiven. Refusing unknown names would close it.
@@ -511,8 +520,22 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
 4. **Client-Unlock:** built 23 Dec (Built & Working). The rounding decision first written here ("round up when no deficit is allowed") was already how it
    worked; the pause came from maintenance targets rounded down before the pregnancy. You approved the fix: they always round up.
 5. **Frontend slice 1:** built 23 Dec (Built & Working).
-6. **Frontend slice 2: readiness, coach note and progress cards**, on your go. Then the workout logger with offline sets, meals, onboarding with sign-up,
-   and chat. The Week card with the weekly review and same-day Undo come after.
+6. **Frontend slice 2: Meal Logger, core write loop** (proposed 23 Dec; **waiting for your go**). No backend change, no new package, neutral styling.
+   - **Screens:** a plain Today | Food switch at the top (the five-tab bar is still only proposed); Today's food card links to `/food`; `/food` shows today's total,
+     what is left, what isn't counted and why, and each meal with Edit and Delete; `/food/log` is the form: meal type (never preselected), time, food search or
+     a typed food, amounts, optional note.
+   - **Reads:** `/nutrition/day` has no diet notes, meal notes or food ids, so the page also reads `GET /food-logs` and matches by id (`ref` = `id`). In supportive mode
+     only the names from `/day` are shown; the real name stays in memory and is sent back unchanged, and old note text is hidden ("Your note is kept").
+   - **Amounts:** an untouched prefill is sent as `assumed` and shown with `≈`; a changed one is the user's. Typed foods get no guessed amount. 21 of the 54 foods
+     (paneer too) have no household unit: grams only.
+   - **Saving:** a new id and key per save. No answer locks the form, and "Try again" sends exactly the same request. An edit is a new id with `replaces_id` and resends
+     the note and `saved_meal_id`, or they are lost. Delete asks once.
+   - **Messages:** diet and allergy notes are quiet and never block; a hold or support message stays until dismissed. A chat meal can be deleted, or its foods listed.
+   - **Limits:** today only, online only; a draft is lost when the page closes.
+   - **Checks:** tests, undo-checks, type check, build, and a live walk at phone and desktop width with a made-up user and no chat messages.
+7. **Frontend slice 2b:** earlier days first (after midnight, last night's dinner can't be logged), then Saved Meals and Copy last slot.
+8. **After that:** the readiness, coach note and progress cards (put off by you, 23 Dec), the workout logger with offline sets, onboarding with sign-up, and chat.
+   The Week card with the weekly review and same-day Undo come later.
 
    **Decided for slices 2 and 3 (22 Dec; all built except what is held); fold into `docs/spec-v1.1.md` in the next spec pass, which this work leaves untouched:**
    - Ranges († dietitian): ±10% for grams, ±20% for household units, ±30% for assumed amounts and mixed dishes.
