@@ -16,7 +16,7 @@ import asyncpg
 from pydantic import ValidationError
 
 from ..crypto import FieldCipher
-from ..domain import cardio, diet, eating, health, library, progress, recovery, safety, training
+from ..domain import cardio, diet, eating, health, library, meals, progress, recovery, safety, training
 from ..domain.decide import DecideInputs, decide
 from ..domain.types import Decision, DomainDecision, Readiness
 from ..llm.prompts import EXTRACT_SYSTEM_PROMPT
@@ -864,6 +864,7 @@ async def s3_record(conn: asyncpg.Connection, user_id: UUID, message_id: UUID, e
             if not payload.get("local_date"):
                 payload["local_date"] = today_iso
         elif f.table == "food_logs":
+            payload = {k: v for k, v in payload.items() if k not in meals.PHONE_ONLY}      # never a note, key or link
             if not payload.get("eaten_at"):
                 payload["eaten_at"] = now_iso
             if not payload.get("local_date"):
@@ -986,15 +987,15 @@ HOLD_SYMPTOMS = {"BREATHING": "trouble breathing", "WEAKNESS": "sudden weakness"
 LOGGER_HOLDS = {"SET_SEVERE_PAIN": "severe pain logged in a workout", "SET_CHEST_PAIN": "chest pain logged in a workout",
                 "SET_HEAD_PAIN": "head pain logged in a workout", "NOTE_SEVERE_PAIN": "severe pain in a workout note",
                 "CARDIO_SEVERE_PAIN": "severe pain logged during cardio", "CARDIO_CHEST_PAIN": "chest pain logged during cardio",
-                "CARDIO_HEAD_PAIN": "head pain logged during cardio"}
+                "CARDIO_HEAD_PAIN": "head pain logged during cardio", "MEAL_SEVERE_PAIN": "severe pain in a meal entry"}
 
 
 def _hold_symptoms(reason_code: str) -> str:
     parts = reason_code.split(",")
     codes = [c.removeprefix("S1_") for c in parts if c.startswith("S1_")]
     said = [HOLD_SYMPTOMS.get(c, c.replace("_", " ").lower()) for c in codes]
-    if said and "NOTE" in parts:
-        said[-1] += " in a workout note"
+    if said and ("NOTE" in parts or "MEAL" in parts):
+        said[-1] += " in a meal entry" if "MEAL" in parts else " in a workout note"
     return ", ".join([*said, *(LOGGER_HOLDS[c] for c in parts if c in LOGGER_HOLDS)]) or "a symptom you described"
 
 

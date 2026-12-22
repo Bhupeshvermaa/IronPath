@@ -20,7 +20,7 @@ from .auth_routes import NO_USER, bearer
 from ..lock import LockBusy
 from ..pipeline.orchestrator import Deps, RetryExtractionFailed, emit_error, error_status_emitted, run_chat_turn
 from ..pipeline.plan_facts import ENERGY_ESTIMATES, Shown, profile_value_ok, started_target, without_macros
-from ..pipeline.retrieve import weight_points
+from ..pipeline.retrieve import meal_foods, weight_points
 
 log = logging.getLogger("ironpath")
 router = APIRouter(prefix="/api/v1")
@@ -899,6 +899,10 @@ async def memory_items(ids: str = Query(..., description="comma-separated item i
                     rows[r["id"]] = {**r["row"], "payload": workout_targets.shown_review(r["row"]["payload"], paused)}
                 else:
                     rows[r["id"]] = r["row"]
+            if table == "food_logs":                            # a phone meal has no raw_text: say what its foods were
+                for i, words in (await meal_foods(conn, [i for i in rows if index[i]["src_table"] == table],
+                                                  names_only=bool(supportive))).items():
+                    rows[i] = {**rows[i], "foods": words}
     items = []
     for i in wanted:
         m = index.get(i)
@@ -996,17 +1000,33 @@ def _dated(field: str, value: Any) -> Any:
         raise HTTPException(422, f"{field} must be {shape}") from None
 
 
+async def _not_a_phone_meal(conn, table: str, fact_id: UUID) -> None:
+    """A meal with foods changes only as a whole, through the meal routes: here its foods would be left on the old row
+    (0031), or one food would change under the id the phone keeps. Chat's meals (raw_text, no foods) stay correctable."""
+    meal = None
+    if table == "food_logs":
+        meal = await conn.fetchval(
+            "SELECT id FROM food_logs l WHERE id = $1 AND voided_at IS NULL AND (idempotency_key IS NOT NULL "
+            "OR EXISTS (SELECT 1 FROM food_log_items WHERE food_log_id = l.id))", fact_id)
+    elif table == "food_log_items":
+        meal = await conn.fetchval("SELECT food_log_id FROM food_log_items WHERE id = $1 AND voided_at IS NULL", fact_id)
+    if meal is not None:
+        raise HTTPException(409, {"code": "use_meal_routes", "message": "Change or remove this meal from your food log.",
+                                  "use": f"/api/v1/nutrition/food-logs/{meal}"})
+
+
 @router.post("/facts/{table}/{fact_id}/correct")
 async def correct(table: str, fact_id: UUID, body: CorrectIn, user: UUID = Depends(current_user),
                   d: Deps = Depends(deps)) -> dict[str, str]:
-    # description_enc is ciphertext written by S3; a correction may not replace it with raw bytes.
+    # *_enc columns are ciphertext the application writes; a correction may not replace one with raw bytes.
     if (table not in CORRECTABLE or ENVELOPE & body.changes.keys() or "user_id" in body.changes
-            or "description_enc" in body.changes or "notes_enc" in body.changes):
+            or any(k.endswith("_enc") for k in body.changes)):
         raise HTTPException(400, "not correctable")
     async with user_tx(d.db.api, user) as conn:
         old = await conn.fetchrow(f"SELECT * FROM {table} WHERE id = $1 AND voided_at IS NULL", fact_id)
         if old is None:
             raise HTTPException(404)
+        await _not_a_phone_meal(conn, table, fact_id)
         cols = [c for c in old.keys() if c not in ENVELOPE]
         unknown = set(body.changes) - set(cols)
         if unknown:
@@ -1033,6 +1053,7 @@ async def undo(table: str, fact_id: UUID, user: UUID = Depends(current_user), d:
     if table not in CORRECTABLE:
         raise HTTPException(400, "not undoable")
     async with user_tx(d.db.api, user) as conn:
+        await _not_a_phone_meal(conn, table, fact_id)
         status = await conn.execute(f"UPDATE {table} SET voided_at = now() WHERE id = $1 AND voided_at IS NULL", fact_id)
     if status != "UPDATE 1":
         raise HTTPException(404)

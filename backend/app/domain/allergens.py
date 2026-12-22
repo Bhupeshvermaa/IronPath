@@ -115,15 +115,7 @@ def offered(text: str, allergies: Iterable[str], avoided: Iterable[str] = ()) ->
     lists += [(a, frozenset({a.strip().lower()})) for a in sorted(set(avoided) - set(allergies)) if a.strip()]
     text = re.sub(r"[*_`]+", "", text.replace("\u2019", "'"))
     for said, words in lists:
-        t, own = text, said.lower()
-        if "paneer" in words:
-            t = _NOT_DAIRY.sub(_blank, t)
-        if "roti" in words:
-            t = _NOT_WHEAT.sub(_blank, t)
-        if "omelette" in words:
-            t = _NOT_EGG.sub(_blank, t)
-        if "nut" in words:
-            t = _NOT_NUT.sub(_blank, t)
+        t, own = _really_named(text, words), said.lower()
         names = sorted({f for w in words for f in _forms(w) if f}, key=len, reverse=True)
         seen: set[str] = set()
         for m in re.finditer(rf"(?<!\w)(?:{'|'.join(map(re.escape, names))})(?!\w)", t, re.I):
@@ -135,6 +127,20 @@ def offered(text: str, allergies: Iterable[str], avoided: Iterable[str] = ()) ->
                 continue
             seen.add(hit)
             yield hit, own
+
+
+def _really_named(text: str, words: frozenset[str]) -> str:
+    """The text without phrases that only sound like a food of this family ("soy paneer" for milk)."""
+    for family_word, pattern in (("paneer", _NOT_DAIRY), ("roti", _NOT_WHEAT), ("omelette", _NOT_EGG), ("nut", _NOT_NUT)):
+        if family_word in words:
+            text = pattern.sub(_blank, text)
+    return text
+
+
+def names_food(text: str, food: str, family: bool = True) -> bool:
+    """Whether a logged food's words name `food`: with its whole family for an allergy, by its own name for one avoided."""
+    words = family_words(food) if family else frozenset({food.strip().lower()} - {""})
+    return _named(words, _really_named(text.lower(), words))
 
 
 def _blank(m: re.Match[str]) -> str:

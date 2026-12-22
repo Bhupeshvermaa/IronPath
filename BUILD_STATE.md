@@ -8,17 +8,15 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 > Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server are up and that `git status` is clean, then propose the next smallest slice from "Not built yet" in CLAUDE.md, and wait for my go.
 
-**Where we stopped.** The workout logger is built, slices 1 to 4 (0027 to 0030, rules 1.49.0, prompt 1.26): sessions, sets offline-safe, pain on a
-set or a cardio entry (holds at 9/10 or chest or head), swaps, encrypted notes read for red flags, the coach's next targets from finished sessions,
-a review stored at finish, and cardio in the same table as chat's; S6 holds training in pregnancy. No model call in the logger. 3013 tests pass,
-lint is clean, the dev database is on migration 0030 with 54 foods. Last commit: `c7ab28f` "Workout logger slice 4: cardio (0030)", on local `main`.
-Next: your pick from "Not built yet" in CLAUDE.md (the logger is done). S2/S8 chat polish is paused (Later): only a real data-loss or safety bug
-reopens it. No more free-tier model benchmarking: core v0.9 work uses `IRONPATH_LLM=dev`; the server's last startup line still says
-`provider=gemini` (you switch it in `backend/.env` yourself).
+**Where we stopped.** Meal logger, slice 1 of 3 (0031, rules 1.50.0, prompt 1.26): find foods, log, edit and delete meals, quiet diet notes,
+notes and typed names read for red flags, and chat reads phone meals. No model call and no calorie figure in it. 3110 tests pass, lint is clean, the
+dev database is on migration 0031 with 54 foods.
+Next: meal logger slice 2 (Next Up), on your go. S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more
+free-tier model benchmarking: core v0.9 work uses `IRONPATH_LLM=dev`; the server's last startup line still says `provider=gemini` (you switch it
+in `backend/.env` yourself).
 
-**Uncommitted changes: none.** Everything from today is in commits on local `main`. This Mac's copy of `origin/main` still points at `2e6f1af`, so
-`9fa69b4`, `8b24039`, `7e1aa7d`, `0242a8a` and `c7ab28f` look unpushed from here; if you pushed some from another window, `git fetch` will show it.
-Push `c7ab28f` yourself when you are ready: `cd /Users/bhupesh/Downloads/ironpath && git push`.
+**Uncommitted changes: none.** Slice 1 is committed on local `main` as "Meal logger slice 1: find foods, log, edit and delete meals (0031)",
+not pushed. Push it yourself when you are ready: `cd /Users/bhupesh/Downloads/ironpath && git push`.
 
 **Files from the last four slices**
 - `/Users/bhupesh/Downloads/ironpath/backend/app/api/workout_routes.py`: today, start, sets, pain, swaps, notes, finish, abandon.
@@ -31,14 +29,14 @@ Push `c7ab28f` yourself when you are ready: `cd /Users/bhupesh/Downloads/ironpat
 **What is running now and how to start it again**
 - Docker (from the repo root): `cd /Users/bhupesh/Downloads/ironpath && docker compose up -d`. Postgres (`ironpath-postgres-1`) is on localhost:5433,
   Redis (`ironpath-redis-1`) on 6379. Both are up now (3 days).
-- Dev server: PID 70874, started 21 Dec 20:17, in a window outside Claude's Terminal panel, from `backend/`:
+- Dev server: yours, in a window outside Claude's Terminal panel, from `backend/`:
   `cd /Users/bhupesh/Downloads/ironpath/backend && .venv/bin/uvicorn app.main:app --reload --reload-include .env 2>&1 | tee -a logs/server.log`.
   It reloads on code and `backend/.env` changes; stop it with Ctrl-C in that window. Log: `backend/logs/server.log`.
   Startup line: `provider=gemini … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3013) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3110) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **A walk told in chat and logged on the phone is stored twice** (slice 4): the weekly cardio load counts both. Needs your rule (Later).
@@ -105,6 +103,9 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
   (`workout_safety_event()`, the logger's only way to add a hold); tests in `backend/tests/test_workout_logger.py` and `test_workout_pain.py`.
 - `backend/app/api/cardio_routes.py`: cardio in the logger (`/api/v1/workouts/cardio`: PUT, DELETE, GET with the 7-day load), registered before the
   workout routes; database rules in `db/migrations/0030_logger_cardio.sql`; tests in `backend/tests/test_workout_cardio.py`.
+- `backend/app/api/nutrition_routes.py`: the meal logger (`/api/v1/nutrition`): `GET /foods`, `PUT`/`DELETE /food-logs/{id}`, `GET /food-logs`.
+  Its rules (search, amounts, diet notes, note and name checks) are in `backend/app/domain/meals.py`; database rules in
+  `db/migrations/0031_meal_logger.sql`; tests in `backend/tests/test_meal_logger.py`. `retrieve.meal_foods` is what chat and "based on" read.
 - `backend/app/pipeline/orchestrator.py`: runs S0–S10 in order. `backend/app/pipeline/stages.py` (S0–S3, S5–S6),
   `backend/app/pipeline/retrieve.py` + `backend/app/pipeline/packet.py` (S4), `backend/app/pipeline/compose.py` (S7),
   `backend/app/pipeline/writeback.py` (S9), `backend/app/status.py` (S10 stream).
@@ -115,11 +116,11 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
   `gemini_provider.py` (with fallbacks), `dev_provider.py` (scripted).
 - `backend/app/config.py` (settings; loads `backend/.env`), `backend/app/db.py` (the `app_api` and `coach_engine`
   pools, RLS `user_tx`), `backend/app/lock.py` (Redis per-user lock), `backend/app/crypto.py` (Fernet for `description_enc`).
-- `db/migrations/0001_*.sql` … `db/migrations/0030_logger_cardio.sql`: the schema, with row-level security on every
+- `db/migrations/0001_*.sql` … `db/migrations/0031_meal_logger.sql`: the schema, with row-level security on every
   user table. `db/migrate.py` applies them; `db/dev_service_user.sql` creates the local login role.
 - `db/foods/indian_protein_foods.json` + `db/load_foods.py` + `db/build_foods.py`: the 54-food USDA reference set,
   its loader and its rebuild script.
-- `backend/tests/`: 53 test modules (`test_*.py`, `conftest.py`); `backend/tests/data/s1_labelled.tsv` and
+- `backend/tests/`: 55 test modules (`test_*.py`, `conftest.py`); `backend/tests/data/s1_labelled.tsv` and
   `backend/tests/data/ed_labelled.tsv` are the labelled safety and eating phrase sets.
 - `backend/scripts/`: `create_invite.py`, `gen_secrets.py`, `live_hold_test.sh`, `probe_models.py`, `attempt_stats.sql`.
 - Config and tooling: `.env.example` (template), `backend/.env` (secrets; never read or printed),
@@ -131,7 +132,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 
 ## Built & Working
 Verified on 19 Dec 2026:
-- Full test suite: **3013 passed** (22 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
+- Full test suite: **3110 passed** (22 Dec) (with `TEST_DATABASE_URL` on local `ironpath_test` and `TEST_REDIS_URL` db 15).
 - Lint: `pyflakes app tests` clean.
 - Local Postgres and Redis containers are up.
 - A dev server is running on `127.0.0.1:8000`: `/api/v1/healthz` returns `{"status":"ok"}`, `/docs` loads.
@@ -368,6 +369,13 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
+- Meal logger slice 1 (22 Dec; you decided; 0031, rules 1.50.0): `GET /nutrition/foods?q=` finds the 54 foods by English or Hinglish name;
+  `PUT /nutrition/food-logs/{id}` stores a meal and its foods together under the phone's id and key (same content answers the same, other content
+  409, an edit is a new id with `replaces_id`, also over a chat meal). An untouched amount is an estimate ("assumed"), an amount the user set a fact.
+  Allergy, diet and weekday notes never block; supportive mode shows allergy notes only. Notes, and typed names the checks flag, are encrypted;
+  red flags add a `MEAL,…` hold, strong eating cues enter supportive mode ("laxative tea" does, "Dulcolax" only points to chat). `/facts` answers
+  409 for a phone meal and its foods, and the database voids a meal's foods with it. Chat's packet and `/memory/items` get names and told amounts,
+  never a private name, a note or a guess. Seen live 22 Dec with no model call. 97 tests, 40 undo-checks.
 - Workout logger slice 4, cardio (22 Dec; you decided; 0030, rules 1.49.0): `PUT /workouts/cardio/{id}` stores an entry in `cardio_sessions`, the
   table chat writes, under the phone's id and key (same content answers the same, other content 409); modality, minutes († 1 to 600; the database
   takes chat's 1440), the spec's easy/moderate/hard, optional distance, incline and speed, never steps or calories. An edit is a new id with
@@ -450,7 +458,24 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
    4. **Cardio:** built 22 Dec (Built & Working). For the doctor (†): 600 minutes at most; pain in the chest or head during cardio holds at any
       score, and 9/10 elsewhere; cardio is stored during a hold, a pending clearance and pregnancy (a fact, not a choice).
 
+3. **The meal logger**, in three slices (you approved the plan 22 Dec):
+   1. **Find foods, log, edit, delete:** built 22 Dec (Built & Working). For the dietitian (†): the largest amounts (3,000 g or ml, 20 portions, 50
+      pieces, 30 foods), the diet-note wording. For the doctor (†): the `MEAL` holds, the medicine list, food words that are not body parts.
+   2. **Estimates and the day's total:** `GET /nutrition/day?date=`: foods (FACT), calories and macros with low and high (EST), what is left of
+      today's target (REC). No figures in supportive mode; calories only under a medical constraint; no target when it is paused.
+   3. **Saved meals and copy:** list, save, edit, remove; `POST /food-logs/copy` from the last day the slot was logged, naming that date.
+
+   **Decided for slices 2 and 3 (22 Dec); fold into `docs/spec-v1.1.md` in the next spec pass, which this work leaves untouched:**
+   - Ranges († dietitian): ±10% for grams, ±20% for household units, ±30% for assumed amounts and mixed dishes.
+   - Foods we cannot count: a partial total ("up to X left") with the list of what was not counted.
+   - Estimates are worked out on each read, with no `estimates` rows (differs from Screen 6's "Writes").
+   - A copied "assumed" amount stays assumed until the user edits it (the spec would make it a user fact).
+   - Held for the design-fields migration: the oil/ghee control (needs oil and ghee in `foods`; until then totals say added oil is not counted)
+     and stage 4 fasting days (card and medical wording not approved; nothing may say "missed meal").
+
 ## Later / Skip For Now
+- **A meal told in chat and logged on the phone is stored twice** unless the phone replaces it (`replaces_id`): the client must offer that.
+- **Only 54 foods**: no sabzi, banana, tea, bread, idli, dosa, poha, oil or ghee, so many meals will have foods typed by name, with no values.
 - **A walk told in chat and logged on the phone is stored twice** (22 Dec): both go into `cardio_sessions` and nothing matches them, so the weekly
   load counts both. Needs a rule (same modality and minutes within a few hours?) and your decision on which one wins.
 - **Chat does not see the 7-day cardio load yet**: `cardio.weekly_load` is only in `GET /workouts/cardio`; S5's packet and the weekly review need it.

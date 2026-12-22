@@ -69,7 +69,7 @@ Over 1,500 tests cover the rules engine, onboarding, health screen and pain rule
 ## Roadmap
 
 - Client app (Next.js) with an offline-capable workout logger
-- Meal logging: food search, saved meals, meal estimates
+- Meal logging: saved meals, meal estimates (food search and logging are built)
 - Weekly review job and dashboard cards
 - Privacy tooling: consent withdrawal, data export, account deletion
 - Deployment, backups, and monitoring

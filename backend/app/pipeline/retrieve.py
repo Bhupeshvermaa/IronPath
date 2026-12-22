@@ -17,7 +17,7 @@ from uuid import UUID
 
 import asyncpg
 
-from ..domain import foods, health, supplements
+from ..domain import foods, health, meals, supplements
 from ..domain.diet import PATTERN_EXCLUDES, rule_foods
 from ..domain.energy import RULES as ENERGY_RULES
 from .packet import Packet
@@ -217,10 +217,26 @@ async def _recovery(conn, pkt: Packet, user_id: UUID, today: date) -> None:
 
 
 async def _food_today(conn, pkt: Packet, user_id: UUID, today: date) -> None:
-    for r in await conn.fetch(
+    rows = await conn.fetch(
             "SELECT id, meal_slot, raw_text FROM food_logs WHERE user_id = $1 AND voided_at IS NULL "
-            "AND local_date = $2 ORDER BY eaten_at", user_id, today):
-        pkt.add("FACT", r["id"], "meal", r["raw_text"], meal_slot=r["meal_slot"])
+            "AND local_date = $2 ORDER BY eaten_at", user_id, today)
+    phone = await meal_foods(conn, [r["id"] for r in rows], names_only=pkt.user["nutrition_mode"] == "supportive")
+    for r in rows:
+        pkt.add("FACT", r["id"], "meal", phone.get(r["id"], r["raw_text"]), meal_slot=r["meal_slot"])
+
+
+async def meal_foods(conn, meal_ids: list[UUID], names_only: bool = False) -> dict[UUID, str]:
+    """What a meal logged on the phone was, in words (meals.in_words), for chat's packet and GET /memory/items. Only the
+    plain columns are read: food_name_enc and notes_enc never leave the meal routes. Chat's meals have no foods and are
+    not in the answer. A removed meal still says what it was."""
+    out: dict[UUID, list[Any]] = {}
+    for r in await conn.fetch(
+            "SELECT i.food_log_id, i.food_name, i.quantity, i.unit, i.quantity_provenance, f.household_units "
+            "FROM food_log_items i JOIN food_logs l ON l.id = i.food_log_id LEFT JOIN foods f ON f.id = i.food_id "
+            "WHERE i.food_log_id = ANY($1::uuid[]) AND (i.voided_at IS NULL OR l.voided_at IS NOT NULL) "
+            "ORDER BY i.position, i.id", meal_ids):
+        out.setdefault(r["food_log_id"], []).append(r)
+    return {k: meals.in_words(v, names_only) for k, v in out.items()}
 
 
 async def _food_reference(conn, pkt: Packet, text: str, patterns: set[str], excluded: set[str], food_allergy: bool,
