@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from ..auth import token_hash
 from ..db import user_tx
-from ..domain import diet, eating, health, library, progress, safety, supplements
+from ..domain import diet, eating, health, library, meals, progress, safety, supplements
 from .auth_routes import NO_USER, bearer
 from ..lock import LockBusy
 from ..pipeline.orchestrator import Deps, RetryExtractionFailed, emit_error, error_status_emitted, run_chat_turn
@@ -903,6 +903,9 @@ async def memory_items(ids: str = Query(..., description="comma-separated item i
                 for i, words in (await meal_foods(conn, [i for i in rows if index[i]["src_table"] == table],
                                                   names_only=bool(supportive))).items():
                     rows[i] = {**rows[i], "foods": words}
+            if table == "saved_meals":                          # its items hold the encrypted names: only words leave
+                for i in [i for i in rows if index[i]["src_table"] == table]:
+                    rows[i] = meals.saved_in_words(rows[i], bool(supportive))
     items = []
     for i in wanted:
         m = index.get(i)
@@ -1010,6 +1013,9 @@ async def _not_a_phone_meal(conn, table: str, fact_id: UUID) -> None:
             "OR EXISTS (SELECT 1 FROM food_log_items WHERE food_log_id = l.id))", fact_id)
     elif table == "food_log_items":
         meal = await conn.fetchval("SELECT food_log_id FROM food_log_items WHERE id = $1 AND voided_at IS NULL", fact_id)
+    elif table == "saved_meals" and await conn.fetchval("SELECT 1 FROM saved_meals WHERE id = $1 AND voided_at IS NULL", fact_id):
+        raise HTTPException(409, {"code": "use_meal_routes", "message": "Change or remove this meal from your saved meals.",
+                                  "use": f"/api/v1/nutrition/saved-meals/{fact_id}"})      # its names are checked there
     if meal is not None:
         raise HTTPException(409, {"code": "use_meal_routes", "message": "Change or remove this meal from your food log.",
                                   "use": f"/api/v1/nutrition/food-logs/{meal}"})

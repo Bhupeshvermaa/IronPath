@@ -13,6 +13,7 @@ from typing import Any, Iterable, Mapping
 
 from . import allergens, eating, health, safety, supplements
 from .diet import PATTERN_EXCLUDES, pattern_conflict, rule_foods
+from .nutrition_day import without_figures
 
 # † The largest amounts one food in a meal may have. For the dietitian's review.
 RULES = {"max_grams": 3000, "max_portions": 20, "max_count": 50, "max_items": 30}
@@ -22,6 +23,7 @@ CUSTOM_UNITS = ("g", "ml", "piece", "slice", "katori", "bowl", "plate", "glass",
 # Columns of food_logs that only the meal routes write: chat's S3 drops them from a payload.
 PHONE_ONLY = {"idempotency_key", "notes_enc", "saved_meal_id", "copied_from_log_id"}
 PRIVATE_FOOD = "a food the user added"          # stands in for a name that is stored encrypted
+PRIVATE_MEAL = "a saved meal"
 
 
 def largest(unit: str) -> int:
@@ -152,6 +154,15 @@ def private(name: str) -> bool:
     return checks(None, [name]) != (None, ()) or supplements.weight_control(name)
 
 
+# ---------- saved meals ----------
+def saved_name(row: Mapping[str, Any], cipher: Any) -> str:
+    """A saved meal's name for its owner. saved_meals has no encrypted column, so a flagged name is kept as ciphertext in
+    items ({name_enc, foods: [{food_id, food_name or food_name_enc, quantity, unit, quantity_provenance}]}) and the name
+    column holds PRIVATE_MEAL."""
+    blob = row["items"]["name_enc"]
+    return cipher.decrypt(blob.encode()) if blob and cipher is not None else row["name"]
+
+
 # ---------- a phone meal in words ----------
 def _num(x: Any) -> str:
     return f"{float(x):g}"
@@ -166,9 +177,20 @@ def in_words(items: Iterable[Mapping[str, Any]], names_only: bool = False) -> st
         if i["quantity"] is not None and i["quantity_provenance"] == "user_fact" and not names_only:
             unit, n = i["unit"], _num(i["quantity"])
             if unit == "portion":
-                label = (i["household_units"] or {}).get("label", "portion")
+                label = (i.get("household_units") or {}).get("label", "portion")
                 amount = f"{n} x {re.sub(r'^1 ', '', label)}"
             else:
                 amount = f"{n} {unit}"
         out.append(f"{name}: {amount}" if amount else name)
     return "; ".join(out)
+
+
+def saved_in_words(row: Mapping[str, Any], supportive: bool) -> dict[str, Any]:
+    """A saved_meals row for "based on": its foods as a line, without items, where the encrypted names are."""
+    foods = [{**f, "food_name": _plain(f["food_name"], PRIVATE_FOOD, supportive)} for f in row["items"]["foods"]]
+    return {**{k: v for k, v in row.items() if k != "items"}, "name": _plain(row["name"], PRIVATE_MEAL, supportive),
+            "foods": in_words(foods, names_only=supportive)}
+
+
+def _plain(text: str | None, instead: str, supportive: bool) -> str | None:
+    return without_figures(text, instead) if supportive else text
