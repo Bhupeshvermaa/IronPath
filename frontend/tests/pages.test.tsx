@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 import TodayPage from "../app/page";
 import SignInPage from "../app/signin/page";
 import { readSession, saveSession } from "../lib/session";
-import { api, board, fresh, router, SESSION } from "./helpers";
+import { api, board, fresh, router, SESSION, weight } from "./helpers";
 
 vi.mock("next/navigation", async () => {
   const { router } = await import("./helpers");
@@ -84,6 +84,14 @@ describe("Sign in", () => {
 });
 
 describe("Today", () => {
+  test("sleep and weight can be logged when the Progress card is hidden", async () => {
+    saveSession(SESSION);
+    api([200, board({ progress: { weight: weight({ state: "withheld" }), waist: null } })]);
+    render(<TodayPage />);
+    expect(await screen.findByRole("link", { name: "Log sleep or weight" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Progress" })).toBeNull();
+  });
+
   const hold = { emergency_number: "112", holds: [{ ref: "h", value: { pattern: null, reason_code: "S1_CHEST_PAIN" } }] };
   const comeBack = () => act(async () => void document.dispatchEvent(new Event("visibilitychange")));
 

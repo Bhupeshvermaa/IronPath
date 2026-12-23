@@ -348,7 +348,55 @@ async def test_the_dashboard_sends_the_latest_weight_of_the_trends_series(user):
     assert ((await progress(u))["latest"]["ref"], (await progress(u))["series"]) == (newest["id"], "morning_fasted")
 
 
+# ---------- a day's entries ----------
+async def the_day(u, ago=None):
+    return await u.get(f"{LOG}/day" + ("" if ago is None else f"?date={day(ago)}"))
+
+
+async def test_the_days_entries_with_what_chat_stored_and_without_other_days(user):
+    u, v = await user(), await user()
+    async with user_tx(u.db.api, u.uid) as c:
+        await c.execute("UPDATE measurements SET voided_at = now()")                 # the sign-up weight, which is today's
+    assert await the_day(u) == {"date": day().isoformat(), "today": day().isoformat(), "timezone": "Asia/Kolkata",
+                                "limits": {"kg": [25, 350], "sleep_hours": [0, 16]}, "sleep": [], "weights": []}
+    first = await told(u, 90, ago=1, sleep_hours=5, energy=2, sleep_fragmented=False)
+    second = await told(u, 60, ago=1, sleep_hours=6)                                 # chat can store a night twice
+    await told(u, 30, ago=1, stress=3)                                               # no night
+    gone = await put(u, "weight", kg(70))
+    m = await put(u, "weight", kg(71.4, replaces_id=gone["id"]))
+    e = await put(u, "weight", {**kg(72, "evening"), "measured_at": at(1, 20)})
+    await put(u, "weight", kg(73, ago=2))
+    await put(v, "weight", kg(99))
+    async with user_tx(u.db.api, u.uid) as c:
+        await c.execute("INSERT INTO measurements (user_id, metric, value, unit, measured_at, local_date, capture_method) "
+                        "VALUES ($1,'waist',88,'cm',now(),$2,'form')", u.uid, day(1))
+    got = await the_day(u, 1)
+    assert got["weights"] == [e, m]
+    assert [(s["id"], s["hours"], s["told_with"]) for s in got["sleep"]] == [
+        (str(second), 6, []), (str(first), 5, ["broken sleep", "energy"])]
+    assert (got["date"], got["today"]) == (day(1).isoformat(), day().isoformat())
+
+
+async def test_only_the_days_that_can_be_logged_can_be_read(user):
+    u = await user()
+    assert (await the_day(u, 6))["date"] == day(6).isoformat()
+    for ago in (7, -1):
+        r = await u.client.get(f"{LOG}/day?date={day(ago)}", headers=u.h)
+        assert (r.status_code, r.json()["detail"]["code"]) == (422, "bad_time")
+
+
+async def test_the_day_has_no_weight_figure_in_supportive_mode(user):
+    u = await user()
+    w = await put(u, "weight", kg())
+    await put(u, "sleep", night(ago=1))
+    await set_mode(u)
+    got = await the_day(u, 1)
+    assert got["weights"] == [{k: v for k, v in w.items() if k != "kg"}]
+    assert got["sleep"][0]["hours"] == 7.5
+
+
 async def test_signed_out(user):
     u = await user()
+    assert (await u.client.get(f"{LOG}/day")).status_code == 401
     for what, body in (("weight", kg()), ("sleep", night())):
         assert (await u.client.put(f"{LOG}/{what}/{uuid4()}", json=body)).status_code == 401

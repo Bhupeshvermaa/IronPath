@@ -9,7 +9,8 @@ counting what chat stored: a second one is refused and names the first (already_
 replaces it. The kind is always the user's own answer, never read from the clock: only the first two feed the trend.
 
 Both are facts, so they are stored during a hold, a pending clearance, pregnancy and supportive mode. The answer is the
-entry alone: never a trend or a comparison. In supportive mode a refusal does not repeat the earlier weight.
+entry alone: never a trend or a comparison. In supportive mode a refusal does not repeat the earlier weight, and the
+day's list leaves every weight's kg out.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 import asyncpg
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..db import user_tx
@@ -34,6 +35,7 @@ KINDS = {"morning_fasted": "morning weight", "post_workout": "post-workout weigh
          "unspecified": "weight"}
 # Told with the same night, kept when only its hours are edited.
 KEPT = ("sleep_quality", "sleep_fragmented", "energy", "stress")
+KEPT_WORDS = dict(zip(KEPT, ("sleep quality", "broken sleep", "energy", "stress")))
 
 
 class WeightIn(BaseModel):
@@ -78,6 +80,31 @@ def _current(old: Any) -> Any:
 CONFLICT = ("id_conflict", "This id was already used for a different entry.")
 
 
+async def _supportive(conn, user: UUID) -> bool:
+    return await conn.fetchval("SELECT nutrition_mode = 'supportive' FROM users WHERE id = $1", user)
+
+
+@router.get("/day")
+async def get_day(asked: date | None = Query(None, alias="date"), user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> dict[str, Any]:
+    """One day's current nights and weights, chat's included, the newest first; today when no date is given. told_with: what
+    was told in the same entry as a night, and goes with it when it is removed."""
+    async with user_tx(d.db.api, user) as conn:
+        tz = await conn.fetchval("SELECT timezone FROM users WHERE id = $1", user)
+        today = await conn.fetchval("SELECT (now() AT TIME ZONE $1)::date", tz)
+        day = asked or today
+        await _check_day(conn, tz, day)
+        nights = await conn.fetch("SELECT * FROM recovery_logs WHERE user_id = $1 AND local_date = $2 AND voided_at IS NULL "
+                                  "AND sleep_hours IS NOT NULL ORDER BY recorded_at DESC, id DESC", user, day)
+        weights = [_weight(r) for r in await conn.fetch(
+            "SELECT * FROM measurements WHERE user_id = $1 AND metric = 'body_weight' AND local_date = $2 AND voided_at IS NULL "
+            "ORDER BY measured_at DESC, recorded_at DESC, id DESC", user, day)]
+        if await _supportive(conn, user):
+            for w in weights:
+                w.pop("kg")
+    return {"date": day.isoformat(), "today": today.isoformat(), "timezone": tz, "limits": {k: list(RULES[k]) for k in ("kg", "sleep_hours")},
+            "sleep": [{**_sleep(r), "told_with": [KEPT_WORDS[k] for k in KEPT if r[k] is not None]} for r in nights], "weights": weights}
+
+
 @router.put("/weight/{entry_id}")
 async def put_weight(entry_id: UUID, body: WeightIn, user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> dict[str, Any]:
     kg = round(body.kg, 2)
@@ -101,7 +128,7 @@ async def put_weight(entry_id: UUID, body: WeightIn, user: UUID = Depends(curren
                 "AND local_date = $2 AND series = $3::weight_series ORDER BY recorded_at DESC, id DESC LIMIT 1", user, day, body.series)
             if first is not None:
                 known = _weight(first)
-                if await conn.fetchval("SELECT nutrition_mode = 'supportive' FROM users WHERE id = $1", user):
+                if await _supportive(conn, user):
                     known.pop("kg")
                 raise _refuse("already_logged", f"You already logged a {KINDS[body.series]} for this day.", existing=known)
         try:

@@ -3,17 +3,17 @@
 Last checked: 23 Dec 2026, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
 Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
-## Resume here (updated 23 Dec 2026)
+## Resume here (updated 24 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then propose the next slice (the browser forms for sleep and weight) and wait for my go before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then propose the next slice (the readiness card) and wait for my go before writing any code.
 
-**Where we stopped.** Backend slice 3b, sleep and weight without chat, is built (no model, no package, no migration), with two readiness fixes. 3290 backend and 207 frontend tests pass; lint is clean.
-Checked live with a made-up user. Dev database on migration 0031, prompt 1.26, rules 1.55.0. Next: the browser forms for sleep and weight, on your go.
+**Where we stopped.** Frontend slice 3c, the sleep and weight forms, is built, with a read-only `GET /log/day` (no model, no package, no migration). 3293 backend and 264 frontend tests; lint, types and build are clean.
+Checked live with a made-up user. Dev database on migration 0031, prompt 1.26, rules 1.55.0. Next: the readiness card, on your go.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes: none.** This slice is committed on local `main` as "Backend slice 3b: sleep and weight without chat"; push it yourself with `git push`. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
+**Uncommitted changes: none.** This slice is committed on local `main` as "Frontend slice 3c: sleep and weight forms"; push it yourself with `git push`. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
 on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still gives older frontend counts, so take `main`'s when it is merged. GitHub's `main` was at `d69de30`.
 
 **Files of the browser Meal Logger**
@@ -26,6 +26,11 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
 - `/Users/bhupesh/Downloads/ironpath/frontend/components/CopyMeal.tsx`, `NoteMessage.tsx`, `frontend/lib/useCopy.ts`: Copy last meal. Tests: `frontend/tests/copy.test.tsx`.
 - `/Users/bhupesh/Downloads/ironpath/docs/ui-spec-canvas-2026-12-23.md`: the frozen styling reference. Not applied yet: it waits for Chiranjeet's sign-off.
 - `/Users/bhupesh/Downloads/ironpath/frontend/app/food/saved/page.tsx`, `components/SavedMeals.tsx`, `SavedMealForm.tsx`, `SaveAsMeal.tsx`, `MealItems.tsx`, `lib/saved.ts`, `lib/useSaved.ts`: saved meals. Tests: `frontend/tests/saved.test.tsx`.
+
+**Files of the sleep and weight page**
+- `/Users/bhupesh/Downloads/ironpath/frontend/app/log/page.tsx`: the day's entries and both forms; `?day=` opens an earlier day.
+- `/Users/bhupesh/Downloads/ironpath/frontend/components/BodyForms.tsx`, `BodyEntry.tsx`; `frontend/lib/body.ts` (numbers, exact request), `lib/useSend.ts` (no answer, already logged). Tests: `frontend/tests/body.test.tsx`.
+- `/Users/bhupesh/Downloads/ironpath/backend/app/api/body_routes.py`: the server side. Tests: `backend/tests/test_body_log.py`.
 
 **Backend files of the workout logger**
 - `/Users/bhupesh/Downloads/ironpath/backend/app/api/workout_routes.py`: today, start, sets, pain, swaps, notes, finish, abandon.
@@ -45,12 +50,14 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Frontend (not running when we stopped), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
   First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
-- Frontend checks, from `frontend/`: `npm test` (expect 207), `npm run typecheck`, `npm run build`.
+- Frontend checks, from `frontend/`: `npm test` (expect 264), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3290) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3293) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
+- **Four workout tests fail from midnight to about 1 am in India** (`test_finishing`, `test_a_session_too_long_ago_is_not_last_time`, `test_severe_pain_holds_and_later_sets_are_still_stored`,
+  `test_the_today_card_from_ready_to_done`): they start a session some minutes ago, which is then yesterday. Same on `4d61725`; they pass in a morning timezone. The tests need a fixed clock.
 - **Meals in the browser are online only**, and a draft is lost when the page closes. A meal can't be moved to another day: delete it and log it again.
   There is no sign-up yet: daily use needs an account with a started plan, made through the API.
 - **Editing a meal whose note once triggered the support message shows that message again** on every save: the server works it out from the stored note.
@@ -403,6 +410,10 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
+- Frontend slice 3c, the sleep and weight forms (24 Dec; you approved the day endpoint and the three defaults). `/log`, linked from Today: the day's entries (chat's too) with Edit and Remove, a sleep form until a night is
+  logged, and a weight form; today and the 6 days before. The Progress card shows the latest weight. `GET /log/day` is read-only.
+  Checked: 57 new frontend tests and 3 new backend tests, 64 deliberate breaks (62 caught; the other two change nothing). Live in the browser with a made-up user: save, already logged, replace, remove a night told with energy and stress,
+  Progress, supportive mode. That run found two forms sharing one React key; fixed, and the page's tests now fail on any React warning.
 - Backend slice 3b, sleep and weight without chat (23 Dec; you approved the three defaults; `api/body_routes.py`, rules 1.55.0). `PUT /log/weight/{id}` (25 to 350 kg, kind always asked) and
   `PUT /log/sleep/{id}` (0 to 16 h), today and the 6 days before. One a day of each kind, chat's included; a second is refused and names the first. The dashboard sends `latest` weight (none in supportive mode).
   **Two bugs fixed, both shown by a failing test first:** a later "energy 4" hid a short night, so the day counted as green; and soreness told before 5:30 am in India counted for the day before.
@@ -562,7 +573,7 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
    automatic system dark mode on everyday pages. Screens not on the canvas (sign-in, Previous and Next, the delete question, "no answer") need a design first.
 8. **Frontend slice 3a, the Progress card:** built 23 Dec (Built & Working). Then, one slice each:
    - **Backend slice 3b, log sleep and weight without chat:** built 23 Dec (Built & Working).
-   - **Browser forms for sleep and weight**, and the latest weight on the Progress card. "Already logged" asks before it replaces.
+   - **Frontend slice 3c, browser forms for sleep and weight**, and the latest weight on the Progress card: built 24 Dec (Built & Working).
    - **Readiness card.** Work readiness out when asked (the stored one is chat's and goes stale), take energy, stress and broken sleep too, and keep "nothing told yet" apart from green (the rules give green when nothing was told).
    - **Coach note card.** First the server must hide chat's older training advice during a hold and give words for `SESSION_REVIEW`.
    **After that:** the workout logger with offline sets, onboarding with sign-up, and chat.

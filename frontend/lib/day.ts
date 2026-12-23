@@ -1,4 +1,4 @@
-// Days and times of meals, always in the profile's timezone: the server files a meal under that day, whatever the device's clock says.
+// Days and times of what is logged, always in the profile's timezone: the server files a meal under that day, whatever the device's clock says.
 // A day is "2026-12-23"; such strings compare in the right order.
 
 /** The server refuses a meal more than 7 × 24 hours old, so any time on today and the 6 days before it can still be saved. */
@@ -42,4 +42,5 @@ export function momentOf(day: string, time: string, tz: string): Date {
 export const clock = (iso: string, tz: string) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" });
 
 /** Today has no day in its address, so a tab left open overnight shows the new day. */
-export const foodHref = (day: string, today: string) => (day === today ? "/food" : `/food?day=${day}`);
+export const dayHref = (page: string, day: string, today: string) => (day === today ? page : `${page}?day=${day}`);
+export const foodHref = (day: string, today: string) => dayHref("/food", day, today);

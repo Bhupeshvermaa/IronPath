@@ -40,11 +40,27 @@ export type Progress = {
     readings_needed: number | null;
     days_covered: number | null;
     days_needed: number | null;
+    latest?: { value: number; unit: string; series: string; as_of: string } | null;
   };
   waist: { value: number; unit: string; as_of: string } | null;
 };
 
 export type Dashboard = { local_date: string; cards: { safety: Safety | null; today: Today; food: Food; progress?: Progress } };
+
+// ---------- sleep and weight (backend/app/api/body_routes.py) ----------
+/** told_with: what was told in the same entry, which goes with it when it is removed. */
+export type Night = { id: string; hours: number; date: string; told_with: string[] };
+/** No kg in supportive mode. */
+export type Weight = { id: string; kg?: number; measured_at: string; date: string; series: string };
+export type BodyDay = {
+  date: string; today: string; timezone: string; limits: { kg: [number, number]; sleep_hours: [number, number] }; sleep: Night[]; weights: Weight[];
+};
+export type BodyRequest = { id: string } & (
+  | { what: "sleep"; body: { hours: number; date: string; replaces_id?: string } }
+  | { what: "weight"; body: { kg: number; measured_at: string; series: string; replaces_id?: string } }
+);
+/** The entry a refused one would stand beside. */
+export type Existing = { id: string; kg?: number; hours?: number; measured_at?: string };
 
 // ---------- the meal logger (backend/app/api/nutrition_routes.py) ----------
 export type Portion = { label: string; grams: number };

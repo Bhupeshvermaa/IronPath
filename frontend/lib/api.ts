@@ -1,16 +1,16 @@
 // The only file that talks to the API. The browser calls it directly, so health data never passes the Next.js server.
 import type { Session } from "./session";
-import type { CopiedMeal, CopyRequest, Dashboard, Day, FoodSearch, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest } from "./types";
+import type { BodyDay, BodyRequest, CopiedMeal, CopyRequest, Dashboard, Day, Existing, FoodSearch, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest } from "./types";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "") + "/api/v1";
 const TIMEOUT_MS = 15_000;
 
 /** status 0: no answer (offline, server down, or an unexpected 500, which the browser reports as a CORS error).
  *  code: the server's own word for a refusal, such as "replaces_gone". It is never shown.
- *  copiedFrom, texts: the day and the user's own words that a refused copy names. */
+ *  copiedFrom, texts: the day and the user's own words that a refused copy names. existing: the entry already logged. */
 export class ApiError extends Error {
   constructor(readonly status: number, readonly detail: string = "", readonly code: string = "",
-    readonly copiedFrom: string | null = null, readonly texts: string[] = []) {
+    readonly copiedFrom: string | null = null, readonly texts: string[] = [], readonly existing: Existing | null = null) {
     super(`API ${status}`);
   }
 }
@@ -35,9 +35,9 @@ async function call(method: string, path: string, { token, body }: { token?: str
   const data = res.status === 204 ? null : await res.json().catch(() => undefined);
   if (!res.ok) {
     const detail = (data as { detail?: unknown } | undefined)?.detail;
-    const { code, copied_from_date: from, texts } = (detail ?? {}) as { code?: unknown; copied_from_date?: unknown; texts?: unknown };
+    const { code, copied_from_date: from, texts, existing } = (detail ?? {}) as { code?: unknown; copied_from_date?: unknown; texts?: unknown; existing?: Existing };
     throw new ApiError(res.status, typeof detail === "string" ? detail : "", typeof code === "string" ? code : "",
-      isDay(from) ? from : null, Array.isArray(texts) ? texts.filter((t) => typeof t === "string") : []);
+      isDay(from) ? from : null, Array.isArray(texts) ? texts.filter((t) => typeof t === "string") : [], typeof existing?.id === "string" ? existing : null);
   }
   if (data === undefined) throw new ApiError(0);
   return data;
@@ -63,16 +63,35 @@ const FIGURES = ["estimated", "uncounted", "target_state", "remaining", "notes"]
 const isDay = (x: unknown): x is string => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x);
 const onDay = (date?: string) => (date ? `?date=${date}` : "");
 
+const isRange = (x: unknown) => Array.isArray(x) && x.length === 2 && x.every(Number.isFinite);
+const isZone = (x: unknown): x is string => {
+  try {
+    return typeof x === "string" && x !== "" && Boolean(new Intl.DateTimeFormat("en", { timeZone: x }));
+  } catch {
+    return false;
+  }
+};
+
+/** One day's sleep and weights; without a date, today by the server's clock. */
+export async function bodyDay(token: string, date?: string): Promise<BodyDay> {
+  const got = (await call("GET", `/log/day${onDay(date)}`, { token })) as Partial<BodyDay> | null;
+  if (!isDay(got?.date) || !isDay(got.today) || !isZone(got.timezone) || !isRange(got.limits?.kg) || !isRange(got.limits?.sleep_hours)
+    || !Array.isArray(got.sleep) || !got.sleep.every((n) => Number.isFinite(n?.hours) && Array.isArray(n.told_with))
+    || !Array.isArray(got.weights) || !got.weights.every((w) => typeof w?.measured_at === "string")) throw new UnreadableAnswer();
+  return got as BodyDay;
+}
+
+/** Saves one night or one weight. The same request again answers the same; voided: it was removed in the meantime. */
+export const saveBody = (token: string, { what, id, body }: BodyRequest) =>
+  call("PUT", `/log/${what}/${id}`, { token, body }) as Promise<{ voided?: boolean } | null>;
+export const removeBody = (token: string, what: BodyRequest["what"], id: string) =>
+  call("DELETE", `/facts/${what === "sleep" ? "recovery_logs" : "measurements"}/${id}`, { token });
+
 /** The profile's timezone: which day a meal belongs to is decided there. */
 export async function timezone(token: string): Promise<string> {
   const got = (await call("GET", "/me", { token })) as { timezone?: unknown } | null;
-  try {
-    if (typeof got?.timezone !== "string" || !got.timezone) throw new RangeError();
-    new Intl.DateTimeFormat("en", { timeZone: got.timezone });
-    return got.timezone;
-  } catch {
-    throw new UnreadableAnswer();
-  }
+  if (!isZone(got?.timezone)) throw new UnreadableAnswer();
+  return got.timezone;
 }
 
 /** One day's meals and totals; without a date, today by the server's clock. In supportive mode every field for figures is absent; only some absent is not an answer. */

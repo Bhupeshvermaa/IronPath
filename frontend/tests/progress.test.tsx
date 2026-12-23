@@ -57,9 +57,26 @@ describe("Progress", () => {
   });
 });
 
+describe("Progress, the latest weight", () => {
+  const latest = (series: string, over = {}) => ({ value: 71.4, unit: "kg", series, as_of: "2026-12-23", ...over });
+  test.each([
+    ["morning_fasted", "Latest: 71.4 kg, morning, 23 Dec"], ["post_workout", "Latest: 71.4 kg, post-workout, 23 Dec"],
+    ["evening", "Latest: 71.4 kg, evening, 23 Dec"], ["unspecified", "Latest: 71.4 kg, 23 Dec"],
+  ])("%s", (series, said) => {
+    show(weight({ state: "no_readings", series: null, trend: null, latest: latest(series) }));
+    expect(screen.getByText(said)).toBeTruthy();
+    expect(screen.getByText("No recent morning or post-workout weigh-ins")).toBeTruthy();
+  });
+  test.each([null, undefined, latest("toString"), latest("evening", { unit: "lb" })])("none, or one it can't read: no line (%#)", (l) => {
+    show(weight({ latest: l }));
+    expect(text()).not.toContain("Latest");
+    expect(text()).toContain("Falling");
+  });
+});
+
 describe("Progress in supportive mode", () => {
   test("the waist only, even if weight figures arrive by mistake", () => {
-    show(weight({ state: "withheld" }), WAIST);
+    show(weight({ state: "withheld", latest: { value: 71.4, unit: "kg", series: "evening", as_of: "2026-12-23" } }), WAIST);
     expect(text()).toBe("ProgressWaist 88 cm, 19 Dec");
   });
   test("with no waist there is no card", () => {
@@ -91,4 +108,5 @@ test("Today shows it last, after food", async () => {
   render(<TodayPage />);
   await screen.findByText("Falling about 0.6% a week");
   expect(screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"))).toEqual(["Today's session", "Food today", "Progress"]);
+  expect(screen.getByRole("link", { name: "Log sleep or weight" }).getAttribute("href")).toBe("/log");
 });

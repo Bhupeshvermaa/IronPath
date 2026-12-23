@@ -8,6 +8,7 @@ const SERIES: Record<string, { name: string; reading: string }> = {
   morning_fasted: { name: "Morning weight", reading: "morning" },
   post_workout: { name: "Post-workout weight", reading: "post-workout" },
 };
+const KIND: Record<string, string> = { morning_fasted: "morning, ", post_workout: "post-workout, ", evening: "evening, ", unspecified: "" };
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 
 /** The weight trend in words, or null for a state this version does not know. Falling or rising is never called good or bad. */
@@ -42,6 +43,8 @@ export function ProgressCard({ progress, today }: { progress?: Progress; today: 
       </section>
     ) : null;
   }
+  const last = weight.latest;
+  const known = last && last.unit === "kg" && Object.hasOwn(KIND, last.series);
   const said = weightLines(weight, today);
   if (!said) return <UpdateNeeded title={TITLE} />;
   return (
@@ -49,6 +52,7 @@ export function ProgressCard({ progress, today }: { progress?: Progress; today: 
       <h2>{TITLE}</h2>
       <p className={css.main}>{said.main}</p>
       {said.line && <p className={css.line}>{said.line}</p>}
+      {known && <p className={css.line}>Latest: {last.value.toLocaleString("en-IN")} kg, {KIND[last.series]}{shortDay(last.as_of, today)}</p>}
       {girth && <p className={css.line}>{girth}</p>}
     </section>
   );

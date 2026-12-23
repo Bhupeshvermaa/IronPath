@@ -1,1 +1,2 @@
 .cards { display: grid; gap: 14px; }
+.log { display: flex; align-items: center; justify-content: center; min-height: 48px; border: 1px solid var(--control); border-radius: 10px; font-weight: 600; color: var(--ink); text-decoration: none; }

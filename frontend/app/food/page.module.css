@@ -5,3 +5,4 @@
 .missed li { overflow-wrap: anywhere; }
 .missed span { display: block; color: var(--muted); font-size: 0.95rem; }
 .saved { display: flex; align-items: center; justify-content: center; min-height: 48px; border: 1px solid var(--control); border-radius: 10px; font-weight: 600; color: var(--ink); text-decoration: none; }
+.told { margin-bottom: 14px; }
