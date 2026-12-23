@@ -262,7 +262,7 @@ async def test_dashboard_safety_banner_and_readiness(db, redis, settings):
             "safety": None, "readiness": {"state": "check_in", "estimate": None, "lighter_session": False,
                                            "told": dict.fromkeys(("sleep_hours", "sleep_quality", "sleep_fragmented", "energy", "stress", "max_soreness"))},
             "today": {"state": "not_started", "blocked": None, "notes": ["Start your plan first."], "planned": None, "open_session": None},
-            "coach_note": {"state": "empty", "recommendation": None, "based_on": []},
+            "coach_note": {"state": "empty", "note": None},
             "food": {"state": "empty", "meals_logged": 0, "estimated": None, "uncounted_count": 0, "target_state": "not_started",
                      "remaining": None, "notes": ["Nothing is logged for this day yet."]},
             "progress": {"weight": {"state": "no_readings", "series": None, "trend": None, "readings": 0,
@@ -298,48 +298,6 @@ async def test_dashboard_safety_banner_and_readiness(db, redis, settings):
         assert (await client.delete(f"/api/v1/facts/recovery_logs/{sleep}", headers=h)).status_code == 204
         assert (await client.get("/api/v1/dashboard", headers=h)).json()["cards"]["readiness"]["state"] == "check_in"
         assert (await client.get("/api/v1/dashboard")).status_code == 401
-
-
-async def test_dashboard_coach_note_shows_the_latest_open_recommendation(db, redis, settings):
-    app.state.deps = Deps(db=db, redis=redis, provider=dev_provider(), status=StatusBus(redis),
-                          settings=dataclasses.replace(settings, dev_auth=True))
-    uid = await make_user(db)
-    h = {"X-User-Id": str(uid)}
-    async with user_tx(db.engine, uid) as c:
-        ev = await c.fetchval(
-            "INSERT INTO coaching_events (user_id, trigger_type, safety_level, primary_decision, domain_decisions, "
-            "context_hash, prompt_version, engine_version, rules_version) "
-            "VALUES ($1,'chat','none','modify','[]','x','t','t','t') RETURNING id", uid)
-        basis = await c.fetchval("INSERT INTO estimates (user_id, estimate_type, value_json, method, method_version, "
-                                 "inputs) VALUES ($1,'readiness','{}','readiness_rules','t','{}') RETURNING id", uid)
-        rec = ("INSERT INTO recommendations (user_id, event_id, domain, rec_type, payload, rationale, based_on, status, "
-               "valid_from, valid_until) VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now() - $9::interval, $10) RETURNING id")
-        hour = timedelta(hours=1)
-        training = await c.fetchval(rec, uid, ev, "training", "session_modification", {"sets_change_pct": -40},
-                                    "Short sleep, so fewer sets today.", [basis], "active", 3 * hour, None)
-        nutrition = await c.fetchval(rec, uid, ev, "nutrition", "target_change", {"kcal": 1750},
-                                     "Intake target for the week.", [basis], "proposed", 2 * hour, None)
-        await c.fetchval(rec, uid, ev, "cardio", "cardio_cap", {}, "rejected", [basis], "rejected", hour, None)
-        await c.fetchval(rec, uid, ev, "cardio", "cardio_cap", {}, "ended", [basis], "active", hour,
-                         datetime.now(timezone.utc) - hour)                               # past valid_until
-
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
-        async def note():
-            return (await client.get("/api/v1/dashboard", headers=h)).json()["cards"]["coach_note"]
-
-        n = await note()
-        assert n["state"] == "ready" and n["based_on"] == [str(basis)]
-        assert (n["recommendation"]["ref"], n["recommendation"]["kind"]) == (str(nutrition), "REC")
-        assert n["recommendation"]["value"] == {"domain": "nutrition", "type": "target_change", "status": "proposed",
-                                                "payload": {"kcal": 1750}, "rationale": "Intake target for the week."}
-
-        async with user_tx(db.engine, uid) as c:       # supportive mode shows no calorie target
-            assert await c.fetchval("SELECT enter_supportive_mode($1)", uid) is True
-        assert (await note())["recommendation"]["ref"] == str(training)
-
-        async with user_tx(db.engine, uid) as c:       # replaced by a newer one (S9 supersedes, then inserts)
-            await c.execute("UPDATE recommendations SET status = 'superseded' WHERE id = $1", training)
-        assert await note() == {"state": "empty", "recommendation": None, "based_on": []}
 
 
 async def test_dashboard_progress_card(db, redis, settings):

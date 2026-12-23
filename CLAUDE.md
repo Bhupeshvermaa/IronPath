@@ -311,8 +311,10 @@ guarantees.
   counts as newer than what was told since. Removing a night keeps a broken-sleep answer given apart from it. A row in `tests/test_body_log.py` for every change.
 - **The Progress card shows the server's trend and nothing more** (decided 23 Dec; `frontend/components/ProgressCard.tsx`). `withheld` (supportive mode) is checked first: the waist only, and no card
   without one. Falling or rising is never called good or bad. A weight with no time of day (`unspecified`, as at sign-up) feeds no trend, so the card never says "no weight". Before a readiness card:
-  `recovery.readiness()` gives green when nothing was told, so "nothing told" must be told apart from green. Before a coach note card: a review's `rationale` is the code `SESSION_REVIEW`, and
-  chat's older training advice is still sent during a hold.
+  `recovery.readiness()` gives green when nothing was told, so "nothing told" must be told apart from green.
+- **The coach note is checked against today's facts and worded by the server** (decided 24 Dec; `routes._coach_note`, `domain/coach_note.py`). One note at most, the first that applies: a referral, a swap for an active pain, today's easier cardio, the last
+  finished session (recounted on each load). The first two come from `active_pain` and `pain_referrals`, not from stored advice, so logger pain counts and `ref` is null. Never the model's wording, a reason code or any other stored type. While training is
+  blocked: a referral or the session's facts only. No next targets when today is not green: they are today's lighter ones. A row in `tests/test_coach_note.py` for every change.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -346,7 +348,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 3325 passing when both are set. From midnight to about 1 am in India four workout tests fail (their session began yesterday): run them later.
+  Expect 3355 passing when both are set. From midnight to about 1 am in India four workout tests fail (their session began yesterday): run them later.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.

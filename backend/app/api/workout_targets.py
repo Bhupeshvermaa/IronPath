@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
-from ..domain import library, recovery, training
+from ..domain import coach_note, library, recovery, training
 from ..domain.foods import MEDICAL_CONSTRAINTS
 from ..domain.types import Readiness
 from ..pipeline.plan_facts import read_facts
@@ -146,7 +146,7 @@ async def next_target(conn, user: UUID, ctx: Context, item: Any, planned: set[UU
 
 
 # ---------- the review of a finished session ----------
-PAUSED_TEXT = "Training is paused until a doctor has checked you, so there are no targets for next time."
+PAUSED_TEXT = coach_note.NO_NEXT        # a hold, a clearance, pregnancy or an incomplete profile: never a guessed cause
 
 
 async def review(conn, user: UUID, session_id: UUID, tz: str, today: date) -> tuple[dict[str, Any], list[UUID]]:

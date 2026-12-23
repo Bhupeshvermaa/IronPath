@@ -290,7 +290,8 @@ async def test_finish_stores_one_review(user, db):
                        "WHERE session_id = $1", UUID(s.id))
     assert (rows["n"], rows["st"], rows["t"]) == (1, "active", "session_review")
     note = (await u.get("/api/v1/dashboard"))["cards"]["coach_note"]
-    assert note["recommendation"]["value"]["type"] == "session_review" and note["recommendation"]["value"]["payload"] == v
+    assert (note["note"]["type"], note["note"]["ref"]) == ("session", r["id"])
+    assert {x["name"]: x["target"] for x in note["note"]["next"]} == {x["name"]: x["next"] for x in v["exercises"]}
     got = await u.client.post(f"/api/v1/recommendations/{r['id']}/respond", headers=u.h, json={"action": "accept"})
     assert got.status_code == 409
 
@@ -302,10 +303,11 @@ async def test_a_hold_hides_the_reviews_targets(user, db):
     s = await finished(u, n, {"goblet_squat": SETS["goblet_squat"]}, 1)
     assert s.done["review"]["value"]["exercises"][0]["next"]["load_kg"] == 17.5
     await _hold(u.db, u.uid)                                                       # a hold arrives later
-    note = (await u.get("/api/v1/dashboard"))["cards"]["coach_note"]["recommendation"]["value"]["payload"]
+    note = (await u.get("/api/v1/dashboard"))["cards"]["coach_note"]["note"]
+    assert note["next"] == [] and note["lines"][-1] == wt.PAUSED_TEXT
     shown = (await u.get(f"{W}/{s.id}"))["review"]["value"]
     item = (await u.get(f"/api/v1/memory/items?ids={s.done['review']['id']}"))["items"][0]["values"]["payload"]
-    for v in (note, shown, item):
+    for v in (shown, item):
         assert v["paused"] is True and v["words"] == [wt.PAUSED_TEXT] and v["exercises"][0]["next"] is None
         assert v["exercises"][0]["volume_kg"] == 576                                 # what was done stays
 

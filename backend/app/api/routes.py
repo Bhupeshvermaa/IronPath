@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timezone
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
@@ -15,14 +15,14 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from ..auth import token_hash
 from ..db import user_tx
-from ..domain import diet, eating, health, library, meals, progress, recovery, safety, supplements
+from ..domain import coach_note, diet, eating, health, library, meals, progress, recovery, safety, supplements
 from ..domain.types import Readiness
 from .auth_routes import NO_USER, bearer
 from ..lock import LockBusy
 from ..pipeline.orchestrator import Deps, RetryExtractionFailed, emit_error, error_status_emitted, run_chat_turn
 from ..pipeline.plan_facts import ENERGY_ESTIMATES, Shown, profile_value_ok, started_target, without_macros
 from ..pipeline.retrieve import meal_foods, today_recovery, weight_points
-from ..pipeline.stages import active_pain
+from ..pipeline.stages import active_pain, pain_referrals
 
 log = logging.getLogger("ironpath")
 router = APIRouter(prefix="/api/v1")
@@ -769,14 +769,6 @@ async def dashboard(user: UUID = Depends(current_user), d: Deps = Depends(deps))
             "JOIN coaching_events e ON e.id = r.event_id "
             "WHERE r.user_id = $1 AND r.status = 'active' AND r.restriction = 'safety_hold' "
             "ORDER BY e.occurred_at, r.id", user)
-        # Coach note: the latest recommendation still open (proposed) or in force (active) and not past its
-        # end. Supportive nutrition mode shows no nutrition recommendation (no calorie figures, spec §1B).
-        rec = await conn.fetchrow(
-            "SELECT id, domain, rec_type, payload, rationale, based_on, status, valid_from FROM recommendations "
-            "WHERE user_id = $1 AND status IN ('proposed','active') AND (valid_until IS NULL OR valid_until > now()) "
-            "AND plan_id IS NULL AND nutrition_target_id IS NULL "      # the plan and targets have their own screen
-            "AND NOT ($2 AND domain = 'nutrition') ORDER BY valid_from DESC, id DESC LIMIT 1", user, u["supportive"])
-        paused = rec is not None and rec["rec_type"] == "session_review" and await workout_targets.blocked_now(conn, user)
         series = {} if u["supportive"] else await weight_points(conn, user, u["today"])
         latest = None if u["supportive"] else await conn.fetchrow(      # of the series the trend follows, else the newest of any
             "SELECT id, value, unit, series, local_date FROM measurements WHERE user_id = $1 AND voided_at IS NULL "
@@ -788,26 +780,60 @@ async def dashboard(user: UUID = Depends(current_user), d: Deps = Depends(deps))
         today = await workout_routes.today_card(conn, user)
         # never a verdict while training is blocked (S6 says the same: no word about readiness during a hold)
         blocked = today["blocked"] is not None or await workout_targets.blocked_now(conn, user)
-        readiness = _readiness_card(await today_recovery(conn, user, u["today"]), u["today"], blocked=blocked,
-                                    in_pain=bool(await active_pain(conn, user)), session_left=today["state"] in ("ready", "in_progress"))
+        told, pains = await today_recovery(conn, user, u["today"]), await active_pain(conn, user)
+        readiness = _readiness_card(told, u["today"], blocked=blocked, in_pain=bool(pains), session_left=today["state"] in ("ready", "in_progress"))
+        note = await _coach_note(conn, user, u["today"], u["timezone"], pains, recovery.of_day(told).level, blocked=blocked)
         food = await nutrition_routes.food_card(conn, user, d)
     safety = None
     if holds:
         safety = {"holds": [_value({"pattern": h["pattern"], "reason_code": h["reason_code"]}, "REC", h["id"],
                                    h["occurred_at"]) for h in holds],
                   "emergency_number": d.emergency_number}
-    coach_note = {"state": "empty", "recommendation": None, "based_on": []}   # "Log your first session…"
-    if rec and rec["rec_type"] == "session_review":       # its targets for next time are hidden once training is blocked
-        rec = {**rec, "payload": workout_targets.shown_review(rec["payload"], paused)}
-    if rec:
-        coach_note = {"state": "ready",
-                      "recommendation": _value({"domain": rec["domain"], "type": rec["rec_type"], "status": rec["status"],
-                                                "payload": rec["payload"], "rationale": rec["rationale"]},
-                                               "REC", rec["id"], rec["valid_from"]),
-                      "based_on": [str(b) for b in rec["based_on"]]}
     return {"local_date": u["today"].isoformat(),
-            "cards": {"safety": safety, "readiness": readiness, "today": today, "coach_note": coach_note, "food": food,
+            "cards": {"safety": safety, "readiness": readiness, "today": today, "coach_note": {"state": "ready" if note else "empty", "note": note}, "food": food,
                       "progress": _progress_card(series, latest, waist, u["today"], u["supportive"])}}
+
+
+async def _coach_note(conn: asyncpg.Connection, user: UUID, today: date, tz: str, pains: list[dict[str, Any]], level: Readiness, *,
+                      blocked: bool) -> dict[str, Any] | None:
+    """One note at most, checked against today's facts; the first that applies, so safety comes before what is newest
+    (decided 24 Dec): see someone about a pain, swap what hurts, today's easier cardio, the last finished session.
+    The first two are worked out from the active pains by S5's rules, so a pain told in the logger counts too: no stored
+    advice, so no ref. Any other stored recommendation is never shown: a type an earlier model made up, chat's plan and
+    calorie changes (nothing applies them yet) and fewer sets (the readiness card says it)."""
+    from . import workout_targets           # here: it imports the plan routes, which import this module
+
+    def note(kind: str, lines: list[str], based_on: list[Any], ref: Any = None, day: date = today, **more: Any) -> dict[str, Any]:
+        return {"type": kind, "lines": lines, "kind": "REC", "ref": str(ref) if ref else None, "as_of": day.isoformat(),
+                "based_on": list(dict.fromkeys(str(b) for b in based_on)), **more}
+
+    if refer := pain_referrals(pains, datetime.now(timezone.utc)):
+        return note("referral", coach_note.referral(refer), [i for p in refer for i in p["report_ids"]])
+    if pains and not blocked:
+        return note("swap", coach_note.swap([health.display_region(p["region_said"]) for p in pains]), [i for p in pains for i in p["report_ids"]])
+    if level is Readiness.YELLOW and not blocked:
+        cap = await conn.fetchrow(
+            "SELECT id, payload, based_on FROM recommendations WHERE user_id = $1 AND rec_type = 'cardio_cap' AND status = 'active' "
+            "AND (valid_until IS NULL OR valid_until > now()) AND (valid_from AT TIME ZONE $2)::date = $3 "
+            "ORDER BY valid_from DESC, id DESC LIMIT 1", user, tz, today)
+        if cap and (lines := coach_note.easy_cardio(cap["payload"])):
+            return note("easy_cardio", lines, cap["based_on"], cap["id"])
+    ws = await conn.fetchrow(
+        "SELECT s.id, (s.started_at AT TIME ZONE $2)::date AS day, r.id AS ref FROM workout_sessions s "
+        "LEFT JOIN recommendations r ON r.session_id = s.id WHERE s.user_id = $1 AND s.status = 'completed' AND s.voided_at IS NULL "
+        "ORDER BY s.started_at DESC, s.id DESC LIMIT 1", user, tz)
+    if ws is None:
+        return None
+    # worked out again: a set corrected since counts as it is now
+    done, based_on = await workout_targets.review(conn, user, ws["id"], tz, today)
+    hurt = [(p["region"], p["score"]) for x in done["exercises"] for p in x["pain"]] + [
+        (r["body_region"], r["intensity"]) for r in await conn.fetch(
+            "SELECT p.body_region, p.intensity FROM symptom_reports p JOIN cardio_sessions c ON c.id = p.source_cardio_id "
+            "WHERE c.workout_session_id = $1 AND c.voided_at IS NULL AND p.voided_at IS NULL", ws["id"])]
+    lines = coach_note.session(done["sets"], done["cardio_minutes"], [(health.display_region(r), n) for r, n in hurt], ws["day"], today)
+    # not on a tired day: the targets worked out then are today's lighter ones, not next time's
+    nexts = [{"name": x["name"], "target": x["next"]} for x in done["exercises"] if x["next"]] if level is Readiness.GREEN and not blocked else []
+    return note("session", [*lines, *([coach_note.NO_NEXT] if blocked else [])], based_on, ws["ref"], ws["day"], next=nexts)
 
 
 TOLD = ("sleep_hours", "sleep_quality", "sleep_fragmented", "energy", "stress", "max_soreness")

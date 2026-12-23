@@ -6,14 +6,14 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 ## Resume here (updated 24 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then propose the next slice (the coach note card, server side first) and wait for my go before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then propose the next slice (the visible coach note card on Today) and wait for my go before writing any code.
 
-**Where we stopped.** Slice 3e, "How you feel" (energy, stress and broken sleep), is built on the sleep and weight page with two endpoints (no model, no package, no migration, no rule change). 3325 backend and 295 frontend tests; lint, types and build are clean.
-Checked live with a made-up user. Dev database on migration 0031, prompt 1.26, rules 1.55.0. Next: the coach note card, server side first, on your go.
+**Where we stopped.** Slice 3f, the server side of the coach note, is built: `GET /dashboard` sends one note at most, in the server's own words (no model, no package, no migration, no rule change). 3355 backend and 295 frontend tests; lint and types are clean.
+Checked live with a made-up user. Dev database on migration 0031, prompt 1.26, rules 1.55.0. Next: the visible coach note card (3g), on your go.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes: none.** This slice is committed on local `main` as "Slice 3e: energy, stress and broken sleep"; push it yourself with `git push`. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
+**Uncommitted changes: none.** This slice is committed on local `main` as "Backend slice 3f: the coach note"; push it yourself with `git push`. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
 on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still gives older frontend counts, so take `main`'s when it is merged. GitHub's `main` was at `d69de30`.
 
 **Files of the browser Meal Logger**
@@ -53,7 +53,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
 - Frontend checks, from `frontend/`: `npm test` (expect 295), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3325) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3355) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **Soreness lowers readiness whatever the plan trains** (seen 24 Dec): the spec counts a muscle planned today, the code any sore muscle. The card says only "very sore". Matching muscles to the session needs your decision.
@@ -411,6 +411,9 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
+- Slice 3f, the coach note's server side (24 Dec; you approved the order and the three defaults). `coach_note` is `{state, note}`; a note has `type` (referral, swap, easy_cardio, session), `lines`, `next` (session only), `ref`, `as_of`, `based_on`.
+  It replaces "the newest open recommendation as stored", which could show "training can proceed as planned" during a hold, codes, and old advice. The review's line for no targets no longer names a cause. Checked: 31 new tests, 29 deliberate breaks, all
+  caught; live over the API with 14 old made-up users who had stored advice (10 get no note now) and a new one whose knee pain rose, eased and ended.
 - Slice 3e, "How you feel" (24 Dec; you approved the three defaults). Energy and stress from 1 to 5 and "Was your sleep broken?", between Sleep and Weight on `/log`; what chat stored shows as selected. `GET /log/day` returns `feeling`.
   Each answer has its own Remove, which keeps the rest of its entry. The readiness card follows on its next load. Checked: 18 new backend and 11 new frontend tests; 39 deliberate breaks, 37 caught (one after a new test), the other two change
   nothing. Live with a made-up user: saved stress and broken sleep, saw three reasons on Today, removed energy from an entry that also held the night, and the night stayed.
@@ -583,7 +586,8 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
    - **Frontend slice 3c, browser forms for sleep and weight**, and the latest weight on the Progress card: built 24 Dec (Built & Working).
    - **Slice 3d, the readiness card:** built 24 Dec (Built & Working).
    - **Slice 3e, energy, stress and broken sleep:** built 24 Dec (Built & Working).
-   - **Coach note card.** First the server must hide chat's older training advice during a hold and give words for `SESSION_REVIEW`.
+   - **Slice 3f, the coach note's server side:** built 24 Dec (Built & Working).
+   - **Slice 3g, the coach note card** on Today, between Today's session and Food. It shows `lines` as they are and formats `next` (total weight, slab numbers never as kg); an unknown `type` is "Update needed".
    **After that:** the workout logger with offline sets, onboarding with sign-up, and chat.
    The Week card with the weekly review and same-day Undo come later.
 

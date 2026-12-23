@@ -1,0 +1,56 @@
+"""The words of the dashboard's coach note (decided 24 Dec 2026). Every sentence is written here from stored values: the
+model's own wording and reason codes are never sent. Which note is sent is decided in api/routes.py (_coach_note)."""
+from __future__ import annotations
+
+import re
+from datetime import date
+from typing import Any
+
+NO_NEXT = "There are no targets for next time right now."      # whatever the cause: the banner and the session card say why
+_PLAIN = re.compile(r"[a-z][a-z' -]{0,39}")
+
+
+def _pain(region: str | None) -> str:
+    """A body part as health.display_region words it ("left knee"); one that is no plain name is left out."""
+    return f"{region} pain" if region and _PLAIN.fullmatch(region) else "pain"
+
+
+def referral(pains: list[dict[str, Any]]) -> list[str]:
+    """stages.pain_referrals: why each pain needs a professional. After a drop in score it is never "getting worse"."""
+    out = []
+    for p in pains:
+        why = ["has lasted more than a week"] if "lasting" in p["reasons"] else []
+        if "worse" in p["reasons"]:
+            why.append("got worse at one point and hasn't gone away" if p.get("eased") else "is getting worse")
+        out.append(f"Your {_pain(p['region'])} {' and '.join(why)}.")
+    return [*out, f"See a physiotherapist or doctor about {'it' if len(pains) == 1 else 'them'}."]
+
+
+def swap(regions: list[str | None]) -> list[str]:
+    """One line for each painful body part. The part, not the movement: "exercise that hurts" covers both."""
+    return list(dict.fromkeys(f"Swap any exercise that hurts your {r}." if r and _PLAIN.fullmatch(r) else "Swap any exercise that hurts."
+                              for r in regions))
+
+
+def easy_cardio(payload: Any) -> list[str] | None:
+    """S6's cardio_cap; None for any other shape."""
+    p = payload if isinstance(payload, dict) else {}
+    m = p.get("max_minutes")
+    if p.get("intensity") != "easy" or type(m) is not int or m <= 0:
+        return None
+    return [f"Keep cardio easy today, {m} minutes at most."]
+
+
+def _count(n: float, one: str) -> str:
+    return f"{n:g} {one}{'' if n == 1 else 's'}"
+
+
+def session(sets: int, cardio_minutes: float, pains: list[tuple[str | None, int]], day: date, today: date) -> list[str]:
+    """What was done, as facts: no praise, and never what was missed. pains: (body part, score) as logged in it."""
+    done = [*([_count(sets, "set")] if sets else []), *([f"{_count(cardio_minutes, 'minute')} of cardio"] if cardio_minutes else [])]
+    when = "today" if day == today else f"on {day:%A}, {day.day} {day:%B}"
+    worst: dict[str, int] = {}
+    for region, score in pains:
+        if score:
+            worst[_pain(region)] = max(score, worst.get(_pain(region), 0))
+    return [f"You finished {' and '.join(done) or 'a session'} {when}.", *(f"You logged {p}, {n} out of 10." for p, n in worst.items())]

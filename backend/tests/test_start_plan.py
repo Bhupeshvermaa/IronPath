@@ -546,9 +546,7 @@ async def test_the_dashboard_note_is_never_the_plan_or_the_targets(user):
     u = await user()
     assert (await u.get("/api/v1/dashboard"))["cards"]["coach_note"]["state"] == "empty"
     await u.post(START, u.ids())
-    rec = await _chat_rec(u, "cardio", "cardio_cap", "active")
-    note = (await u.get("/api/v1/dashboard"))["cards"]["coach_note"]
-    assert note["recommendation"]["ref"] == str(rec)
+    assert (await u.get("/api/v1/dashboard"))["cards"]["coach_note"] == {"state": "empty", "note": None}
 
 
 @needs_db
