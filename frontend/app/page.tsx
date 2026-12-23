@@ -23,7 +23,7 @@ export default function TodayPage() {
           <TodayCard today={data.cards.today} />
           <FoodCard food={data.cards.food} href="/food" />
           <ProgressCard progress={data.cards.progress} today={data.local_date} />
-          <Link className={css.log} href="/log">Log sleep or weight</Link>
+          <Link className={css.log} href="/log">Log sleep, energy or weight</Link>
         </div>
       )}
     </Shell>

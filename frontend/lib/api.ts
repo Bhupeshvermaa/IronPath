@@ -1,6 +1,6 @@
 // The only file that talks to the API. The browser calls it directly, so health data never passes the Next.js server.
 import type { Session } from "./session";
-import type { BodyDay, BodyRequest, CopiedMeal, CopyRequest, Dashboard, Day, Existing, FoodSearch, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest } from "./types";
+import type { Answers, BodyDay, BodyRequest, CopiedMeal, CopyRequest, Dashboard, Day, Existing, FoodSearch, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest } from "./types";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "") + "/api/v1";
 const TIMEOUT_MS = 15_000;
@@ -77,15 +77,18 @@ export async function bodyDay(token: string, date?: string): Promise<BodyDay> {
   const got = (await call("GET", `/log/day${onDay(date)}`, { token })) as Partial<BodyDay> | null;
   if (!isDay(got?.date) || !isDay(got.today) || !isZone(got.timezone) || !isRange(got.limits?.kg) || !isRange(got.limits?.sleep_hours)
     || !Array.isArray(got.sleep) || !got.sleep.every((n) => Number.isFinite(n?.hours) && Array.isArray(n.told_with))
+    || !got.feeling || !(["energy", "stress", "sleep_fragmented"] as const).every((k) => got.feeling![k] === null || typeof got.feeling![k]?.id === "string")
     || !Array.isArray(got.weights) || !got.weights.every((w) => typeof w?.measured_at === "string")) throw new UnreadableAnswer();
   return got as BodyDay;
 }
 
-/** Saves one night or one weight. The same request again answers the same; voided: it was removed in the meantime. */
+/** Saves one night, one weight, or some answers to how the user feels. The same request again answers the same; voided: it was removed in the meantime. */
 export const saveBody = (token: string, { what, id, body }: BodyRequest) =>
   call("PUT", `/log/${what}/${id}`, { token, body }) as Promise<{ voided?: boolean } | null>;
-export const removeBody = (token: string, what: BodyRequest["what"], id: string) =>
+export const removeBody = (token: string, what: "sleep" | "weight", id: string) =>
   call("DELETE", `/facts/${what === "sleep" ? "recovery_logs" : "measurements"}/${id}`, { token });
+/** Takes one answer out of its day. id: the entry it was seen in; what else that entry holds stays. */
+export const removeAnswer = (token: string, id: string, name: keyof Answers) => call("DELETE", `/log/feeling/${id}/${name}`, { token });
 
 /** The profile's timezone: which day a meal belongs to is decided there. */
 export async function timezone(token: string): Promise<string> {

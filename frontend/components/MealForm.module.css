@@ -22,3 +22,6 @@
 .said { display: grid; gap: 14px; justify-items: start; }
 .said p { white-space: pre-line; overflow-wrap: anywhere; }
 .stop { padding: 16px; border: 2px solid var(--stop); border-radius: 12px; background: var(--stop-surface); }
+.scale div { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.scale label { justify-content: center; padding: 0 4px; gap: 6px; }
+.takeOut { justify-self: start; }

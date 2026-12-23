@@ -1,9 +1,9 @@
 "use client";
 
 import { type FormEvent, type ReactNode, useState } from "react";
-import { amount, hours, KINDS, readNumber, sleepRequest, weightName, weightRequest } from "../lib/body";
+import { amount, feelingRequest, hours, KINDS, readNumber, sleepRequest, weightName, weightRequest } from "../lib/body";
 import { clock, localAt } from "../lib/day";
-import type { BodyDay, Existing, Night, Weight } from "../lib/types";
+import type { Answers, BodyDay, Existing, Night, Weight } from "../lib/types";
 import { type Sending, useSend } from "../lib/useSend";
 import css from "./MealForm.module.css";
 
@@ -16,10 +16,10 @@ export type Page = {
 
 /** The buttons under a form, and the question when one is already logged. */
 function Send({ sending, words, name, cancel, leave }: {
-  sending: Sending; words: (e: Existing) => string; name: string; cancel?: () => void; leave: () => void;
+  sending: Sending; words?: (e: Existing) => string; name: string; cancel?: () => void; leave: () => void;
 }) {
   const { busy, error, unsure, taken } = sending;
-  if (taken && !unsure) {
+  if (taken && words && !unsure) {
     return (
       <div key="taken" className={css.form} role="group" aria-label="Already logged">
         <p role="alert">{words(taken.existing)} Replace it?</p>
@@ -44,7 +44,7 @@ function Send({ sending, words, name, cancel, leave }: {
 }
 
 function Form({ label, sending, submit, children, ...rest }: {
-  label: string; sending: Sending; submit: () => void; children: ReactNode; words: (e: Existing) => string; name: string; cancel?: () => void; leave: () => void;
+  label: string; sending: Sending; submit: () => void; children: ReactNode; words?: (e: Existing) => string; name: string; cancel?: () => void; leave: () => void;
 }) {
   function go(e: FormEvent) {
     e.preventDefault();
@@ -127,6 +127,56 @@ export function WeightForm({ page, old = null, cancel }: { page: Page; old?: Wei
         <label htmlFor="time">Time</label>
         <input id="time" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
       </div>
+    </Form>
+  );
+}
+
+const SCALE: [number, string][] = [1, 2, 3, 4, 5].map((n) => [n, String(n)]);
+const QUESTIONS: { name: keyof Answers; asks: string; choices: [number | boolean, string][] }[] = [
+  { name: "energy", asks: "Energy", choices: SCALE },
+  { name: "stress", asks: "Stress", choices: SCALE },
+  { name: "sleep_fragmented", asks: "Was your sleep broken?", choices: [[true, "Yes"], [false, "No"]] },
+];
+
+/** remove: takes the answer away for this day; null when it is gone, else what to say. */
+export function FeelingForm({ page, remove }: { page: Page; remove: (id: string, name: keyof Answers) => Promise<string | null> }) {
+  const { day } = page;
+  const [picked, setPicked] = useState<Partial<Answers>>({}); // only what was tapped here; the rest shows what is already told
+  const [removing, setRemoving] = useState(false);
+  const sending = useSend(page);
+
+  function submit() {
+    const request = feelingRequest(picked, day.feeling, day.date);
+    if (!request) return sending.setError("Choose an answer first.");
+    void sending.send(request);
+  }
+  async function takeOut(id: string, name: keyof Answers) {
+    setRemoving(true);
+    sending.setError(null);
+    sending.setError(await remove(id, name));
+    setPicked(({ [name]: _, ...rest }) => rest);
+    setRemoving(false);
+  }
+  return (
+    <Form label="How you feel" sending={removing ? { ...sending, busy: true, locked: true } : sending} submit={submit} name="Save answers" leave={page.leave}>
+      <p className={css.hint}>For energy and stress, 1 is very low and 5 is very high. Answer any you like.</p>
+      {QUESTIONS.map(({ name, asks, choices }) => {
+        const told = day.feeling[name];
+        const now = picked[name] ?? told?.value;
+        return (
+          <div key={name} className={css.field}>
+            <fieldset className={choices === SCALE ? `${css.slots} ${css.scale}` : css.slots}>
+              <legend>{asks}</legend>
+              <div>
+                {choices.map(([value, said]) => (
+                  <label key={said}><input type="radio" name={name} checked={now === value} onChange={() => setPicked((p) => ({ ...p, [name]: value }))} />{said}</label>
+                ))}
+              </div>
+            </fieldset>
+            {told && <button type="button" className={`quiet ${css.takeOut}`} onClick={() => void takeOut(told.id, name)} aria-label={`Remove your answer: ${asks}`}>Remove</button>}
+          </div>
+        );
+      })}
     </Form>
   );
 }

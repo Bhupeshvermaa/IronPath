@@ -37,7 +37,7 @@ const reads = (spy: ReturnType<typeof server>) => spy.mock.calls.filter(([u]) =>
 const NIGHT = { id: "s1", hours: 7.5, date: "2026-12-23", told_with: [] as string[] };
 const MORNING = { id: "w1", kg: 71.4, measured_at: "2026-12-23T01:10:42+00:00", date: "2026-12-23", series: "morning_fasted" };
 const body = (over: Partial<BodyDay> = {}): BodyDay => ({
-  date: "2026-12-23", today: "2026-12-23", timezone: "Asia/Kolkata", limits: { kg: [25, 350], sleep_hours: [0, 16] }, sleep: [], weights: [], ...over,
+  date: "2026-12-23", today: "2026-12-23", timezone: "Asia/Kolkata", limits: { kg: [25, 350], sleep_hours: [0, 16] }, sleep: [], weights: [], feeling: { energy: null, stress: null, sleep_fragmented: null }, ...over,
 });
 async function open(day: unknown = body(), more: Record<string, unknown> = {}) {
   saveSession(SESSION);
@@ -86,7 +86,7 @@ describe("what is logged", () => {
   });
   test.each([
     { ...body(), timezone: "Mars/Base" }, { ...body(), today: 5 }, { ...body(), limits: { kg: [25, 350] } }, { ...body(), sleep: [{ id: "s" }] },
-    { ...body(), weights: null }, { ...body(), weights: [{ id: "w" }] },
+    { ...body(), feeling: undefined }, { ...body(), feeling: { energy: 4, stress: null, sleep_fragmented: null } }, { ...body(), feeling: { energy: null, stress: null } }, { ...body(), weights: null }, { ...body(), weights: [{ id: "w" }] },
   ])("an answer it can't read shows no form (%#)", async (day) => {
     saveSession(SESSION);
     server({ [DAY]: day });
@@ -306,6 +306,93 @@ test("two taps in the same instant send one request", async () => {
   press("Remove");
   await twice("Yes, remove");
   expect([sent(spy).length, sent(spy, "DELETE").length]).toEqual([1, 1]);
+});
+
+describe("how you feel", () => {
+  const told = (over: Partial<BodyDay["feeling"]>) => body({ feeling: { energy: null, stress: null, sleep_fragmented: null, ...over } });
+  const box = (asks: string) => within(screen.getByRole("group", { name: asks }));
+  const pick = (asks: string, choice: string) => fireEvent.click(box(asks).getByLabelText(choice));
+  const chosen = (asks: string) => (box(asks).getAllByRole("radio") as HTMLInputElement[]).filter((r) => r.checked).map((r) => r.parentElement!.textContent);
+  const BROKEN = "Was your sleep broken?";
+
+  test("nothing is chosen for the user, and nothing is sent without an answer", async () => {
+    const spy = await open();
+    expect([chosen("Energy"), chosen("Stress"), chosen(BROKEN)]).toEqual([[], [], []]);
+    expect(text()).toContain("1 is very low and 5 is very high");
+    expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
+    press("Save answers");
+    expect(await alert()).toBe("Choose an answer first.");
+    expect(sent(spy)).toEqual([]);
+  });
+  test("only what was changed is sent; what is told shows as chosen", async () => {
+    const spy = await open(then(told({ energy: { value: 2, id: "r1" }, stress: { value: 3, id: "r1" } }), told({ energy: { value: 4, id: "r2" }, stress: { value: 3, id: "r1" }, sleep_fragmented: { value: false, id: "r2" } })), { "PUT /log/feeling": {} });
+    expect([chosen("Energy"), chosen("Stress"), chosen(BROKEN)]).toEqual([["2"], ["3"], []]);
+    pick("Energy", "4");
+    pick("Stress", "5");
+    pick("Stress", "3"); // back to what is told: no change
+    pick(BROKEN, "No");
+    press("Save answers");
+    expect((await screen.findByRole("status")).textContent).toBe("Saved for 23 Dec.");
+    expect(sent(spy)[0]).toMatchObject({ path: "/log/feeling", body: { date: "2026-12-23", energy: 4, sleep_fragmented: false } });
+    expect(sent(spy)[0].body).not.toHaveProperty("stress");
+    await waitFor(() => expect([chosen("Energy"), chosen("Stress"), chosen(BROKEN)]).toEqual([["4"], ["3"], ["No"]]));
+    press("Save answers");
+    expect(await alert()).toBe("Choose an answer first."); // it is saved already
+  });
+  test("a No shows as chosen over a Yes told before", async () => {
+    await open(told({ sleep_fragmented: { value: true, id: "r1" } }));
+    pick(BROKEN, "No");
+    expect(chosen(BROKEN)).toEqual(["No"]);
+  });
+  test("after a save the page shows what the server has, not what was tapped", async () => {
+    await open(then(body(), told({ energy: { value: 1, id: "chat" } })), { "PUT /log/feeling": {} });
+    pick("Energy", "4");
+    press("Save answers");
+    await waitFor(() => expect(chosen("Energy")).toEqual(["1"]));
+  });
+  test("no answer from the server: only the same request goes again", async () => {
+    const answers: unknown[] = ["down", {}];
+    const spy = await open(body(), { "PUT /log/feeling": () => answers.shift() });
+    pick("Stress", "4");
+    press("Save answers");
+    await alert();
+    expect((screen.getByRole("group", { name: "Stress" }).closest("fieldset[disabled]"))).toBeTruthy();
+    press("Try again");
+    await screen.findByRole("status");
+    expect(sent(spy)[1]).toEqual(sent(spy)[0]);
+  });
+  test("removing one answer names its entry, and keeps what is being picked in the others", async () => {
+    const spy = await open(then(told({ energy: { value: 2, id: "r1" }, sleep_fragmented: { value: true, id: "r1" } }), told({ sleep_fragmented: { value: true, id: "r3" } })),
+      { "DELETE /log/feeling/r1/energy": [204] });
+    pick("Stress", "2");
+    pick("Energy", "5");
+    press("Remove your answer: Energy");
+    await waitFor(() => expect(chosen("Energy")).toEqual([]));
+    expect([chosen("Stress"), chosen(BROKEN)]).toEqual([["2"], ["Yes"]]);
+    expect(sent(spy, "DELETE")).toHaveLength(1);
+  });
+  test("a removal that didn't go through says so; one changed since loads the day", async () => {
+    const answers: unknown[] = ["down", [404, {}]];
+    const spy = await open(then(told({ stress: { value: 2, id: "r1" } }), told({ stress: { value: 4, id: "r2" } })), { "DELETE /log/feeling/r1/stress": () => answers.shift() });
+    press("Remove your answer: Stress");
+    expect(await alert()).toContain("couldn't remove");
+    expect([reads(spy), chosen("Stress")]).toEqual([1, ["2"]]);
+    press("Remove your answer: Stress");
+    await waitFor(() => expect(chosen("Stress")).toEqual(["4"]));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+  test("saving the sleep keeps the answers being picked, and saving them keeps the weight", async () => {
+    await open(then(body(), body({ sleep: [NIGHT] })), { [SLEEP]: {}, "PUT /log/feeling": {} });
+    pick("Energy", "3");
+    type("Weight in kg", "71.2");
+    type("Hours slept", "7.5");
+    press("Save sleep");
+    await screen.findByRole("article", { name: "Sleep" });
+    expect(chosen("Energy")).toEqual(["3"]);
+    press("Save answers");
+    await waitFor(() => expect(chosen("Energy")).toEqual([]));
+    expect(field("Weight in kg")).toBe("71.2");
+  });
 });
 
 describe("a tab left open", () => {

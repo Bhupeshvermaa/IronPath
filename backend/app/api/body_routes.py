@@ -1,4 +1,4 @@
-"""Sleep and weight logged without chat (decided 23 Dec 2026). No model is called.
+"""Sleep, weight, and how the user feels, logged without chat (decided 23 and 24 Dec 2026). No model is called.
 
 The app makes the id: the same id and content answers the same and writes nothing, other content is a 409. An entry is
 never changed in place: an edit is a new id with replaces_id (the old one is voided in the same transaction), and
@@ -8,7 +8,10 @@ One weight a day of each kind (before food in the morning, after a workout, even
 counting what chat stored: a second one is refused and names the first (already_logged), so the app can ask before it
 replaces it. The kind is always the user's own answer, never read from the clock: only the first two feed the trend.
 
-Both are facts, so they are stored during a hold, a pending clearance, pregnancy and supportive mode. The answer is the
+Energy, stress and broken sleep can change during the day, so a second answer is no duplicate: the newest counts
+(retrieve.today_recovery), and an entry holds only what was answered in it.
+
+All are facts, so they are stored during a hold, a pending clearance, pregnancy and supportive mode. The answer is the
 entry alone: never a trend or a comparison. In supportive mode a refusal does not repeat the earlier weight, and the
 day's list leaves every weight's kg out.
 """
@@ -19,11 +22,12 @@ from typing import Any, Literal
 from uuid import UUID
 
 import asyncpg
-from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..db import user_tx
 from ..pipeline.orchestrator import Deps
+from ..pipeline.retrieve import today_recovery
 from .routes import current_user, deps
 from .workout_routes import _lock, _refuse, _when
 
@@ -36,6 +40,23 @@ KINDS = {"morning_fasted": "morning weight", "post_workout": "post-workout weigh
 # Told with the same night, kept when only its hours are edited.
 KEPT = ("sleep_quality", "sleep_fragmented", "energy", "stress")
 KEPT_WORDS = dict(zip(KEPT, ("sleep quality", "broken sleep", "energy", "stress")))
+FEELING = ("energy", "stress", "sleep_fragmented")
+Feeling = Literal["energy", "stress", "sleep_fragmented"]
+CONTENT = ("sleep_hours", "sleep_quality", "sleep_fragmented", "bed_time", "wake_time", "energy", "stress", "notes")
+
+
+class FeelingIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    date: date
+    energy: int | None = Field(None, ge=1, le=5, strict=True)          # 1 is very low, 5 is very high, for both
+    stress: int | None = Field(None, ge=1, le=5, strict=True)
+    sleep_fragmented: bool | None = Field(None, strict=True)
+
+    @model_validator(mode="after")
+    def something(self) -> "FeelingIn":
+        if all(getattr(self, k) is None for k in FEELING):
+            raise ValueError("answer at least one")
+        return self
 
 
 class WeightIn(BaseModel):
@@ -86,7 +107,8 @@ async def _supportive(conn, user: UUID) -> bool:
 
 @router.get("/day")
 async def get_day(asked: date | None = Query(None, alias="date"), user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> dict[str, Any]:
-    """One day's current nights and weights, chat's included, the newest first; today when no date is given. told_with: what
+    """One day's current nights and weights, chat's included, the newest first, and the newest answer to how the user feels;
+    today when no date is given. told_with: what
     was told in the same entry as a night, and goes with it when it is removed."""
     async with user_tx(d.db.api, user) as conn:
         tz = await conn.fetchval("SELECT timezone FROM users WHERE id = $1", user)
@@ -98,11 +120,13 @@ async def get_day(asked: date | None = Query(None, alias="date"), user: UUID = D
         weights = [_weight(r) for r in await conn.fetch(
             "SELECT * FROM measurements WHERE user_id = $1 AND metric = 'body_weight' AND local_date = $2 AND voided_at IS NULL "
             "ORDER BY measured_at DESC, recorded_at DESC, id DESC", user, day)]
+        now = await today_recovery(conn, user, day)
         if await _supportive(conn, user):
             for w in weights:
                 w.pop("kg")
     return {"date": day.isoformat(), "today": today.isoformat(), "timezone": tz, "limits": {k: list(RULES[k]) for k in ("kg", "sleep_hours")},
-            "sleep": [{**_sleep(r), "told_with": [KEPT_WORDS[k] for k in KEPT if r[k] is not None]} for r in nights], "weights": weights}
+            "sleep": [{**_sleep(r), "told_with": [KEPT_WORDS[k] for k in KEPT if r[k] is not None]} for r in nights],
+            "feeling": {k: {"value": now[k], "id": str(now[f"{k}_id"])} if now[k] is not None else None for k in FEELING}, "weights": weights}
 
 
 @router.put("/weight/{entry_id}")
@@ -179,3 +203,44 @@ async def put_sleep(entry_id: UUID, body: SleepIn, user: UUID = Depends(current_
         except asyncpg.UniqueViolationError:
             raise _refuse(*CONFLICT)
         return _sleep(r)
+
+
+@router.put("/feeling/{entry_id}")
+async def put_feeling(entry_id: UUID, body: FeelingIn, user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> dict[str, Any]:
+    async with user_tx(d.db.api, user) as conn:
+        tz = await _lock(conn, user)
+        r = await conn.fetchrow("SELECT * FROM recovery_logs WHERE id = $1", entry_id)
+        if r is None:
+            await _check_day(conn, tz, body.date)
+            try:
+                async with conn.transaction():
+                    r = await conn.fetchrow(
+                        "INSERT INTO recovery_logs (id, user_id, local_date, energy, stress, sleep_fragmented, capture_method) "
+                        "VALUES ($1,$2,$3,$4,$5,$6,'form') RETURNING *", entry_id, user, body.date, *(getattr(body, k) for k in FEELING))
+            except asyncpg.UniqueViolationError:                        # an id someone else's row has
+                raise _refuse(*CONFLICT)
+        elif (r["local_date"], *(r[k] for k in CONTENT)) != (body.date, *(getattr(body, k, None) for k in CONTENT)):
+            raise _refuse(*CONFLICT)
+        return {"id": str(r["id"]), "date": r["local_date"].isoformat(), **{k: r[k] for k in FEELING}, "voided": r["voided_at"] is not None}
+
+
+@router.delete("/feeling/{entry_id}/{name}", status_code=204)
+async def remove_feeling(entry_id: UUID, name: Feeling, user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> None:
+    """Takes one answer out of its whole day, so an older one does not come back in its place. entry_id: the entry the user saw
+    it in; when that is no longer the newest answer, nothing is removed (404) and the app loads the day again. An entry can
+    hold more (chat's "slept 5 hours, energy 2"): it is replaced by a copy without the answer, told at the same moment, so
+    the copy never counts as newer than what was told since."""
+    async with user_tx(d.db.api, user) as conn:
+        await _lock(conn, user)
+        day = await conn.fetchval("SELECT local_date FROM recovery_logs WHERE id = $1 AND user_id = $2 AND voided_at IS NULL", entry_id, user)
+        if day is None or (await today_recovery(conn, user, day))[f"{name}_id"] != entry_id:
+            raise HTTPException(404)
+        for r in await conn.fetch(f"UPDATE recovery_logs SET voided_at = now() WHERE user_id = $1 AND local_date = $2 AND voided_at IS NULL "
+                                  f"AND {name} IS NOT NULL RETURNING *", user, day):
+            left = {k: r[k] for k in CONTENT if k != name and r[k] is not None}
+            if left:
+                cols = ", ".join(left)
+                await conn.execute(
+                    f"INSERT INTO recovery_logs (user_id, local_date, recorded_at, capture_method, supersedes_id, {cols}) "
+                    f"VALUES ($1,$2,$3,'form',$4,{', '.join(f'${i + 5}' for i in range(len(left)))})",
+                    user, day, r["recorded_at"], r["id"], *left.values())

@@ -1,6 +1,6 @@
 // Sleep and weight: what is typed, checked, and the exact request. The limits come from the server, never from here.
 import { localAt, momentOf } from "./day";
-import type { BodyRequest, Night, Weight } from "./types";
+import type { Answers, BodyRequest, Feeling, Night, Weight } from "./types";
 
 /** The kinds in the order they are asked. The user always chooses: a kind is never guessed from the clock. */
 export const KINDS: [string, string][] = [
@@ -30,6 +30,12 @@ export function weightRequest(kg: number, series: string, day: string, time: str
     id: crypto.randomUUID(), what: "weight",
     body: { kg, series, measured_at: same ? old.measured_at : momentOf(day, time, tz).toISOString(), ...(old && { replaces_id: old.id }) },
   };
+}
+
+/** Only what differs from what is already told, so nothing told in the meantime is overwritten; null when nothing does. */
+export function feelingRequest(picked: Partial<Answers>, told: Feeling, date: string): BodyRequest | null {
+  const changed = Object.entries(picked).filter(([k, v]) => told[k as keyof Answers]?.value !== v);
+  return changed.length ? { id: crypto.randomUUID(), what: "feeling", body: { date, ...Object.fromEntries(changed) } } : null;
 }
 
 /** The same entry under a new id, in place of the one already logged. */

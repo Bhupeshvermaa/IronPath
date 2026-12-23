@@ -88,7 +88,7 @@ describe("Today", () => {
     saveSession(SESSION);
     api([200, board({ progress: { weight: weight({ state: "withheld" }), waist: null } })]);
     render(<TodayPage />);
-    expect(await screen.findByRole("link", { name: "Log sleep or weight" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Log sleep, energy or weight" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Progress" })).toBeNull();
   });
 

@@ -483,7 +483,8 @@ async def test_the_days_entries_with_what_chat_stored_and_without_other_days(use
     async with user_tx(u.db.api, u.uid) as c:
         await c.execute("UPDATE measurements SET voided_at = now()")                 # the sign-up weight, which is today's
     assert await the_day(u) == {"date": day().isoformat(), "today": day().isoformat(), "timezone": "Asia/Kolkata",
-                                "limits": {"kg": [25, 350], "sleep_hours": [0, 16]}, "sleep": [], "weights": []}
+                                "limits": {"kg": [25, 350], "sleep_hours": [0, 16]}, "sleep": [], "weights": [],
+                                "feeling": {"energy": None, "stress": None, "sleep_fragmented": None}}
     first = await told(u, 90, ago=1, sleep_hours=5, energy=2, sleep_fragmented=False)
     second = await told(u, 60, ago=1, sleep_hours=6)                                 # chat can store a night twice
     await told(u, 30, ago=1, stress=3)                                               # no night
@@ -500,6 +501,125 @@ async def test_the_days_entries_with_what_chat_stored_and_without_other_days(use
     assert [(s["id"], s["hours"], s["told_with"]) for s in got["sleep"]] == [
         (str(second), 6, []), (str(first), 5, ["broken sleep", "energy"])]
     assert (got["date"], got["today"]) == (day(1).isoformat(), day().isoformat())
+
+
+# ---------- how the user feels ----------
+def feel(ago=0, **kw):
+    return {"date": day(ago).isoformat(), **kw}
+
+
+async def feeling(u, ago=None):
+    return {k: v and v["value"] for k, v in (await the_day(u, ago))["feeling"].items()}
+
+
+async def take_out(u, name, ref=None, want=204):
+    ref = ref or (await the_day(u))["feeling"][name]["id"]
+    assert (await u.client.delete(f"{LOG}/feeling/{ref}/{name}", headers=u.h)).status_code == want
+
+
+async def test_an_answer_is_a_fact_the_newest_counts_and_the_card_follows(user):
+    u = await user()
+    s = await put(u, "sleep", night(8))
+    got = await put(u, "feeling", feel(energy=1))
+    assert {k: v for k, v in got.items() if k != "id"} == {"date": day().isoformat(), "energy": 1, "stress": None, "sleep_fragmented": None, "voided": False}
+    r = (await rows(u, "recovery_logs", "AND energy IS NOT NULL"))[0]
+    assert (r["provenance"], r["capture_method"], r["sleep_hours"], str(r["id"])) == ("user_fact", "form", None, got["id"])
+    assert (await ready_card(u))["estimate"]["value"]["reasons"] == ["LOW_ENERGY"]
+    await put(u, "feeling", feel(stress=2))                                 # touches nothing else
+    await put(u, "feeling", feel(energy=4))
+    assert await feeling(u) == {"energy": 4, "stress": 2, "sleep_fragmented": None}
+    assert (await ready_card(u))["estimate"]["value"]["level"] == "green"
+    await put(u, "sleep", night(6.5, replaces_id=s["id"]))
+    await put(u, "feeling", feel(sleep_fragmented=True))
+    assert (await ready_card(u))["estimate"]["value"]["reasons"] == ["FRAGMENTED_SLEEP_LT_7H"]
+    await put(u, "feeling", feel(sleep_fragmented=False))
+    assert (await feeling(u))["sleep_fragmented"] is False and (await ready_card(u))["estimate"]["value"]["level"] == "green"
+
+
+async def test_an_answer_sent_again_writes_nothing_and_never_wins_over_a_newer_one(user):
+    u, v = await user(), await user()
+    eid = str(uuid4())
+    first = await put(u, "feeling", feel(energy=1), eid)
+    await put(u, "feeling", feel(energy=4))
+    assert await put(u, "feeling", feel(energy=1), eid) == first
+    assert (await feeling(u))["energy"] == 4 and len(await rows(u, "recovery_logs")) == 2
+    for other in (feel(energy=2), feel(energy=1, stress=1), feel(1, energy=1)):
+        assert (await put(u, "feeling", other, eid, want=409))["code"] == "id_conflict"
+    assert (await put(v, "feeling", feel(energy=1), eid, want=409))["code"] == "id_conflict"
+    s = await put(u, "sleep", night(8))
+    assert (await put(u, "feeling", feel(energy=1), s["id"], want=409))["code"] == "id_conflict"
+    await told(u, sleep_hours=5, energy=1)
+    both = (await the_day(u))["feeling"]["energy"]["id"]
+    assert (await put(u, "feeling", feel(energy=1), both, want=409))["code"] == "id_conflict"       # that entry holds a night too
+
+
+@pytest.mark.parametrize("body", [{}, {"energy": 0}, {"energy": 6}, {"stress": 0}, {"stress": 6}, {"energy": 3.5}, {"energy": "3"}, {"energy": True},
+                                  {"sleep_fragmented": 1}, {"sleep_quality": 3}, {"energy": None}])
+async def test_answers_that_are_not_taken(user, body):
+    u = await user()
+    r = await u.client.put(f"{LOG}/feeling/{uuid4()}", headers=u.h, json=feel(**body))
+    assert r.status_code == 422 and not await rows(u, "recovery_logs")
+
+
+async def test_answers_are_taken_for_the_same_days_as_a_night(user):
+    u = await user()
+    await put(u, "feeling", feel(6, energy=5, stress=1))
+    assert (await feeling(u, 6))["energy"] == 5 and (await feeling(u))["energy"] is None
+    for ago in (7, -1):
+        assert (await put(u, "feeling", feel(ago, energy=5), want=422))["code"] == "bad_time"
+
+
+async def test_removing_an_answer_loses_nothing_else_and_brings_nothing_back(user):
+    u = await user()
+    await told(u, 50, energy=3)                                               # an older answer must not come back
+    chat = await told(u, 40, sleep_hours=5, sleep_quality=2, energy=2, stress=5, sleep_fragmented=True)
+    await told(u, 30, stress=1)                                               # told again since: 5 must not come back
+    await told(u, 20, ago=1, energy=2)
+    await take_out(u, "energy")
+    assert await feeling(u) == {"energy": None, "stress": 1, "sleep_fragmented": True}
+    got = (await the_day(u))["sleep"]
+    assert [(s["hours"], s["told_with"]) for s in got] == [(5, ["sleep quality", "broken sleep", "stress"])]
+    kept = (await rows(u, "recovery_logs", "AND sleep_hours IS NOT NULL"))[0]
+    assert (kept["supersedes_id"], kept["provenance"]) == (chat, "user_fact")
+    assert len(await rows(u, "recovery_logs")) == 3 and (await feeling(u, 1))["energy"] == 2          # another day is untouched
+    await take_out(u, "stress")
+    assert await feeling(u) == {"energy": None, "stress": None, "sleep_fragmented": True}
+    assert (await the_day(u))["sleep"][0]["hours"] == 5
+
+
+async def test_an_older_night_is_not_the_newest_after_a_removal(user):
+    u = await user()
+    await told(u, 40, sleep_hours=5, energy=2)
+    await told(u, 30, sleep_hours=8)
+    await take_out(u, "energy")
+    assert [s["hours"] for s in (await the_day(u))["sleep"]] == [8, 5]
+    assert (await ready_card(u))["told"]["sleep_hours"]["value"] == 8
+
+
+async def test_only_the_answer_that_was_seen_is_removed(user):
+    u, v = await user(), await user()
+    old = await put(u, "feeling", feel(energy=1, stress=3))
+    new = await put(u, "feeling", feel(energy=4))
+    await take_out(u, "energy", old["id"], 404)                               # answered again since
+    await take_out(u, "sleep_fragmented", new["id"], 404)
+    await take_out(u, "energy", str(uuid4()), 404)
+    await take_out(v, "energy", new["id"], 404)
+    await take_out(u, "energy_level", new["id"], 422)
+    assert await feeling(u) == {"energy": 4, "stress": 3, "sleep_fragmented": None}
+    await take_out(u, "energy", new["id"])
+    await take_out(u, "energy", new["id"], 404)
+    assert (await put(u, "feeling", feel(energy=4), new["id"]))["voided"] is True       # a late copy brings nothing back
+    assert await feeling(u) == {"energy": None, "stress": 3, "sleep_fragmented": None}
+
+
+async def test_removing_a_night_keeps_what_was_answered_apart_from_it(user):
+    u = await user()
+    s = await put(u, "sleep", night(6.5))
+    await put(u, "feeling", feel(sleep_fragmented=True))
+    assert (await the_day(u))["sleep"][0]["told_with"] == []
+    assert (await u.client.delete(f"/api/v1/facts/recovery_logs/{s['id']}", headers=u.h)).status_code == 204
+    assert (await feeling(u))["sleep_fragmented"] is True
+    assert (await ready_card(u))["state"] == "told_only"                      # no hours yet: no all-clear
 
 
 async def test_only_the_days_that_can_be_logged_can_be_read(user):
@@ -523,5 +643,7 @@ async def test_the_day_has_no_weight_figure_in_supportive_mode(user):
 async def test_signed_out(user):
     u = await user()
     assert (await u.client.get(f"{LOG}/day")).status_code == 401
+    assert (await u.client.put(f"{LOG}/feeling/{uuid4()}", json=feel(energy=3))).status_code == 401
+    assert (await u.client.delete(f"{LOG}/feeling/{uuid4()}/energy")).status_code == 401
     for what, body in (("weight", kg()), ("sleep", night())):
         assert (await u.client.put(f"{LOG}/{what}/{uuid4()}", json=body)).status_code == 401

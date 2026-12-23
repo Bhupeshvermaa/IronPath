@@ -306,6 +306,9 @@ guarantees.
 - **Sleep and weight in the browser** (decided 24 Dec; `frontend/app/log`, `GET /log/day`, `lib/useSend.ts`). The server lists a day's entries (chat's too) with the limits; no kg in supportive mode, so an edit starts
   empty. The kind is never preselected. "Already logged" asks; "Keep it" stands where Save was. No answer: only the same request may go again. An edit onto a taken kind is refused, never a replacement. Removing a night
   names what goes with it (`told_with`). A tab left open overnight loads the new day when it is looked at again. Page tests there fail on any React warning.
+- **Energy, stress and broken sleep are logged on the same page, and the newest answer counts** (decided 24 Dec; `PUT /log/feeling/{id}`, `DELETE /log/feeling/{entry id}/{name}`, `FeelingForm`). A second answer is no duplicate and never asked about; only what
+  the user changed is sent. Removing one clears it for its whole day, and only when it is still the newest (else 404 and the day is loaded again). An entry that holds more is replaced by a copy without it at the same `recorded_at`, so the copy never
+  counts as newer than what was told since. Removing a night keeps a broken-sleep answer given apart from it. A row in `tests/test_body_log.py` for every change.
 - **The Progress card shows the server's trend and nothing more** (decided 23 Dec; `frontend/components/ProgressCard.tsx`). `withheld` (supportive mode) is checked first: the waist only, and no card
   without one. Falling or rising is never called good or bad. A weight with no time of day (`unspecified`, as at sign-up) feeds no trend, so the card never says "no weight". Before a readiness card:
   `recovery.readiness()` gives green when nothing was told, so "nothing told" must be told apart from green. Before a coach note card: a review's `rationale` is the code `SESSION_REVIEW`, and
@@ -343,7 +346,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 3307 passing when both are set. From midnight to about 1 am in India four workout tests fail (their session began yesterday): run them later.
+  Expect 3325 passing when both are set. From midnight to about 1 am in India four workout tests fail (their session began yesterday): run them later.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -366,7 +369,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 284), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 295), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)
@@ -415,7 +418,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (the coach note card, energy and stress forms, workout logger, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (the coach note card, workout logger, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until

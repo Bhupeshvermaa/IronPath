@@ -62,11 +62,15 @@ export type Night = { id: string; hours: number; date: string; told_with: string
 /** No kg in supportive mode. */
 export type Weight = { id: string; kg?: number; measured_at: string; date: string; series: string };
 export type BodyDay = {
-  date: string; today: string; timezone: string; limits: { kg: [number, number]; sleep_hours: [number, number] }; sleep: Night[]; weights: Weight[];
+  date: string; today: string; timezone: string; limits: { kg: [number, number]; sleep_hours: [number, number] }; sleep: Night[]; weights: Weight[]; feeling: Feeling;
 };
+/** The day's newest answers. Energy and stress: 1 is very low, 5 is very high. */
+export type Answers = { energy: number; stress: number; sleep_fragmented: boolean };
+export type Feeling = { [K in keyof Answers]: { value: Answers[K]; id: string } | null };
 export type BodyRequest = { id: string } & (
   | { what: "sleep"; body: { hours: number; date: string; replaces_id?: string } }
   | { what: "weight"; body: { kg: number; measured_at: string; series: string; replaces_id?: string } }
+  | { what: "feeling"; body: { date: string } & Partial<Answers> }
 );
 /** The entry a refused one would stand beside. */
 export type Existing = { id: string; kg?: number; hours?: number; measured_at?: string };

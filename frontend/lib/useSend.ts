@@ -10,7 +10,7 @@ const REFUSED: Record<string, string> = {
   bad_time: "That time hasn't come yet, or is too long ago. Please check it.",
 };
 
-/** Saving one night or weight. saved: it is stored. moved: what it was about has changed, so the day must be loaded again. */
+/** Saving one night, weight or set of answers. saved: it is stored. moved: what it was about has changed, so the day must be loaded again. */
 export function useSend({ ended, saved, moved }: { ended: (e: unknown, token: string) => boolean; saved: () => void; moved: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +38,7 @@ export function useSend({ ended, saved, moved }: { ended: (e: unknown, token: st
           setTaken(null);
           if (code === "replaces_gone" || code === "replaces_unknown") moved();
           else if (code !== "already_logged" || !existing) setError(REFUSED[code] ?? "This couldn't be saved. Please check it and try again.");
-          else if (request.body.replaces_id) setError("You already logged one of that kind for this day. Remove that one first, or choose another kind.");
+          else if ("replaces_id" in request.body) setError("You already logged one of that kind for this day. Remove that one first, or choose another kind.");
           else setTaken({ request, existing });
         }
       }

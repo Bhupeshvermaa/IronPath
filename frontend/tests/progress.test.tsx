@@ -108,5 +108,5 @@ test("Today shows it last, after food", async () => {
   render(<TodayPage />);
   await screen.findByText("Falling about 0.6% a week");
   expect(screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"))).toEqual(["Readiness", "Today's session", "Food today", "Progress"]);
-  expect(screen.getByRole("link", { name: "Log sleep or weight" }).getAttribute("href")).toBe("/log");
+  expect(screen.getByRole("link", { name: "Log sleep, energy or weight" }).getAttribute("href")).toBe("/log");
 });
