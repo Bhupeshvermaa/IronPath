@@ -294,6 +294,10 @@ guarantees.
   "a saved meal" and never sends the real one. Such a food is left out of the form and said, and such a meal can't be edited: storing the stand-in would lose the name the allergy
   and danger checks read. If `meals.PRIVATE_FOOD` or `PRIVATE_MEAL` changes, change it there too. A new meal saved under a name while it is logged is linked to it (`saved_meal_id`), so a
   red-flag name adds its hold on logging; saving alone adds none, so nothing there may say training is paused. Saved meals are logged on today only.
+- **The Progress card shows the server's trend and nothing more** (decided 23 Dec; `frontend/components/ProgressCard.tsx`). `withheld` (supportive mode) is checked first: the waist only, and no card
+  without one. Falling or rising is never called good or bad. A weight with no time of day (`unspecified`, as at sign-up) feeds no trend, so the card never says "no weight". Before a readiness card:
+  `recovery.readiness()` gives green when nothing was told, so "nothing told" must be told apart from green. Before a coach note card: a review's `rationale` is the code `SESSION_REVIEW`, and
+  chat's older training advice is still sent during a hold.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -350,7 +354,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 181), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 207), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)
@@ -399,7 +403,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (readiness, coach note and progress cards, workout logger, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (readiness and coach note cards, logging sleep or weight outside chat, workout logger, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until

@@ -30,7 +30,21 @@ export type CountedFood = {
 };
 export type Food = SupportiveFood | CountedFood;
 
-export type Dashboard = { local_date: string; cards: { safety: Safety | null; today: Today; food: Food } };
+// readings and days_covered are for the one series the coach follows, in the last three weeks. withheld: supportive mode.
+export type Progress = {
+  weight: {
+    state: string;
+    series: string | null;
+    trend: { value: number; unit: string; as_of: string } | null;
+    readings: number | null;
+    readings_needed: number | null;
+    days_covered: number | null;
+    days_needed: number | null;
+  };
+  waist: { value: number; unit: string; as_of: string } | null;
+};
+
+export type Dashboard = { local_date: string; cards: { safety: Safety | null; today: Today; food: Food; progress?: Progress } };
 
 // ---------- the meal logger (backend/app/api/nutrition_routes.py) ----------
 export type Portion = { label: string; grams: number };

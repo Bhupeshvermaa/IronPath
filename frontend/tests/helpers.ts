@@ -1,6 +1,6 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
-import type { CountedDay, CountedFood, Dashboard, DayFood, FoodSearch, LogItem, LogMeal, Today } from "../lib/types";
+import type { CountedDay, CountedFood, Dashboard, DayFood, FoodSearch, LogItem, LogMeal, Progress, Today } from "../lib/types";
 
 export const SESSION = { token: "tok-1", expires_at: "2999-01-01T00:00:00Z" };
 export const router = { replace: vi.fn(), push: vi.fn() };
@@ -44,8 +44,14 @@ export const food = (over: Partial<CountedFood> = {}): CountedFood => ({
   ...over,
 });
 
+export const weight = (over: Partial<Progress["weight"]> = {}): Progress["weight"] => ({
+  state: "ok", series: "morning_fasted", trend: { value: -0.62, unit: "%/week", as_of: "2026-12-22" },
+  readings: 9, readings_needed: 4, days_covered: 18, days_needed: 10, ...over,
+});
+export const WAIST = { value: 88, unit: "cm", as_of: "2026-12-19" };
+
 export const board = (cards: Partial<Dashboard["cards"]> = {}): Dashboard => ({
-  local_date: "2026-12-23", cards: { safety: null, today: today(), food: food(), ...cards },
+  local_date: "2026-12-23", cards: { safety: null, today: today(), food: food(), progress: { weight: weight(), waist: WAIST }, ...cards },
 });
 
 // ---------- meals ----------

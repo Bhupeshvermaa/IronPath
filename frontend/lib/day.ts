@@ -15,6 +15,9 @@ export function chosenDay(asked: string | null, today: string): string {
 
 export const longDay = (day: string) =>
   atNoon(day).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" });
+/** "22 Dec", with the year when it is not this one. */
+export const shortDay = (day: string, today: string) =>
+  `${Number(day.slice(8))} ${atNoon(day).toLocaleDateString("en-IN", { timeZone: "UTC", month: "short" })}${day.slice(0, 4) === today.slice(0, 4) ? "" : ` ${day.slice(0, 4)}`}`;
 export const dayName = (day: string, today: string) => (day === today ? "Today" : day === shiftDay(today, -1) ? "Yesterday" : null);
 
 /** The day and "HH:MM" of a moment on a clock in tz. */

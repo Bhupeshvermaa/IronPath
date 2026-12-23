@@ -1,6 +1,7 @@
 "use client";
 
 import { FoodCard } from "../components/FoodCard";
+import { ProgressCard } from "../components/ProgressCard";
 import { SafetyBanner } from "../components/SafetyBanner";
 import { Shell } from "../components/Shell";
 import { TodayCard } from "../components/TodayCard";
@@ -18,6 +19,7 @@ export default function TodayPage() {
           {data.cards.safety && <SafetyBanner safety={data.cards.safety} />}
           <TodayCard today={data.cards.today} />
           <FoodCard food={data.cards.food} href="/food" />
+          <ProgressCard progress={data.cards.progress} today={data.local_date} />
         </div>
       )}
     </Shell>

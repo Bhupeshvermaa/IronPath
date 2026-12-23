@@ -6,15 +6,14 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 ## Resume here (updated 23 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then propose the next slice (the readiness, coach note and progress cards) and wait for my go before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then propose the next slice (a small backend slice to log sleep and weight without chat) and wait for my go before writing any code.
 
-**Where we stopped.** Frontend slice 2b-2b, Saved meals, is built (no backend change, no new package, neutral styling): the list at `/food/saved`, Log this, Edit, Remove, and
-Save as a meal in the meal form. 181 frontend tests pass; type check and build are clean. Checked live with a made-up user. The browser Meal Logger is now complete.
-Dev database on migration 0031, prompt 1.26, rules 1.53.0. Next: the readiness, coach note and progress cards, on your go.
+**Where we stopped.** Frontend slice 3a, the Progress card on Today, is built (no backend change, no new package, neutral styling). 207 frontend tests pass; type check and build are
+clean. Checked live with made-up users. Dev database on migration 0031, prompt 1.26, rules 1.53.0. Next: logging sleep and weight without chat (backend), on your go.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes: none.** This slice is committed on local `main` as "Frontend slice 2b-2b: Saved meals"; push it yourself with `git push`. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
+**Uncommitted changes: none.** This slice is committed on local `main` as "Frontend slice 3a: the Progress card"; push it yourself with `git push`. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
 on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still gives older frontend counts, so take `main`'s when it is merged. GitHub's `main` was at `d69de30`.
 
 **Files of the browser Meal Logger**
@@ -46,7 +45,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Frontend (not running when we stopped), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
   First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
-- Frontend checks, from `frontend/`: `npm test` (expect 181), `npm run typecheck`, `npm run build`.
+- Frontend checks, from `frontend/`: `npm test` (expect 207), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
   TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3256) and `.venv/bin/python -m pyflakes app tests`.
@@ -155,7 +154,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 - `backend/tests/`: 55 test modules (`test_*.py`, `conftest.py`); `backend/tests/data/s1_labelled.tsv` and
   `backend/tests/data/ed_labelled.tsv` are the labelled safety and eating phrase sets.
 - `backend/scripts/`: `create_invite.py`, `gen_secrets.py`, `live_hold_test.sh`, `probe_models.py`, `attempt_stats.sql`.
-- `frontend/`: `app/page.tsx` (Today: loading, retry, sign out), `app/signin/page.tsx`, `components/` (`SafetyBanner`, `TodayCard`, `FoodCard`,
+- `frontend/`: `app/page.tsx` (Today: loading, retry, sign out), `app/signin/page.tsx`, `components/` (`SafetyBanner`, `TodayCard`, `FoodCard`, `ProgressCard`,
   `UpdateNeeded`), `lib/api.ts` (the only file that calls the API), `lib/session.ts`, `lib/types.ts` (answers written by hand), `tests/`.
   Meals: see "Files of the browser Meal Logger" above.
 - Config and tooling: `.env.example` (template), `backend/.env` (secrets; never read or printed),
@@ -404,6 +403,10 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
+- Frontend slice 3a, the Progress card (23 Dec; `components/ProgressCard.tsx`, last on Today; no backend change). The weight trend to one decimal ("Falling about 0.6% a week", "About level"), or
+  what a trend still needs, and the latest waist. Supportive mode: the waist only. A state it doesn't know: "Update needed". Checked: 26 new tests, type check, build, 3256 backend tests,
+  17 deliberate breaks all caught. Live with made-up users: no readings, too few, and a falling trend with a waist at phone width; the trend at desktop width; supportive mode. Tests only: rising, level,
+  post-workout, and answers it can't read.
 - Frontend slice 2b-2b, Saved meals (23 Dec; you approved both defaults: a new meal saved while logging is linked to it, and today only; no backend change). Last used first; `≈ … assumed`,
   `not counted` (left out in supportive mode), no calorie or macro figures from the app. A name the user typed with a figure ("500 kcal shake") is shown as typed outside supportive mode.
   Allergy notes come after logging, because the saved-meals endpoint sends none. Checked: 181 frontend tests (32 new), type check, build, 3256 backend tests, 38 deliberate breaks all
@@ -553,7 +556,11 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
 7. **Frontend slices 2b-1, 2b-2a and 2b-2b** (earlier days, Copy last meal, Saved meals): built 23 Dec (Built & Working).
    **Brand-switch slice, once Chiranjeet signs off:** apply `docs/ui-spec-canvas-2026-12-23.md`, self-host Anek Latin (no third-party font requests), and remove the
    automatic system dark mode on everyday pages. Screens not on the canvas (sign-in, Previous and Next, the delete question, "no answer") need a design first.
-8. **After that:** the readiness, coach note and progress cards (put off by you, 23 Dec), the workout logger with offline sets, onboarding with sign-up, and chat.
+8. **Frontend slice 3a, the Progress card:** built 23 Dec (Built & Working). Then, one slice each:
+   - **Backend: log sleep and weight without chat.** Only chat and sign-up can record them now. Also send the latest weight, which the canvas shows on Today.
+   - **Readiness card.** Needs the slice above, and "nothing told yet" kept apart from green (the rules give green when nothing was told).
+   - **Coach note card.** First the server must hide chat's older training advice during a hold and give words for `SESSION_REVIEW`.
+   **After that:** the workout logger with offline sets, onboarding with sign-up, and chat.
    The Week card with the weekly review and same-day Undo come later.
 
    **Decided for slices 2 and 3 (22 Dec; all built except what is held); fold into `docs/spec-v1.1.md` in the next spec pass, which this work leaves untouched:**
