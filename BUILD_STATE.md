@@ -1,20 +1,34 @@
 # Iron Path — build state
 
-Last checked: 23 Dec 2026, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
+Last checked: 24 Dec 2026, 1:26 am, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
 Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 ## Resume here (updated 24 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then propose the next slice (the visible coach note card on Today) and wait for my go before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then show me the slice 3g plan (the visible coach note card on Today, with target lines written by the server) and wait for my "Build it" before writing any code.
 
 **Where we stopped.** Slice 3f, the server side of the coach note, is built: `GET /dashboard` sends one note at most, in the server's own words (no model, no package, no migration, no rule change). 3355 backend and 295 frontend tests; lint and types are clean.
-Checked live with a made-up user. Dev database on migration 0031, prompt 1.26, rules 1.55.0. Next: the visible coach note card (3g), on your go.
+Checked live with a made-up user. Dev database on migration 0031, prompt 1.26, rules 1.55.0. The note is not on screen yet. Slice 3g's plan is written (below) and waits for your go; none of its code exists.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes: none.** This slice is committed on local `main` as "Backend slice 3f: the coach note"; push it yourself with `git push`. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
+**Uncommitted changes: none**, and nothing is stashed. Slice 3f is committed on local `main` (`8b3bf92`), followed by these stopping notes: 8 commits ahead of `origin/main` as last fetched. Push them yourself with `git push`. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
 on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still gives older frontend counts, so take `main`'s when it is merged. GitHub's `main` was at `d69de30`.
+
+**Slice 3g, the plan waiting for your go** (no model, package, migration or rule change)
+- The card "Coach note" goes between Today's session and Food. A referral, a swap or easier cardio: the server's `lines` as sent. The last session: its `lines`, then a closed "Next time (6 exercises)" row that opens. No note: no card. An unknown `type`: "Update needed".
+- The server writes one finished line per next target, because the frontend works out no figure: "Barbell bench press: 42.5 kg, 3 sets of 8 to 12 reps"; two dumbbells "20 kg in total, 10 kg in each hand"; lb "100 lb (45.4 kg)"; slabs "slab 7", never kg;
+  a heavier first set "20 kg for the first set, then 17.5 kg"; bodyweight and bands sets and reps only; timed "2 sets of 20 seconds".
+- Defaults to approve: (1) next targets start closed; (2) each line gives only the target, not the reason or reps left; (3) the wrong plank sentence (edge cases) is fixed in `REASON_WORDS`.
+- Not included: accept or reject buttons, "Based on" links, the coloured "Coach" tag, brand styling.
+- Will change: `/Users/bhupesh/Downloads/ironpath/backend/app/domain/coach_note.py`, `/Users/bhupesh/Downloads/ironpath/backend/app/api/workout_targets.py`, `/Users/bhupesh/Downloads/ironpath/backend/app/api/routes.py`,
+  `/Users/bhupesh/Downloads/ironpath/frontend/app/page.tsx`, `/Users/bhupesh/Downloads/ironpath/frontend/lib/types.ts`, and their tests. New: `/Users/bhupesh/Downloads/ironpath/frontend/components/CoachNoteCard.tsx`, `/Users/bhupesh/Downloads/ironpath/frontend/tests/coach.test.tsx`.
+
+**Files of the Today cards**
+- `/Users/bhupesh/Downloads/ironpath/frontend/app/page.tsx`: the page and the order of the cards.
+- `/Users/bhupesh/Downloads/ironpath/frontend/components/ReadinessCard.tsx`, `TodayCard.tsx`, `FoodCard.tsx`, `ProgressCard.tsx`, `SafetyBanner.tsx`. Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/readiness.test.tsx`, `progress.test.tsx`, `pages.test.tsx`.
+- `/Users/bhupesh/Downloads/ironpath/backend/app/api/routes.py`: `GET /dashboard`, `_readiness_card`, `_coach_note`. The note's words: `/Users/bhupesh/Downloads/ironpath/backend/app/domain/coach_note.py`. Tests: `/Users/bhupesh/Downloads/ironpath/backend/tests/test_coach_note.py`.
 
 **Files of the browser Meal Logger**
 - `/Users/bhupesh/Downloads/ironpath/frontend/app/food/page.tsx`: the day (reads `/nutrition/day`, `/nutrition/food-logs` and `/me`), delete. `?day=` opens an earlier day.
@@ -56,6 +70,10 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
   TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3355) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
+- **A plank gets the wrong sentence** (seen 24 Dec): its next target says "Same weight: try one more rep on your weakest set", with no weight and no reps in it. Only in the API so far. Fixed in slice 3g.
+- **Next targets give the total weight without saying so**: 20 kg for two dumbbells is 10 kg in each hand. Only in the API so far. Fixed in slice 3g.
+- **The coach note says nothing about sets on a tired day, and hides next targets then** (on purpose): they would be that day's lighter ones.
+- **A session finished while training was blocked keeps its stored "no targets" review** after the block ends (`GET /workouts/{id}`). The coach note works it out again, so it is right there.
 - **Soreness lowers readiness whatever the plan trains** (seen 24 Dec): the spec counts a muscle planned today, the code any sore muscle. The card says only "very sore". Matching muscles to the session needs your decision.
 - **Four workout tests fail from midnight to about 1 am in India** (`test_finishing`, `test_a_session_too_long_ago_is_not_last_time`, `test_severe_pain_holds_and_later_sets_are_still_stored`,
   `test_the_today_card_from_ready_to_done`): they start a session some minutes ago, which is then yesterday. Same on `4d61725`; they pass in a morning timezone. The tests need a fixed clock.
@@ -115,7 +133,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
 - **Sleep, waist and meals told twice are still stored twice** (weight is fixed; each needs its own rule). The throwaway
   user's two 81.5 kg rows of 21 Dec, stored before the fix, are still there.
 - **Correcting `local_date` does not move `measured_at`** (or the reverse): a client must send both.
-- **Live chat uses the free-tier Gemini key** (`provider=gemini`): about 20 reasoning-model requests a day, then 429s
+- **With `IRONPATH_LLM=gemini`, live chat uses the free-tier Gemini key** (the server runs on `dev` now): about 20 reasoning-model requests a day, then 429s
   and template fallbacks. Never put real user data through it.
 - **A retried onboarding stage 5 `PATCH /api/v1/profile`** after a lost response gets 409 (seen in the server log; the
   client should re-read `GET /profile`).
