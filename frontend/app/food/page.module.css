@@ -1,0 +1,6 @@
+.all { display: grid; gap: 14px; }
+.add { display: flex; align-items: center; justify-content: center; min-height: 52px; border-radius: 10px; background: var(--ink); color: var(--page); font-weight: 650; text-decoration: none; }
+.all h2 { font-size: 1.1rem; margin-top: 8px; }
+.missed { list-style: none; display: grid; gap: 8px; }
+.missed li { overflow-wrap: anywhere; }
+.missed span { display: block; color: var(--muted); font-size: 0.95rem; }

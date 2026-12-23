@@ -281,6 +281,9 @@ guarantees.
   "Update needed", never a session or a figure; reason codes never reach the screen (`SafetyBanner`: a new S1 code needs its words there); supportive mode is
   checked before any figure. Only `lib/api.ts` calls the API, from the browser. No third-party scripts (the token is in `localStorage`). Brand colours, typeface
   and tab bar are still proposed: neutral styling until approved. A test in `frontend/tests/` for every change.
+- **A meal in the browser is sent once and shown safely** (decided 23 Dec; `frontend/lib/meal.ts`). No answer: only the same request may go again; other content is a
+  new id. An edit resends the note and `saved_meal_id` with `replaces_id`, or they are lost. An untouched amount stays `assumed`; a typed food gets no guess.
+  Names, chat text and diet notes are shown as `GET /day` words them: `GET /food-logs` can hold a figure in supportive mode. "Keep it" stands where Delete was.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -337,7 +340,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 54), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 106), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)
@@ -386,7 +389,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (readiness, coach note and progress cards, logger, meals, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (earlier days, saved meals and copy, readiness, coach note and progress cards, workout logger, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until

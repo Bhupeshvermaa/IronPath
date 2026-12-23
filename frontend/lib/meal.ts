@@ -1,0 +1,147 @@
+// A meal being written, and the exact request that stores it. No calorie or macro figure is worked out here.
+import type { Day, DayFood, Food, FoundFood, Limits, LogMeal, MealItem, MealRequest, Portion } from "./types";
+
+export const SLOTS: [string, string][] = [
+  ["breakfast", "Breakfast"], ["lunch", "Lunch"], ["dinner", "Dinner"], ["snack", "Snack"],
+  ["pre_workout", "Pre-workout"], ["post_workout", "Post-workout"],
+];
+export const slotName = (slot: string | null) => SLOTS.find(([k]) => k === slot)?.[1] ?? "Meal";
+
+export type DraftItem = {
+  key: string;
+  food_id: string | null; // null: a food the user typed
+  name: string; // what the screen shows
+  sent_name: string; // a typed food's stored name: in supportive mode the screen may show a stand-in for it
+  quantity: string;
+  unit: string; // "" when no amount is given (typed foods only)
+  assumed: boolean; // still the amount the app filled in
+  portion: Portion | null;
+  weight_is: string | null;
+};
+export type Draft = {
+  slot: string;
+  day: string; // the device's date when the form opened, so a meal begun before midnight stays on its day
+  time: string;
+  eaten_at: string | null; // an edited meal's own moment, sent back unless the time is changed
+  items: DraftItem[];
+  note: string;
+  kept_note: string | null; // supportive mode: the old note, kept without showing it
+  replaces_id: string | null;
+  saved_meal_id: string | null;
+};
+
+const two = (x: number) => String(x).padStart(2, "0");
+const dayOf = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+const timeOf = (d: Date) => `${two(d.getHours())}:${two(d.getMinutes())}`;
+
+export const newDraft = (now = new Date()): Draft => ({
+  slot: "", day: dayOf(now), time: timeOf(now), eaten_at: null, items: [], note: "", kept_note: null, replaces_id: null, saved_meal_id: null,
+});
+
+export const isSupportive = (day: Day): boolean => !("estimated" in day);
+
+/** An edit starts from what is stored. shown: the same meal's foods from GET /day, whose names are safe to show. */
+export function editDraft(meal: LogMeal, shown: DayFood[], foods: FoundFood[], supportive: boolean): Draft {
+  const at = new Date(meal.eaten_at);
+  return {
+    slot: SLOTS.some(([k]) => k === meal.meal_slot) ? meal.meal_slot! : "",
+    day: dayOf(at), time: timeOf(at), eaten_at: meal.eaten_at,
+    items: meal.items.map((i) => {
+      const food = foods.find((f) => f.id === i.food_id);
+      return {
+        key: i.id, food_id: i.food_id, name: shown.find((s) => s.ref === i.id)?.name ?? "A food you added", sent_name: i.name ?? "",
+        quantity: i.quantity === null ? "" : String(i.quantity), unit: i.unit ?? "", assumed: i.amount_is === "assumed",
+        portion: food?.portion ?? null, weight_is: food?.weight_is ?? null,
+      };
+    }),
+    note: supportive ? "" : (meal.notes ?? ""), kept_note: supportive ? meal.notes : null,
+    replaces_id: meal.id, saved_meal_id: meal.saved_meal_id,
+  };
+}
+
+export const fromTable = (f: FoundFood): DraftItem => ({
+  key: crypto.randomUUID(), food_id: f.id, name: f.name, sent_name: f.name, quantity: String(f.start_with.quantity), unit: f.start_with.unit,
+  assumed: true, portion: f.portion, weight_is: f.weight_is,
+});
+/** A typed food starts with no amount: the app has nothing to base a guess on. */
+export const typedFood = (name: string): DraftItem => ({
+  key: crypto.randomUUID(), food_id: null, name, sent_name: name, quantity: "", unit: "", assumed: false, portion: null, weight_is: null,
+});
+
+export const withQuantity = (i: DraftItem, quantity: string): DraftItem => ({ ...i, quantity, assumed: false });
+/** A table food's new unit brings the app's own amount again; a typed food keeps what was written. */
+export function withUnit(i: DraftItem, unit: string): DraftItem {
+  if (i.food_id === null) return { ...i, unit, assumed: false };
+  return { ...i, unit, quantity: unit === "portion" ? "1" : String(i.portion?.grams ?? 100), assumed: true };
+}
+
+const most = (unit: string, l: Limits) => (unit === "g" || unit === "ml" ? l.max_grams : unit === "portion" ? l.max_portions : l.max_count);
+
+/** What stops this amount from being saved, or null. */
+export function amountProblem(i: DraftItem, limits: Limits): string | null {
+  const q = i.quantity.trim();
+  if (i.food_id === null && !q && !i.unit) return null;
+  if (!q) return "Give an amount.";
+  if (!/^\d+(\.\d{1,2})?$/.test(q) || Number(q) <= 0) return "Use a number, like 2 or 1.5.";
+  if (!i.unit) return "Choose a unit.";
+  if (Number(q) > most(i.unit, limits)) return `At most ${most(i.unit, limits).toLocaleString("en-IN")}.`;
+  return null;
+}
+
+export function draftProblem(d: Draft, limits: Limits): string | null {
+  if (!d.slot) return "Choose which meal this was.";
+  if (!d.time) return "Give the time you ate.";
+  if (!d.items.length) return "Add at least one food.";
+  if (d.items.length > limits.max_items) return `One meal can have at most ${limits.max_items} foods.`;
+  return d.items.some((i) => amountProblem(i, limits)) ? "Check the amounts below." : null;
+}
+
+/** The request with a new id and key. Sending the same one again never stores a second meal; other content needs a new one. */
+export function mealRequest(d: Draft): MealRequest {
+  const unmoved = d.eaten_at !== null && timeOf(new Date(d.eaten_at)) === d.time;
+  const items = d.items.map((i): MealItem => ({
+    ...(i.food_id === null ? { name: i.sent_name } : { food_id: i.food_id }),
+    ...(i.quantity.trim() ? { quantity: Number(i.quantity), unit: i.unit } : {}),
+    ...(i.assumed ? { assumed: true } : {}),
+  }));
+  const note = d.kept_note ?? (d.note.trim() ? d.note : null);
+  return {
+    id: crypto.randomUUID(),
+    body: {
+      idempotency_key: `meal-${crypto.randomUUID()}`,
+      eaten_at: unmoved ? d.eaten_at! : new Date(`${d.day}T${d.time}:00`).toISOString(),
+      meal_slot: d.slot,
+      items,
+      ...(d.replaces_id ? { replaces_id: d.replaces_id } : {}),
+      ...(d.saved_meal_id ? { saved_meal_id: d.saved_meal_id } : {}),
+      ...(note !== null ? { notes: note } : {}),
+    },
+  };
+}
+
+// ---------- showing what is stored ----------
+/** "≈ 1 large egg", "2 × katori (150 ml)", "120 g", or null when no amount was given. ≈: an amount the app filled in. */
+export function amountText(f: Pick<DayFood, "quantity" | "unit" | "portion" | "quantity_provenance">): string | null {
+  if (f.quantity === null) return null;
+  const q = f.quantity.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+  const label = f.portion?.label ?? "portion";
+  const text = f.unit !== "portion" ? `${q} ${f.unit ?? ""}`.trim() : f.quantity === 1 && f.portion ? label : `${q} × ${label.replace(/^1 /, "")}`;
+  return f.quantity_provenance === "user_fact" ? text : `≈ ${text}`;
+}
+
+/** The Food card's own shape, so the Food page and Today show the same totals with the same words. */
+export function cardOf(day: Day): Food {
+  const meals_logged = day.meals.length;
+  if (!("estimated" in day)) return { state: "supportive", meals_logged };
+  const { estimated, target_state, remaining, notes, uncounted } = day;
+  return { state: meals_logged ? "logged" : "empty", meals_logged, estimated, uncounted_count: uncounted.length, target_state, remaining, notes };
+}
+
+/** A meal's diet and allergy notes, naming each food only as GET /day does: a typed name can hold a figure. */
+export function dietNotes(meal: LogMeal | undefined, shown: DayFood[]): string[] {
+  return (meal?.diet_notes ?? []).map((n) => {
+    const item = meal!.items.find((i) => i.name === n.food);
+    const name = shown.find((s) => s.ref === item?.id)?.name ?? "A food you added";
+    return name === n.food ? n.text : n.text.replaceAll(n.food, name);
+  });
+}

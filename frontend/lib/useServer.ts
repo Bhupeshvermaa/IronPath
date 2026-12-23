@@ -1,0 +1,85 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, logout, UnreadableAnswer } from "./api";
+import { clearSession, leaveNotice, onSessionChange, readSession } from "./session";
+
+const NO_ANSWER = "We couldn't reach Iron Path. Check your connection and try again.";
+const UNREADABLE = "This version of the app can't read the answer. Reload the page to get the newest one.";
+
+/** What a signed-in page shows from the server: loaded at once, again on coming back to the tab (unless once: a form keeps
+ *  what is being written), and gone when a load fails or the sign-in ends. read must stay the same function. */
+export function useServer<T>(read: (token: string) => Promise<T>, { once = false } = {}) {
+  const router = useRouter();
+  const [data, setData] = useState<T | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const latest = useRef(0); // only the newest load may change the page
+
+  /** True when e says the sign-in ended: then the user is on the way to sign in again. */
+  const ended = useCallback((e: unknown, token: string) => {
+    if (!(e instanceof ApiError) || e.status !== 401) return false;
+    clearSession(token);
+    leaveNotice("You've been signed out. Please sign in again.");
+    router.replace("/signin");
+    return true;
+  }, [router]);
+
+  const load = useCallback(async () => {
+    const mine = ++latest.current;
+    const session = readSession();
+    if (!session) {
+      setData(null);
+      router.replace("/signin");
+      return;
+    }
+    try {
+      const got = await read(session.token);
+      if (mine !== latest.current) return;
+      setData(got);
+      setProblem(null);
+    } catch (e) {
+      if (mine !== latest.current) return;
+      setData(null); // old figures are never left on screen as if they were today's
+      if (!ended(e, session.token)) setProblem(e instanceof UnreadableAnswer ? UNREADABLE : NO_ANSWER);
+    }
+  }, [read, router, ended]);
+
+  useEffect(() => {
+    void load();
+    const seen = () => {
+      if (!once && document.visibilityState === "visible") void load();
+    };
+    document.addEventListener("visibilitychange", seen); // coming back later, or on another day
+    const stop = onSessionChange(() => {
+      setData(null); // another tab signed out, or someone else in
+      void load();
+    });
+    return () => {
+      latest.current++;
+      document.removeEventListener("visibilitychange", seen);
+      stop();
+    };
+  }, [load, once]);
+
+  async function signOut() {
+    setLeaving(true);
+    latest.current++;
+    const token = readSession()?.token;
+    try {
+      if (token) await logout(token);
+    } catch {
+      leaveNotice("You're signed out on this device, but we couldn't reach the server to end the sign-in there.");
+    }
+    clearSession();
+    setData(null);
+    router.replace("/signin");
+  }
+
+  const retry = () => {
+    setProblem(null);
+    void load();
+  };
+  return { data, problem, load, retry, ended, signOut, leaving };
+}

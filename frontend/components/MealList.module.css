@@ -1,0 +1,11 @@
+.meal { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+.top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.top h3 { font-size: 1.1rem; }
+.top time { color: var(--muted); }
+.foods { list-style: none; margin-top: 8px; display: grid; gap: 4px; }
+.foods li { display: flex; justify-content: space-between; gap: 14px; overflow-wrap: anywhere; }
+.foods span:last-child { flex: none; max-width: 55%; text-align: right; color: var(--muted); }
+.note { margin-top: 8px; color: var(--muted); font-size: 0.95rem; overflow-wrap: anywhere; }
+.does { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.edit { display: inline-flex; align-items: center; min-height: 48px; padding: 0 20px; border: 1px solid var(--control); border-radius: 10px; font-weight: 600; color: var(--ink); text-decoration: none; }
+.error { margin-top: 10px; color: var(--stop); }

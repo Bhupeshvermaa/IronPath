@@ -1,0 +1,70 @@
+"use client";
+
+import Link from "next/link";
+import { useRef, useState } from "react";
+import { amountText, dietNotes, slotName } from "../lib/meal";
+import type { DayMeal, LogMeal } from "../lib/types";
+import css from "./MealList.module.css";
+
+const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+
+/** meal: from GET /day, the only one whose words are shown as they are. log: the same meal from GET /food-logs. */
+export function MealItemCard({ meal, log, supportive, remove }: {
+  meal: DayMeal; log: LogMeal | undefined; supportive: boolean; remove: (id: string) => Promise<string | null>;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
+  const told = meal.foods.length === 0; // told to the coach in chat: words, no foods
+  const name = slotName(meal.meal_slot);
+
+  async function yes() {
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    setError(await remove(meal.ref));
+    sending.current = false;
+    setBusy(false);
+    setAsking(false);
+  }
+
+  return (
+    <article className={css.meal} aria-label={name}>
+      <div className={css.top}>
+        <h3>{name}</h3>
+        <time dateTime={meal.eaten_at}>{clock(meal.eaten_at)}</time>
+      </div>
+      {told ? (
+        <p className={css.note}>Told to the coach: {meal.text ?? "a meal"}</p>
+      ) : (
+        <ul className={css.foods}>
+          {meal.foods.map((f) => (
+            <li key={f.ref}>
+              <span>{f.name}</span>
+              <span>{amountText(f) ?? "no amount given"}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {[...new Set(dietNotes(log, meal.foods))].map((n) => (
+        <p key={n} className={css.note}>{n}</p>
+      ))}
+      {log?.notes && <p className={css.note}>{supportive ? "You added a note." : `Your note: ${log.notes}`}</p>}
+      {error && <p className={css.error} role="alert">{error}</p>}
+      {asking ? (
+        <div key="asking" className={css.does} role="group" aria-label={`Delete this ${name.toLowerCase()}?`}>
+          <p>Delete this meal?</p>
+          {/* "Keep it" comes first, where Delete was, and both are new buttons: a double tap or a second Enter deletes nothing */}
+          <button key="keep" className="quiet" onClick={() => setAsking(false)} disabled={busy}>Keep it</button>
+          <button key="yes" onClick={() => void yes()} disabled={busy}>Yes, delete</button>
+        </div>
+      ) : (
+        <div key="does" className={css.does}>
+          {log && <Link className={css.edit} href={`/food/log?edit=${meal.ref}`}>{told ? "List its foods" : "Edit"}</Link>}
+          <button className="quiet" onClick={() => { setError(null); setAsking(true); }}>Delete</button>
+        </div>
+      )}
+    </article>
+  );
+}

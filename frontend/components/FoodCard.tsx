@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { type CountedFood, type Food, NUTRIENTS, type Range, type SupportiveFood } from "../lib/types";
+import type { ReactNode } from "react";
 import css from "./card.module.css";
 import { UpdateNeeded } from "./UpdateNeeded";
 
@@ -9,21 +11,24 @@ const about = (r: Range, unit: string) => `≈ ${n(r.value)} ${unit} (${n(r.low)
 const meals = (count: number) => (count === 0 ? "No meals logged" : `${count} ${count === 1 ? "meal" : "meals"} logged`);
 const isSupportive = (f: Food): f is SupportiveFood => f.state === "supportive";
 
-export function FoodCard({ food }: { food: Food }) {
+/** href: where the card leads, on a page that is not already there. */
+export function FoodCard({ food, href }: { food: Food; href?: string }) {
+  const open = href && <Link className={css.open} href={href}>Open food</Link>;
   // First, and on its own: in supportive mode nothing about figures is ever looked at.
   if (isSupportive(food)) {
     return (
       <section className={css.card} aria-label={TITLE}>
         <h2>{TITLE}</h2>
         <p className={css.main}>{meals(food.meals_logged)}</p>
+        {open}
       </section>
     );
   }
   if (!["logged", "empty"].includes(food.state) || !TARGET_STATES.includes(food.target_state)) return <UpdateNeeded title={TITLE} />;
-  return <Counted food={food} />;
+  return <Counted food={food} open={open} />;
 }
 
-function Counted({ food }: { food: CountedFood }) {
+function Counted({ food, open }: { food: CountedFood; open: ReactNode }) {
   const { estimated: est, uncounted_count: missed, remaining } = food;
   const left = remaining && NUTRIENTS.flatMap((k) => (remaining[k] ? [{ k, ...remaining[k] }] : []));
   return (
@@ -55,6 +60,7 @@ function Counted({ food }: { food: CountedFood }) {
       {food.notes.map((note) => (
         <p key={note} className={css.note}>{note}</p>
       ))}
+      {open}
     </section>
   );
 }

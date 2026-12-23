@@ -31,3 +31,63 @@ export type CountedFood = {
 export type Food = SupportiveFood | CountedFood;
 
 export type Dashboard = { local_date: string; cards: { safety: Safety | null; today: Today; food: Food } };
+
+// ---------- the meal logger (backend/app/api/nutrition_routes.py) ----------
+export type Portion = { label: string; grams: number };
+export type DayFood = {
+  ref: string;
+  name: string;
+  quantity: number | null;
+  unit: string | null;
+  portion: Portion | null;
+  quantity_provenance: string | null; // user_fact, estimate, or null when no amount was given
+};
+export type DayMeal = { ref: string; eaten_at: string; meal_slot: string | null; text: string | null; foods: DayFood[] };
+export type Uncounted = { ref: string; name: string | null; why: string };
+export type SupportiveDay = { date: string; meals: DayMeal[] };
+export type CountedDay = SupportiveDay & Pick<CountedFood, "estimated" | "target_state" | "remaining" | "notes"> & { uncounted: Uncounted[] };
+export type Day = SupportiveDay | CountedDay;
+
+export type LogItem = {
+  id: string;
+  food_id: string | null;
+  name: string | null;
+  quantity: number | null;
+  unit: string | null;
+  amount_is: string | null; // yours, assumed, or null
+  custom: boolean;
+};
+export type DietNote = { kind: string; food: string; text: string };
+export type LogMeal = {
+  id: string;
+  eaten_at: string;
+  meal_slot: string | null;
+  items: LogItem[];
+  saved_meal_id: string | null;
+  notes: string | null;
+  diet_notes: DietNote[];
+};
+
+export type FoundFood = {
+  id: string;
+  name: string;
+  weight_is: string;
+  portion: Portion | null;
+  start_with: { quantity: number; unit: string };
+};
+export type Limits = { max_grams: number; max_portions: number; max_count: number; max_items: number };
+export type FoodSearch = { foods: FoundFood[]; custom_units: string[]; limits: Limits };
+
+export type MealItem = { food_id?: string; name?: string; quantity?: number; unit?: string; assumed?: boolean };
+export type MealBody = {
+  idempotency_key: string;
+  eaten_at: string;
+  meal_slot: string;
+  items: MealItem[];
+  replaces_id?: string;
+  saved_meal_id?: string;
+  notes?: string;
+};
+export type MealRequest = { id: string; body: MealBody };
+export type NoteEffect = { level: string; text: string | null; support: string | null; hint: string | null };
+export type SavedAnswer = { note_effect: NoteEffect | null };

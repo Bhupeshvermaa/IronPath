@@ -1,13 +1,14 @@
 // The only file that talks to the API. The browser calls it directly, so health data never passes the Next.js server.
 import type { Session } from "./session";
-import type { Dashboard } from "./types";
+import type { Dashboard, Day, FoodSearch, LogMeal, MealRequest, SavedAnswer } from "./types";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "") + "/api/v1";
 const TIMEOUT_MS = 15_000;
 
-/** status 0: no answer (offline, server down, or an unexpected 500, which the browser reports as a CORS error). */
+/** status 0: no answer (offline, server down, or an unexpected 500, which the browser reports as a CORS error).
+ *  code: the server's own word for a refusal, such as "replaces_gone". It is never shown. */
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly detail: string = "") {
+  constructor(readonly status: number, readonly detail: string = "", readonly code: string = "") {
     super(`API ${status}`);
   }
 }
@@ -32,7 +33,8 @@ async function call(method: string, path: string, { token, body }: { token?: str
   const data = res.status === 204 ? null : await res.json().catch(() => undefined);
   if (!res.ok) {
     const detail = (data as { detail?: unknown } | undefined)?.detail;
-    throw new ApiError(res.status, typeof detail === "string" ? detail : "");
+    const code = (detail as { code?: unknown } | null | undefined)?.code;
+    throw new ApiError(res.status, typeof detail === "string" ? detail : "", typeof code === "string" ? code : "");
   }
   if (data === undefined) throw new ApiError(0);
   return data;
@@ -52,3 +54,30 @@ export async function dashboard(token: string): Promise<Dashboard> {
   if (typeof got?.local_date !== "string" || !c || !("safety" in c) || !c.today || !c.food) throw new UnreadableAnswer();
   return got as Dashboard;
 }
+
+const FIGURES = ["estimated", "uncounted", "target_state", "remaining", "notes"];
+
+/** Today's meals and totals. In supportive mode every field for figures is absent; only some absent is not an answer. */
+export async function day(token: string): Promise<Day> {
+  const got = (await call("GET", "/nutrition/day", { token })) as Partial<Day> | null;
+  const sent = got ? FIGURES.filter((k) => k in got).length : 0;
+  if (typeof got?.date !== "string" || !Array.isArray(got.meals) || (sent !== 0 && sent !== FIGURES.length)) throw new UnreadableAnswer();
+  return got as Day;
+}
+
+/** Today's meals with what editing needs. In supportive mode its names and notes can hold a figure the user typed: show day()'s. */
+export async function foodLogs(token: string): Promise<LogMeal[]> {
+  const got = (await call("GET", "/nutrition/food-logs", { token })) as { meals?: LogMeal[] } | null;
+  if (!Array.isArray(got?.meals)) throw new UnreadableAnswer();
+  return got.meals;
+}
+
+export async function findFoods(token: string, q: string): Promise<FoodSearch> {
+  const got = (await call("GET", `/nutrition/foods?q=${encodeURIComponent(q)}`, { token })) as FoodSearch | null;
+  if (!Array.isArray(got?.foods) || !got.limits || !Array.isArray(got.custom_units)) throw new UnreadableAnswer();
+  return got;
+}
+
+export const saveMeal = (token: string, { id, body }: MealRequest) =>
+  call("PUT", `/nutrition/food-logs/${id}`, { token, body }) as Promise<SavedAnswer>;
+export const deleteMeal = (token: string, id: string) => call("DELETE", `/nutrition/food-logs/${id}`, { token });

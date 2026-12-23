@@ -6,23 +6,25 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 ## Resume here (updated 23 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker and the dev server (`provider=dev`) are up and that `git status` is clean, then show me the short version of the Frontend slice 2 (Meal Logger) plan in "Next Up" and wait for my go before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then propose Frontend slice 2b (earlier days first, then saved meals and copy) and wait for my go before writing any code.
 
-**Where we stopped.** Frontend slice 1 (sign in, Today) is built, committed and on GitHub (`afcab46`). You changed the plan: skip the readiness, coach note and
-progress cards for now and build the **Meal Logger** in the browser next. Its plan is written (Next Up, item 6) but **not approved yet, and no code is written**.
-Last checks (on `afcab46`): 54 frontend and 3256 backend tests pass; type check, build and lint are clean. Dev database on migration 0031, rules 1.53.0, prompt 1.26.
+**Where we stopped.** Frontend slice 2, the Meal Logger, is built (no backend change, no new package): a Today | Food switch, `/food` with the day's total and
+meals, and `/food/log` to log or edit one. 106 frontend and 3256 backend tests pass; type check, build and lint are clean. Checked live with a made-up user.
+Dev database on migration 0031, rules 1.53.0, prompt 1.26. Next: slice 2b, on your go.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
-`IRONPATH_LLM=dev`, and the server runs on it. You removed the unused `IRONPATH_LLM=openrouter` line from `backend/.env` (your word: Claude can't read that file).
+`IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes: none.** These notes are committed on local `main` as "Build state: stopping notes and the Meal Logger plan". All code is on GitHub
-(`afcab46`); push the notes yourself: `cd /Users/bhupesh/Downloads/ironpath && git push`.
+**Uncommitted changes: none from this slice.** It is committed on local `main` as "Frontend slice 2: the Meal Logger". The changed files under `backend/` (model
+providers, `/llm` exercise texts, rules 1.54.0) belong to another session that was writing them on 23 Dec: commit them separately. GitHub's `main` was at
+`afcab46`; push the notes commit `2414412` and this one yourself: `cd /Users/bhupesh/Downloads/ironpath && git push`.
 
-**Files for the next slice (frontend Meal Logger)**
-- To change: `/Users/bhupesh/Downloads/ironpath/frontend/lib/api.ts` (it drops the server's `{code, message}` refusals), `frontend/lib/types.ts`,
-  `frontend/components/FoodCard.tsx`, `frontend/app/page.tsx`. Tests: `frontend/tests/cards.test.tsx`, `pages.test.tsx`, `helpers.ts`.
-- To create: `/Users/bhupesh/Downloads/ironpath/frontend/app/food/page.tsx`, `frontend/app/food/log/page.tsx`, `frontend/lib/meal.ts`, and components for the
-  navigation, meal list, meal form and food search.
-- To read only: `/Users/bhupesh/Downloads/ironpath/backend/app/api/nutrition_routes.py`, `backend/app/domain/meals.py`, `backend/app/domain/nutrition_day.py`.
+**Files of the browser Meal Logger**
+- `/Users/bhupesh/Downloads/ironpath/frontend/app/food/page.tsx`: the day (reads `/nutrition/day` and `/nutrition/food-logs`), delete.
+- `/Users/bhupesh/Downloads/ironpath/frontend/app/food/log/page.tsx`: what the form needs; `?edit=<meal id>` edits.
+- `/Users/bhupesh/Downloads/ironpath/frontend/lib/meal.ts`: the draft, amounts, and the exact request. `lib/useServer.ts`: loading, sign-out, ended sign-in.
+- `/Users/bhupesh/Downloads/ironpath/frontend/components/`: `MealForm`, `FoodSearch`, `MealList`, `Shell` (title and Today | Food switch), `FoodCard`.
+- Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/food.test.tsx`, `meal.test.ts`.
+- For slice 2b, read: `/Users/bhupesh/Downloads/ironpath/backend/app/api/nutrition_routes.py` (`copy_meal`), `backend/app/api/saved_meal_routes.py`.
 
 **Backend files of the workout logger**
 - `/Users/bhupesh/Downloads/ironpath/backend/app/api/workout_routes.py`: today, start, sets, pain, swaps, notes, finish, abandon.
@@ -34,7 +36,7 @@ S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens
 
 **What is running now and how to start it again**
 - Docker (from the repo root): `cd /Users/bhupesh/Downloads/ironpath && docker compose up -d`. Postgres (`ironpath-postgres-1`) is on localhost:5433,
-  Redis (`ironpath-redis-1`) on 6379. Both were up when we stopped.
+  Redis (`ironpath-redis-1`) on 6379. They stop when Docker or the Mac restarts: `/healthz` still says ok then, but sign-in fails. Check with `docker ps`.
 - Dev server: yours, in a window outside Claude's Terminal panel, from `backend/`:
   `cd /Users/bhupesh/Downloads/ironpath/backend && .venv/bin/uvicorn app.main:app --reload --reload-include .env 2>&1 | tee -a logs/server.log`.
   It reloads on code and `backend/.env` changes; stop it with Ctrl-C in that window. Log: `backend/logs/server.log`.
@@ -42,20 +44,23 @@ S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Frontend (not running when we stopped), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
   First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
-- Frontend checks, from `frontend/`: `npm test` (expect 54), `npm run typecheck`, `npm run build`.
+- Frontend checks, from `frontend/`: `npm test` (expect 106), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
   TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3256) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
-- **No meal can be logged in the browser yet**, and there is no sign-up there: daily use needs an account with a started plan, made through the API.
+- **Meals in the browser are for today only and online only** (slice 2b adds earlier days): after midnight, last night's dinner can't be logged. A draft is lost
+  when the page closes. There is no sign-up yet: daily use needs an account with a started plan, made through the API.
+- **Editing a meal whose note once triggered the support message shows that message again** on every save: the server works it out from the stored note.
+- **The support message has no real contacts yet**: it says they await expert review. Needed before real testers.
 - **The dev database has no backups**: treat what you log there as test data.
 - **A red flag in a saved meal's name adds no hold when it is saved** (slice 3, no migration): `workout_safety_event()` takes only something logged. The
   answer says to get medical help and to tell the coach; the hold is added when the meal is first logged. A hold at once needs a small migration.
 - **In supportive mode, a saved food named with a figure is logged under its stand-in**: the phone sees "a food the user added" for "500 kcal
   shake" and sends that back when it logs or edits the saved meal. A copy keeps the real name in the database.
 - **`PUT` and `GET /food-logs` still show a figure the user typed in supportive mode** (slice 1): `/day`, saved meals and copy leave it out.
-  The frontend must show the names from `/day` in that mode (Next Up, item 6).
+  The browser shows only the names from `/day` in that mode (`lib/meal.ts`).
 - **A maintenance target can still pause in pregnancy as weight goes up** (found 23 Dec): each kg raises the TDEE estimate, and no deficit is allowed then.
   Of 1,620 made-up profiles, 3 kg more paused 1,416. It errs on the safe side ("ask your doctor"). Needs a rule, with the dietitian.
 - **An unknown `IRONPATH_ENV`, like `prod`, still counts as not production**: only case and spaces are forgiven. Refusing unknown names would close it.
@@ -150,6 +155,7 @@ All paths are from the repo root, `/Users/bhupesh/Downloads/ironpath`.
 - `backend/scripts/`: `create_invite.py`, `gen_secrets.py`, `live_hold_test.sh`, `probe_models.py`, `attempt_stats.sql`.
 - `frontend/`: `app/page.tsx` (Today: loading, retry, sign out), `app/signin/page.tsx`, `components/` (`SafetyBanner`, `TodayCard`, `FoodCard`,
   `UpdateNeeded`), `lib/api.ts` (the only file that calls the API), `lib/session.ts`, `lib/types.ts` (answers written by hand), `tests/`.
+  Meals: see "Files of the browser Meal Logger" above.
 - Config and tooling: `.env.example` (template), `backend/.env` (secrets; never read or printed),
   `backend/pyproject.toml`, `.claude/settings.json`, `docker-compose.yml` (Postgres on 5433, Redis on 6379),
   `.gitignore`. Logs: `backend/logs/` (git-ignored; `server.log` is the dev server's).
@@ -396,6 +402,12 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
+- Frontend slice 2, the Meal Logger (23 Dec; you decided the scope; no backend change). Log, edit and delete today's meals from the 54 foods (English or Hinglish) or a typed
+  name. An untouched prefill is sent as `assumed` and shown with `≈`; a changed one is the user's. No answer locks the form and "Try again" sends the same
+  request; an edit is a new id with `replaces_id`, the note and `saved_meal_id`. Diet notes are quiet; a hold or support message stays until dismissed. Supportive
+  mode shows no figure, also in the edit form: names come from `/day`, the real name and the note are sent back unseen. All 31 undo-checks caught (2 after
+  stronger tests). Checked live: search, a guess and a typed food, a partial total, an edit to 3 eggs, supportive mode, a double tap on Delete, delete. No chat message.
+  Not checked live: a hold from a meal note, a retry after no answer, and a meal told in chat (tests only).
 - Frontend slice 1 (23 Dec; you decided the three defaults: `localStorage`, neutral styling until the brand is approved, existing accounts only). Next.js 16.5.3,
   React 19.3.1, TypeScript 7.1.2, Vitest 5.1.2, exact versions. The browser calls the API directly. An unknown state shows "Update needed", an answer with no
   safety card is refused, a failed reload takes the old figures away, supportive mode never looks at figures. 23 of 23 undo-checks caught. Next.js's
@@ -520,19 +532,7 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
 4. **Client-Unlock:** built 23 Dec (Built & Working). The rounding decision first written here ("round up when no deficit is allowed") was already how it
    worked; the pause came from maintenance targets rounded down before the pregnancy. You approved the fix: they always round up.
 5. **Frontend slice 1:** built 23 Dec (Built & Working).
-6. **Frontend slice 2: Meal Logger, core write loop** (proposed 23 Dec; **waiting for your go**). No backend change, no new package, neutral styling.
-   - **Screens:** a plain Today | Food switch at the top (the five-tab bar is still only proposed); Today's food card links to `/food`; `/food` shows today's total,
-     what is left, what isn't counted and why, and each meal with Edit and Delete; `/food/log` is the form: meal type (never preselected), time, food search or
-     a typed food, amounts, optional note.
-   - **Reads:** `/nutrition/day` has no diet notes, meal notes or food ids, so the page also reads `GET /food-logs` and matches by id (`ref` = `id`). In supportive mode
-     only the names from `/day` are shown; the real name stays in memory and is sent back unchanged, and old note text is hidden ("Your note is kept").
-   - **Amounts:** an untouched prefill is sent as `assumed` and shown with `≈`; a changed one is the user's. Typed foods get no guessed amount. 21 of the 54 foods
-     (paneer too) have no household unit: grams only.
-   - **Saving:** a new id and key per save. No answer locks the form, and "Try again" sends exactly the same request. An edit is a new id with `replaces_id` and resends
-     the note and `saved_meal_id`, or they are lost. Delete asks once.
-   - **Messages:** diet and allergy notes are quiet and never block; a hold or support message stays until dismissed. A chat meal can be deleted, or its foods listed.
-   - **Limits:** today only, online only; a draft is lost when the page closes.
-   - **Checks:** tests, undo-checks, type check, build, and a live walk at phone and desktop width with a made-up user and no chat messages.
+6. **Frontend slice 2, the Meal Logger:** built 23 Dec (Built & Working).
 7. **Frontend slice 2b:** earlier days first (after midnight, last night's dinner can't be logged), then Saved Meals and Copy last slot.
 8. **After that:** the readiness, coach note and progress cards (put off by you, 23 Dec), the workout logger with offline sets, onboarding with sign-up, and chat.
    The Week card with the weekly review and same-day Undo come later.

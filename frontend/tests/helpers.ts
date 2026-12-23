@@ -1,14 +1,17 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
-import type { CountedFood, Dashboard, Today } from "../lib/types";
+import type { CountedDay, CountedFood, Dashboard, DayFood, FoodSearch, LogItem, LogMeal, Today } from "../lib/types";
 
 export const SESSION = { token: "tok-1", expires_at: "2999-01-01T00:00:00Z" };
-export const router = { replace: vi.fn() };
+export const router = { replace: vi.fn(), push: vi.fn() };
+export const query = { edit: null as string | null };
 
 export function fresh() {
   beforeEach(() => {
     localStorage.clear();
     router.replace.mockReset();
+    router.push.mockReset();
+    query.edit = null;
   });
   afterEach(cleanup);
 }
@@ -44,3 +47,46 @@ export const food = (over: Partial<CountedFood> = {}): CountedFood => ({
 export const board = (cards: Partial<Dashboard["cards"]> = {}): Dashboard => ({
   local_date: "2026-12-23", cards: { safety: null, today: today(), food: food(), ...cards },
 });
+
+// ---------- meals ----------
+export const EGG = { id: "egg", name: "Egg, whole, boiled", weight_is: "cooked", portion: { label: "1 large egg", grams: 50 }, start_with: { quantity: 1, unit: "portion" } };
+export const PANEER = { id: "pan", name: "Paneer", weight_is: "as sold", portion: null, start_with: { quantity: 100, unit: "g" } };
+export const found = (...foods: FoodSearch["foods"]): FoodSearch => ({
+  foods, custom_units: ["g", "ml", "piece", "bowl"], limits: { max_grams: 3000, max_portions: 20, max_count: 50, max_items: 30 },
+});
+
+type Item = Partial<LogItem> & Pick<LogItem, "id" | "name"> & { shown?: string; portion?: DayFood["portion"] };
+/** One stored meal as both endpoints give it. shown: the name GET /day puts in place of a typed one. */
+export function stored(id: string, items: Item[], over: Partial<LogMeal> & { text?: string | null } = {}) {
+  const { text = null, ...rest } = over;
+  const full = items.map(({ shown: _s, portion: _p, ...i }) => ({ food_id: null, quantity: null, unit: null, amount_is: null, custom: !i.food_id, ...i }));
+  const log: LogMeal = { id, eaten_at: "2026-12-23T07:30:00+00:00", meal_slot: "lunch", items: full, saved_meal_id: null, notes: null, diet_notes: [], ...rest };
+  const meal = {
+    ref: id, eaten_at: log.eaten_at, meal_slot: log.meal_slot, text,
+    foods: full.map((i, n) => ({
+      ref: i.id, name: items[n].shown ?? i.name!, quantity: i.quantity, unit: i.unit, portion: items[n].portion ?? null,
+      quantity_provenance: i.amount_is === "yours" ? "user_fact" : i.amount_is && "estimate",
+    })),
+  };
+  return { log, meal };
+}
+export const counted = (meals: CountedDay["meals"] = [], over: Partial<CountedDay> = {}): CountedDay => {
+  const f = food();
+  return { date: "2026-12-23", meals, estimated: f.estimated, uncounted: [], target_state: "all", remaining: f.remaining, notes: [], ...over };
+};
+
+/** Answers by path, for pages that ask several things at once. A function answers each call in turn. Returns the fetch spy. */
+export function server(answers: Record<string, unknown>) {
+  const spy = vi.fn(async (url: string, init: RequestInit) => {
+    const path = decodeURIComponent(url.split("/api/v1")[1]);
+    const key = Object.keys(answers).filter((k) => `${init.method} ${path}`.startsWith(k)).sort((a, b) => b.length - a.length)[0];
+    if (!key) throw new Error(`an unexpected request: ${init.method} ${path}`);
+    let got = answers[key];
+    if (typeof got === "function") got = await got(path);
+    if (got === "down") throw new TypeError("Failed to fetch");
+    const [status, body] = Array.isArray(got) ? got : [200, got];
+    return new Response(status === 204 ? null : JSON.stringify(body), { status });
+  });
+  vi.stubGlobal("fetch", spy);
+  return spy;
+}
