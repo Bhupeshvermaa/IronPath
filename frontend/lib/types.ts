@@ -95,3 +95,9 @@ export type SavedAnswer = { note_effect: NoteEffect | null };
 export type CopyRequest = { id: string; idempotency_key: string; eaten_at: string; meal_slot: string };
 /** The new meal, the day it came from, and that day's meals told only in chat, which have no foods to copy. */
 export type CopiedMeal = LogMeal & SavedAnswer & { copied_from_date: string; not_copied: { ref: string; text: string | null }[] };
+
+// ---------- saved meals (backend/app/api/saved_meal_routes.py) ----------
+export type SavedItem = Omit<LogItem, "id"> & { portion: Portion | null };
+/** last_used_at comes with the list only. */
+export type SavedMeal = { id: string; name: string; items: SavedItem[]; last_used_at?: string | null };
+export type SavedRequest = { id: string; body: { idempotency_key: string; name: string; items: MealItem[]; replaces_id?: string } };

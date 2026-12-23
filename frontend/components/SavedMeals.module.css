@@ -1,0 +1,16 @@
+.all { display: grid; gap: 14px; }
+.all > p a { display: inline-flex; align-items: center; min-height: 48px; color: var(--ink); font-weight: 600; }
+.meal, .panel { display: grid; gap: 10px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; }
+.top h2 { font-size: 1.1rem; min-width: 0; overflow-wrap: anywhere; }
+.top span, .note, .how { color: var(--muted); font-size: 0.95rem; }
+.foods { list-style: none; display: grid; gap: 4px; }
+.foods li { display: flex; justify-content: space-between; gap: 14px; overflow-wrap: anywhere; }
+.foods li > span:last-child { flex: none; max-width: 55%; text-align: right; }
+.does { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.does a { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 20px; border: 1px solid var(--control); border-radius: 10px; font-weight: 600; color: var(--ink); text-decoration: none; }
+.does a.log { flex: 1; border-color: var(--ink); background: var(--ink); color: var(--page); }
+.field { display: grid; gap: 8px; }
+.field label { font-weight: 600; }
+.error { color: var(--stop); }
+.panel, .alone { margin-top: 20px; }

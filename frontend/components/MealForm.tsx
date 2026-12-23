@@ -4,14 +4,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useCallback, useRef, useState } from "react";
 import { ApiError, saveMeal } from "../lib/api";
-import {
-  amountProblem, type Draft, type DraftItem, draftProblem, mealRequest, SLOTS, withQuantity, withUnit,
-} from "../lib/meal";
+import { type Draft, type DraftItem, draftProblem, mealRequest, SLOTS } from "../lib/meal";
 import { foodHref, localAt } from "../lib/day";
 import { readSession } from "../lib/session";
 import type { Limits, MealRequest, NoteEffect } from "../lib/types";
+import { useSaved } from "../lib/useSaved";
 import { FoodSearch } from "./FoodSearch";
+import { MealItems } from "./MealItems";
 import { NoteMessage } from "./NoteMessage";
+import { SaveAsMeal } from "./SaveAsMeal";
 import css from "./MealForm.module.css";
 
 const NOTE_MAX = 1000;
@@ -27,8 +28,9 @@ const REFUSED: Record<string, string> = {
   notes_unavailable: "Notes can't be saved right now. Remove the note, or try again later.",
 };
 
-export function MealForm({ start, units, limits, chatText, ended }: {
-  start: Draft; units: string[]; limits: Limits; chatText: string | null; ended: (e: unknown, token: string) => boolean;
+/** hidden: how many of the saved meal's foods are left out, because the server hides their names (supportive mode). */
+export function MealForm({ start, units, limits, chatText, hidden = 0, ended }: {
+  start: Draft; hidden?: number; units: string[]; limits: Limits; chatText: string | null; ended: (e: unknown, token: string) => boolean;
 }) {
   const router = useRouter();
   const [draft, setDraft] = useState(start);
@@ -36,13 +38,14 @@ export function MealForm({ start, units, limits, chatText, ended }: {
   const [checked, setChecked] = useState(false); // amounts are only marked wrong after the first try to save
   const [busy, setBusy] = useState(false);
   const [unsure, setUnsure] = useState<MealRequest | null>(null); // sent with no answer: only this same request may go again
-  const [said, setSaid] = useState<NoteEffect | null>(null);
+  const [said, setSaid] = useState<{ effect: NoteEffect; held: boolean } | null>(null); // held: this meal added a hold, which Today shows
   const sending = useRef(false);
   const back = () => foodHref(start.day, localAt(new Date(), start.tz).day); // the meal's own day, also when midnight has passed
 
   const set = (part: Partial<Draft>) => setDraft((d) => ({ ...d, ...part }));
-  const change = (key: string, to: (i: DraftItem) => DraftItem) =>
-    setDraft((d) => ({ ...d, items: d.items.map((i) => (i.key === key ? to(i) : i)) }));
+  const setItems = (to: (items: DraftItem[]) => DraftItem[]) => setDraft((d) => ({ ...d, items: to(d.items) }));
+  // A new meal counts as a use of the saved meal made from it, and the server reads that name again. An edited one keeps its own link.
+  const saving = useSaved(ended, (id) => setDraft((d) => (d.replaces_id ? d : { ...d, saved_meal_id: id })));
   const add = useCallback((item: DraftItem) => setDraft((d) => ({ ...d, items: [...d.items, item] })), []);
 
   async function send(request: MealRequest) {
@@ -54,8 +57,11 @@ export function MealForm({ start, units, limits, chatText, ended }: {
     try {
       const effect = (await saveMeal(token, request)).note_effect;
       setUnsure(null);
-      const typed = request.body.items.some((i) => i.name !== undefined);
-      if (effect && (effect.level !== "none" || (typed && effect.hint))) setSaid(effect);
+      // Names the user wrote, a saved meal's own included, can bring a pointer to the coach
+      const named = request.body.items.some((i) => i.name !== undefined) || request.body.saved_meal_id !== undefined;
+      const waiting = saving.done?.note_effect ?? null; // said when it was kept as a saved meal, and not dismissed yet
+      if (effect && (effect.level !== "none" || (named && effect.hint))) setSaid({ effect, held: effect.level === "red" });
+      else if (waiting) setSaid({ effect: waiting, held: false });
       else router.push(back());
     } catch (e) {
       if (!ended(e, token)) {
@@ -73,6 +79,7 @@ export function MealForm({ start, units, limits, chatText, ended }: {
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    if (saving.busy) return;
     if (unsure) return void send(unsure);
     setChecked(true);
     const wrong = draftProblem(draft, limits);
@@ -81,17 +88,17 @@ export function MealForm({ start, units, limits, chatText, ended }: {
   }
 
   if (said) {
-    const stop = said.level === "red";
     return (
       <div className={css.said}>
         <p>Your meal is saved.</p>
-        <NoteMessage effect={said} />
-        <button onClick={() => router.push(stop ? "/" : back())}>{stop ? "Go to Today" : "OK"}</button>
+        <NoteMessage effect={said.effect} />
+        <button onClick={() => router.push(said.held ? "/" : back())}>{said.held ? "Go to Today" : "OK"}</button>
       </div>
     );
   }
 
   return (
+    <>
     <form onSubmit={submit} noValidate>
       <fieldset className={css.form} disabled={busy || unsure !== null}>
         {chatText !== null && <p className={css.hint}>You told the coach: {chatText}. List the foods here and this replaces it.</p>}
@@ -108,14 +115,11 @@ export function MealForm({ start, units, limits, chatText, ended }: {
           <input id="time" type="time" value={draft.time} onChange={(e) => set({ time: e.target.value })} />
         </div>
         <FoodSearch add={add} failed={ended} />
-        {draft.items.length > 0 && (
-          <ul className={css.items} aria-label="Foods in this meal">
-            {draft.items.map((i) => (
-              <Item key={i.key} item={i} units={units} wrong={checked ? amountProblem(i, limits) : null}
-                change={(to) => change(i.key, to)} remove={() => set({ items: draft.items.filter((x) => x.key !== i.key) })} />
-            ))}
-          </ul>
+        {hidden > 0 && (
+          <p className={css.hint}>{hidden === 1 ? "One food's name is hidden right now. Add it again if you ate it."
+            : `The names of ${hidden} foods are hidden right now. Add them again if you ate them.`}</p>
         )}
+        <MealItems items={draft.items} units={units} limits={limits} checked={checked} set={setItems} />
         {draft.kept_note !== null ? (
           <div className={css.does}>
             <p>Your note is kept.</p>
@@ -131,37 +135,12 @@ export function MealForm({ start, units, limits, chatText, ended }: {
       <div className={css.form} style={{ marginTop: 20 }}>
         {(unsure || error) && <p className={css.error} role="alert">{unsure ? UNSURE : error}</p>}
         <div className={css.does}>
-          <button type="submit" disabled={busy}>{busy ? "Saving…" : unsure ? "Try again" : "Save meal"}</button>
+          <button type="submit" disabled={busy || saving.busy}>{busy ? "Saving…" : unsure ? "Try again" : "Save meal"}</button>
           <Link href={back()}>{unsure ? "Go back and check" : "Cancel"}</Link>
         </div>
       </div>
     </form>
-  );
-}
-
-const WEIGHED = ["raw", "dry", "cooked", "as sold"];
-
-function Item({ item, units, wrong, change, remove }: {
-  item: DraftItem; units: string[]; wrong: string | null; change: (to: (i: DraftItem) => DraftItem) => void; remove: () => void;
-}) {
-  const typed = item.food_id === null;
-  const choices = typed ? units.map((u) => [u, u]) : [...(item.portion ? [["portion", `× ${item.portion.label.replace(/^1 /, "")}`]] : []), ["g", "grams"]];
-  return (
-    <li>
-      <p className={css.name}>{item.name}</p>
-      <div className={css.amount}>
-        <input inputMode="decimal" autoComplete="off" aria-label={`Amount of ${item.name}`} aria-invalid={wrong !== null} value={item.quantity}
-          onChange={(e) => change((i) => withQuantity(i, e.target.value))} />
-        <select aria-label={`Unit for ${item.name}`} value={item.unit} onChange={(e) => change((i) => withUnit(i, e.target.value))}>
-          {typed && <option value="">no unit</option>}
-          {choices.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-      </div>
-      {item.assumed && <p className={css.hint}>≈ Our guess. Change it if you had a different amount.</p>}
-      {item.unit === "g" && item.weight_is && WEIGHED.includes(item.weight_is) && <p className={css.hint}>Weight {item.weight_is}.</p>}
-      {typed && !wrong && <p className={css.hint}>The amount is optional.</p>}
-      {wrong && <p className={css.error}>{wrong}</p>}
-      <button type="button" className="quiet" onClick={remove} aria-label={`Remove ${item.name}`}>Remove</button>
-    </li>
+    <SaveAsMeal saving={saving} items={draft.items} limits={limits} locked={busy || unsure !== null} />
+    </>
   );
 }

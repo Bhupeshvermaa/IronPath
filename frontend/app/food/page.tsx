@@ -63,7 +63,12 @@ function FoodPage() {
               </ul>
             </>
           )}
-          {data.shown.date === data.today && <CopyPanel copy={copy} today={data.today} tz={data.tz} meals={data.shown.meals} />}
+          {data.shown.date === data.today && (
+            <>
+              <CopyPanel copy={copy} today={data.today} tz={data.tz} meals={data.shown.meals} />
+              <Link className={css.saved} href="/food/saved">Saved meals</Link>
+            </>
+          )}
           {data.shown.meals.length > 0 && <h2>Meals</h2>}
           {data.shown.meals.map((m) => (
             <MealItemCard key={m.ref} meal={m} log={data.logs.find((l) => l.id === m.ref)} supportive={isSupportive(data.shown)}

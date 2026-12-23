@@ -100,14 +100,16 @@ export function draftProblem(d: Draft, limits: Limits): string | null {
   return d.items.some((i) => amountProblem(i, limits)) ? "Check the amounts below." : null;
 }
 
+/** The foods as the server takes them. An untouched amount stays a guess. */
+export const sentItems = (items: DraftItem[]) => items.map((i): MealItem => ({
+  ...(i.food_id === null ? { name: i.sent_name } : { food_id: i.food_id }),
+  ...(i.quantity.trim() ? { quantity: Number(i.quantity), unit: i.unit } : {}),
+  ...(i.assumed ? { assumed: true } : {}),
+}));
+
 /** The request with a new id and key. Sending the same one again never stores a second meal; other content needs a new one. */
 export function mealRequest(d: Draft): MealRequest {
   const unmoved = d.eaten_at !== null && localAt(new Date(d.eaten_at), d.tz).time === d.time;
-  const items = d.items.map((i): MealItem => ({
-    ...(i.food_id === null ? { name: i.sent_name } : { food_id: i.food_id }),
-    ...(i.quantity.trim() ? { quantity: Number(i.quantity), unit: i.unit } : {}),
-    ...(i.assumed ? { assumed: true } : {}),
-  }));
   const note = d.kept_note ?? (d.note.trim() ? d.note : null);
   return {
     id: crypto.randomUUID(),
@@ -115,7 +117,7 @@ export function mealRequest(d: Draft): MealRequest {
       idempotency_key: `meal-${crypto.randomUUID()}`,
       eaten_at: unmoved ? d.eaten_at! : momentOf(d.day, d.time, d.tz).toISOString(),
       meal_slot: d.slot,
-      items,
+      items: sentItems(d.items),
       ...(d.replaces_id ? { replaces_id: d.replaces_id } : {}),
       ...(d.saved_meal_id ? { saved_meal_id: d.saved_meal_id } : {}),
       ...(note !== null ? { notes: note } : {}),

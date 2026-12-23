@@ -4,14 +4,14 @@ import type { CountedDay, CountedFood, Dashboard, DayFood, FoodSearch, LogItem, 
 
 export const SESSION = { token: "tok-1", expires_at: "2999-01-01T00:00:00Z" };
 export const router = { replace: vi.fn(), push: vi.fn() };
-export const query = { edit: null as string | null, day: null as string | null };
+export const query = { edit: null as string | null, day: null as string | null, saved: null as string | null };
 
 export function fresh() {
   beforeEach(() => {
     localStorage.clear();
     router.replace.mockReset();
     router.push.mockReset();
-    query.edit = query.day = null;
+    query.edit = query.day = query.saved = null;
   });
   afterEach(cleanup);
 }

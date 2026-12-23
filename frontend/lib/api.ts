@@ -1,6 +1,6 @@
 // The only file that talks to the API. The browser calls it directly, so health data never passes the Next.js server.
 import type { Session } from "./session";
-import type { CopiedMeal, CopyRequest, Dashboard, Day, FoodSearch, LogMeal, MealRequest, SavedAnswer } from "./types";
+import type { CopiedMeal, CopyRequest, Dashboard, Day, FoodSearch, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest } from "./types";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "") + "/api/v1";
 const TIMEOUT_MS = 15_000;
@@ -106,3 +106,17 @@ export async function copyMeal(token: string, body: CopyRequest): Promise<Copied
   if (typeof got?.id !== "string" || !isDay(got.copied_from_date) || !Array.isArray(got.items) || !Array.isArray(got.not_copied)) throw new UnreadableAnswer();
   return got;
 }
+
+/** The saved meals, the last used first. In supportive mode the server has already put a stand-in for a name with a figure. */
+export async function savedMeals(token: string): Promise<SavedMeal[]> {
+  const got = (await call("GET", "/nutrition/saved-meals", { token })) as { saved_meals?: SavedMeal[] } | null;
+  if (!Array.isArray(got?.saved_meals) || !got.saved_meals.every((m) => typeof m?.name === "string" && Array.isArray(m.items))) throw new UnreadableAnswer();
+  return got.saved_meals;
+}
+
+export async function putSaved(token: string, { id, body }: SavedRequest): Promise<SavedMeal & SavedAnswer> {
+  const got = (await call("PUT", `/nutrition/saved-meals/${id}`, { token, body })) as (SavedMeal & SavedAnswer) | null;
+  if (typeof got?.id !== "string" || typeof got.name !== "string") throw new UnreadableAnswer();
+  return got;
+}
+export const deleteSaved = (token: string, id: string) => call("DELETE", `/nutrition/saved-meals/${id}`, { token });
