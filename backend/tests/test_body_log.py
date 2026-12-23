@@ -1,0 +1,354 @@
+"""Sleep and weight logged without chat, and the day's readiness reading every current entry (decided 23 Dec 2026).
+No model is called."""
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timedelta, timezone
+from uuid import UUID, uuid4
+
+import pytest
+
+from app.db import user_tx
+from app.domain import recovery
+from app.domain.types import Readiness
+from app.pipeline.retrieve import today_recovery, weight_points
+
+from . import test_workout_logger as wl
+from .conftest import needs_db
+from .test_workout_logger import TZ
+
+client = wl.client                   # the fixtures
+user = wl.user
+pytestmark = needs_db
+LOG = "/api/v1/log"
+
+
+def day(ago=0):
+    return (datetime.now(TZ) - timedelta(days=ago)).date()
+
+
+async def told(u, minutes_ago=0, ago=0, **cols):
+    """A recovery entry as chat or a form stores it, recorded some minutes ago."""
+    async with user_tx(u.db.api, u.uid) as c:
+        names = list(cols)
+        return await c.fetchval(
+            f"INSERT INTO recovery_logs (user_id, local_date, recorded_at, capture_method, {', '.join(names)}) VALUES "
+            f"($1, $2, now() - $3::interval, 'form', {', '.join(f'${i + 4}' for i in range(len(names)))}) RETURNING id",
+            u.uid, day(ago), timedelta(minutes=minutes_ago), *cols.values())
+
+
+async def level(u):
+    async with user_tx(u.db.api, u.uid) as c:
+        r = await today_recovery(c, u.uid, day())
+    return recovery.readiness(recovery.RecoveryInputs(
+        sleep_hours=float(r["sleep_hours"]) if r.get("sleep_hours") is not None else None, sleep_fragmented=r.get("sleep_fragmented"),
+        energy=r.get("energy"), stress=r.get("stress"), max_soreness_planned_muscles=r.get("max_soreness")))
+
+
+# ---------- the day's readiness ----------
+async def test_a_later_entry_never_hides_a_short_night(user):
+    u = await user()
+    await told(u, 60, sleep_hours=4)
+    await told(u, 5, energy=4)
+    r = await level(u)
+    assert (r.level, r.reasons) == (Readiness.YELLOW, ("SLEEP_LT_6H",))
+
+
+async def test_the_newest_value_of_each_counts_and_removed_or_other_days_do_not(user):
+    u = await user()
+    await told(u, 90, sleep_hours=4, energy=1, stress=5, sleep_fragmented=True)
+    await told(u, 60, sleep_hours=8, energy=4)
+    await told(u, 30, ago=1, sleep_hours=3)
+    async with user_tx(u.db.api, u.uid) as c:
+        r = await today_recovery(c, u.uid, day())
+        assert (float(r["sleep_hours"]), r["energy"], r["stress"], r["sleep_fragmented"]) == (8, 4, 5, True)
+    gone = await told(u, 1, sleep_hours=2)
+    async with user_tx(u.db.api, u.uid) as c:
+        await c.execute("UPDATE recovery_logs SET voided_at = now() WHERE id = $1", gone)
+        assert float((await today_recovery(c, u.uid, day()))["sleep_hours"]) == 8
+
+
+async def test_soreness_belongs_to_the_users_own_day(user):
+    u = await user()
+    async with user_tx(u.db.api, u.uid) as c:
+        for local, score in ((datetime(2026, 12, 22, 1, 0, tzinfo=TZ), 7), (datetime(2026, 12, 23, 2, 0, tzinfo=TZ), 9)):
+            await c.execute("INSERT INTO symptom_reports (user_id, reported_at, kind, body_region, intensity, capture_method) "
+                            "VALUES ($1,$2,'doms','quads',$3,'form')", u.uid, local, score)
+        assert (await today_recovery(c, u.uid, datetime(2026, 12, 22).date()))["max_soreness"] == 7
+        assert (await today_recovery(c, u.uid, datetime(2026, 12, 21).date()))["max_soreness"] is None
+
+
+# ---------- weight ----------
+def at(ago=0, hour=0, minute=1):
+    return datetime.combine(day(ago), datetime.min.time(), TZ).replace(hour=hour, minute=minute).isoformat()
+
+
+def kg(value=71.4, series="morning_fasted", ago=1, **kw):
+    return {"kg": value, "series": series, "measured_at": at(ago), **kw}
+
+
+def night(hours=7.5, ago=0, **kw):
+    return {"hours": hours, "date": day(ago).isoformat(), **kw}
+
+
+async def put(u, what, body, eid=None, want=200):
+    eid = eid or str(uuid4())
+    r = await u.client.put(f"{LOG}/{what}/{eid}", headers=u.h, json=body)
+    assert r.status_code == want, r.text
+    return r.json() if want == 200 else r.json()["detail"]
+
+
+async def rows(u, table, extra=""):
+    async with user_tx(u.db.api, u.uid) as c:
+        return await c.fetch(f"SELECT * FROM {table} WHERE voided_at IS NULL {extra} ORDER BY recorded_at")
+
+
+async def weights(u):
+    return [(float(r["value"]), r["series"], (day() - r["local_date"]).days) for r in
+            await rows(u, "measurements", "AND metric = 'body_weight' AND conditions = '{}'")]
+
+
+async def progress(u):
+    return (await u.get("/api/v1/dashboard"))["cards"]["progress"]["weight"]
+
+
+async def set_mode(u):
+    async with user_tx(u.db.engine, u.uid) as c:
+        await c.fetchval("SELECT enter_supportive_mode($1)", u.uid)
+
+
+async def test_a_weight_is_a_fact_and_feeds_its_own_series(user):
+    u = await user()
+    got = await put(u, "weight", kg(71.456))
+    assert {k: got[k] for k in ("kg", "series", "date", "voided")} == {
+        "kg": 71.46, "series": "morning_fasted", "date": day(1).isoformat(), "voided": False}
+    r = (await rows(u, "measurements", "AND series = 'morning_fasted' AND conditions = '{}'"))[0]
+    assert (r["provenance"], r["capture_method"], r["unit"], r["source_message_id"]) == ("user_fact", "form", "kg", None)
+    await put(u, "weight", kg(72, "evening"))
+    await put(u, "weight", kg(72.3, "post_workout"))
+    async with user_tx(u.db.api, u.uid) as c:
+        s = await weight_points(c, u.uid, day())
+    assert (s["morning_fasted"][-1], s["post_workout"]) == ((day(1), 71.46), [(day(1), 72.3)])
+
+
+async def test_the_same_request_again_writes_nothing_and_other_content_is_refused(user):
+    u = await user()
+    for what, body, other in (("weight", kg(), [kg(71.5), kg(series="evening"), kg(ago=2), kg(replaces_id=str(uuid4()))]),
+                              ("sleep", night(), [night(7), night(ago=1), night(replaces_id=str(uuid4()))])):
+        eid = str(uuid4())
+        first = await put(u, what, body, eid)
+        assert await put(u, what, body, eid) == first
+        for o in other:
+            assert (await put(u, what, o, eid, 409))["code"] == "id_conflict"
+    assert len(await weights(u)) == 1 and len(await rows(u, "recovery_logs")) == 1
+    for what, body in (("weight", kg(71.456, ago=2)), ("sleep", night(7.44, ago=2))):       # stored rounded, still the same request
+        eid = str(uuid4())
+        assert await put(u, what, body, eid) == await put(u, what, body, eid)
+
+
+async def test_two_copies_at_once_store_one(user):
+    u = await user()
+    for what, body in (("weight", kg()), ("sleep", night())):
+        eid = str(uuid4())
+        a, b = await asyncio.gather(put(u, what, body, eid), put(u, what, body, eid))
+        assert a == b
+    got = await asyncio.gather(*(u.client.put(f"{LOG}/weight/{uuid4()}", headers=u.h, json=kg(ago=3)) for _ in range(2)))
+    assert sorted(r.status_code for r in got) == [200, 409]
+
+
+@pytest.mark.parametrize("what, body", [
+    ("weight", {"kg": 24.9}), ("weight", {"kg": 350.1}), ("weight", {"series": None}), ("weight", {"series": "night"}),
+    ("weight", {"note": "x"}), ("weight", {"measured_at": "2026-12-22T07:00:00"}), ("weight", {"kg": None}),
+    ("sleep", {"hours": -0.5}), ("sleep", {"hours": 16.5}), ("sleep", {"date": "soon"}), ("sleep", {"energy": 3}), ("sleep", {"hours": None})])
+async def test_what_is_not_taken(user, what, body):
+    u = await user()
+    await put(u, what, {**(kg() if what == "weight" else night()), **body}, want=422)
+    assert not await weights(u) and not await rows(u, "recovery_logs")
+
+
+async def test_a_weight_with_no_kind_is_refused_not_guessed(user):
+    u = await user()
+    body = kg()
+    del body["series"]
+    await put(u, "weight", body, want=422)
+
+
+async def test_the_edges_are_taken(user):
+    u = await user()
+    assert [(await put(u, "weight", kg(v, ago=n)))["kg"] for n, v in ((1, 25), (2, 350))] == [25, 350]
+    assert [(await put(u, "sleep", night(v, ago=n)))["hours"] for n, v in ((0, 0), (1, 16))] == [0, 16]
+
+
+async def test_today_and_the_six_days_before_in_the_users_timezone(user):
+    u = await user()
+    await put(u, "weight", kg(ago=6))
+    await put(u, "sleep", night(ago=6))
+    assert (await put(u, "weight", kg(ago=7), want=422))["code"] == "bad_time"
+    assert (await put(u, "sleep", night(ago=7), want=422))["code"] == "bad_time"
+    assert (await put(u, "sleep", night(ago=-1), want=422))["code"] == "bad_time"
+    later = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    assert (await put(u, "weight", kg(measured_at=later), want=422))["code"] == "bad_time"
+    # 00:01 in India is still the day before in UTC
+    assert (await put(u, "weight", kg(ago=2)))["date"] == day(2).isoformat()
+
+
+async def test_one_weight_a_day_of_each_kind(user):
+    u = await user()
+    first = await put(u, "weight", kg())
+    no = await put(u, "weight", kg(71.2), want=409)
+    assert (no["code"], no["existing"]) == ("already_logged", first) and "morning weight" in no["message"]
+    await put(u, "weight", kg(71.2, "post_workout"))
+    await put(u, "weight", kg(71.2, ago=2))
+    new = await put(u, "weight", kg(71.2, replaces_id=first["id"]))
+    assert sorted(await weights(u)) == [(71.2, "morning_fasted", 1), (71.2, "morning_fasted", 2), (71.2, "post_workout", 1)]
+    # an edit onto a day or kind that is taken is refused too, and changes nothing
+    for body in (kg(70, "post_workout", replaces_id=new["id"]), kg(70, ago=2, replaces_id=new["id"])):
+        assert (await put(u, "weight", body, want=409))["code"] == "already_logged"
+    assert len(await weights(u)) == 3
+    assert (await put(u, "weight", kg(70, "evening", ago=4, replaces_id=new["id"])))["series"] == "evening"
+
+
+async def test_what_chat_stored_counts_as_logged(user):
+    u = await user()
+    async with user_tx(u.db.engine, u.uid) as c:
+        conv = await c.fetchval("INSERT INTO coaching_conversations (user_id) VALUES ($1) RETURNING id", u.uid)
+        msg = await c.fetchval("INSERT INTO coaching_messages (conversation_id, user_id, role, content) VALUES ($1,$2,'user',$3) "
+                               "RETURNING id", conv, u.uid, "71.4 this morning, slept 5 hours, energy 2")
+        for table, payload, span in (
+                ("measurements", {"metric": "body_weight", "value": 71.4, "unit": "kg", "series": "morning_fasted",
+                                  "measured_at": at(1), "local_date": day(1).isoformat()}, "71.4 this morning"),
+                ("recovery_logs", {"local_date": day().isoformat(), "sleep_hours": 5, "energy": 2}, "slept 5 hours")):
+            await c.fetchval("SELECT record_extracted_fact($1,$2,$3::jsonb,$4,$5)", u.uid, table, payload, msg, span)
+    w = (await put(u, "weight", kg(71), want=409))["existing"]
+    s = (await put(u, "sleep", night(7), want=409))["existing"]
+    assert (w["kg"], s["hours"]) == (71.4, 5)
+    await put(u, "weight", kg(71, replaces_id=w["id"]))
+    await put(u, "sleep", night(7, replaces_id=s["id"]))
+    assert await weights(u) == [(71, "morning_fasted", 1)]
+    assert [(float(r["sleep_hours"]), r["energy"]) for r in await rows(u, "recovery_logs")] == [(7, 2)]
+
+
+async def test_replacing_what_is_gone_or_not_there(user):
+    u, v = await user(), await user()
+    for what, body in (("weight", kg), ("sleep", night)):
+        a = await put(u, what, body())
+        b = await put(u, what, body(replaces_id=a["id"]))
+        assert (await put(u, what, body(replaces_id=a["id"]), want=409))["code"] == "replaces_gone"
+        assert (await put(u, what, body(replaces_id=str(uuid4())), want=422))["code"] == "replaces_unknown"
+        assert (await put(v, what, body(replaces_id=b["id"]), want=422))["code"] == "replaces_unknown"    # someone else's
+        assert (await put(v, what, body(), b["id"], want=409))["code"] == "id_conflict"
+    waist = str(uuid4())
+    async with user_tx(u.db.api, u.uid) as c:
+        await c.execute("INSERT INTO measurements (id, user_id, metric, value, unit, measured_at, local_date, capture_method) "
+                        "VALUES ($1,$2,'waist',88,'cm',now(),$3,'form')", UUID(waist), u.uid, day())
+    assert (await put(u, "weight", kg(replaces_id=waist), want=422))["code"] == "replaces_unknown"
+
+
+async def test_the_sign_up_weight_stays_the_sign_up_weight_when_edited(user):
+    u = await user()
+    old = (await rows(u, "measurements", "AND metric = 'body_weight'"))[0]
+    new = await put(u, "weight", {"kg": 66, "series": old["series"], "measured_at": old["measured_at"].isoformat(), "replaces_id": str(old["id"])})
+    r = (await rows(u, "measurements", "AND metric = 'body_weight'"))[0]
+    assert (str(r["id"]), r["conditions"]) == (new["id"], old["conditions"]) and old["conditions"]
+    assert (await u.get("/api/v1/profile"))["body"]["weight_kg"] == 66
+
+
+# ---------- sleep ----------
+async def test_one_night_a_day_and_an_entry_without_sleep_is_not_one(user):
+    u = await user()
+    await told(u, 5, energy=4)
+    first = await put(u, "sleep", night(4))
+    no = await put(u, "sleep", night(8), want=409)
+    assert (no["code"], no["existing"]) == ("already_logged", first)
+    assert (await level(u)).reasons == ("SLEEP_LT_6H",)
+    energy_only = (await rows(u, "recovery_logs", "AND sleep_hours IS NULL"))[0]["id"]
+    assert (await put(u, "sleep", night(8, replaces_id=str(energy_only)), want=422))["code"] == "replaces_unknown"
+
+
+async def test_editing_the_hours_keeps_what_was_told_with_them(user):
+    u = await user()
+    old = await told(u, 30, sleep_hours=6.5, sleep_quality=2, sleep_fragmented=True, energy=2, stress=4)
+    await put(u, "sleep", night(6.8, replaces_id=str(old)))
+    r = (await rows(u, "recovery_logs"))[0]
+    assert [r[k] for k in ("sleep_quality", "sleep_fragmented", "energy", "stress")] == [2, True, 2, 4]
+
+
+async def test_an_edit_never_brings_back_a_value_told_again_since(user):
+    u = await user()
+    old = await told(u, 30, sleep_hours=8, energy=1, stress=2)
+    await told(u, 10, energy=4)
+    await put(u, "sleep", night(7.5, replaces_id=str(old)))
+    async with user_tx(u.db.api, u.uid) as c:
+        r = await today_recovery(c, u.uid, day())
+    assert (float(r["sleep_hours"]), r["energy"], r["stress"]) == (7.5, 4, 2)
+
+
+async def test_an_edited_night_stays_on_its_day(user):
+    u = await user()
+    a = await put(u, "sleep", night(5))
+    assert (await put(u, "sleep", night(5, ago=1, replaces_id=a["id"]), want=422))["code"] == "bad_day"
+    assert len(await rows(u, "recovery_logs")) == 1
+
+
+async def test_a_removed_entry_makes_room_and_stays_removed(user):
+    u = await user()
+    for what, body, table in (("weight", kg(), "measurements"), ("sleep", night(), "recovery_logs")):
+        eid = str(uuid4())
+        await put(u, what, body, eid)
+        assert (await u.client.delete(f"/api/v1/facts/{table}/{eid}", headers=u.h)).status_code == 204
+        assert (await put(u, what, body, eid))["voided"] is True            # the late copy of the request brings nothing back
+        await put(u, what, body)
+    assert len(await weights(u)) == 1
+
+
+async def test_a_logged_short_night_reaches_the_workout_logger_and_the_dashboard(user):
+    u = await user()
+    s = await put(u, "sleep", night(4))
+    card = (await u.get("/api/v1/dashboard"))["cards"]["readiness"]
+    assert (card["sleep_hours"]["value"], card["sleep_hours"]["ref"]) == (4, s["id"])
+    from app.api.workout_targets import context
+    async with user_tx(u.db.api, u.uid) as c:
+        assert (await context(c, u.uid, day())).readiness is Readiness.YELLOW
+
+
+# ---------- never blocked, never commented on ----------
+async def test_stored_during_a_hold_and_in_supportive_mode_without_a_word(user):
+    u = await user()
+    async with user_tx(u.db.engine, u.uid) as c:
+        ev = await c.fetchval("INSERT INTO coaching_events (user_id, trigger_type, safety_level, primary_decision, domain_decisions, "
+                              "context_hash, prompt_version, engine_version, rules_version) "
+                              "VALUES ($1,'chat','red','escalate','[]','x','t','t','t') RETURNING id", u.uid)
+        await c.execute("INSERT INTO movement_restrictions (user_id, restriction, reason_code, event_id, status) "
+                        "VALUES ($1,'safety_hold','S1_CHEST_PAIN',$2,'active')", u.uid, ev)
+    await set_mode(u)
+    w, s = await put(u, "weight", kg()), await put(u, "sleep", night())
+    assert set(w) == {"id", "kg", "measured_at", "date", "series", "voided"} and set(s) == {"id", "hours", "date", "voided"}
+    no = await put(u, "weight", kg(70), want=409)
+    assert no["existing"]["id"] == w["id"] and "kg" not in no["existing"] and "71" not in no["message"]
+    p = await progress(u)
+    assert p["state"] == "withheld" and set(p.values()) == {"withheld", None} and p["latest"] is None
+
+
+async def test_the_dashboard_sends_the_latest_weight_of_the_trends_series(user):
+    u = await user()
+    async with user_tx(u.db.api, u.uid) as c:                                # sign-up only: still shown, with its kind
+        await c.execute("UPDATE measurements SET voided_at = now()")
+    assert (await progress(u))["latest"] is None
+    e = await put(u, "weight", kg(72, "evening", ago=3))
+    p = await progress(u)
+    assert (p["state"], p["latest"]) == ("no_readings", {"value": 72, "kind": "FACT", "ref": e["id"], "as_of": day(3).isoformat(),
+                                                         "unit": "kg", "series": "evening"})
+    async with user_tx(u.db.api, u.uid) as c:                                # a newer waist is no weight
+        await c.execute("INSERT INTO measurements (user_id, metric, value, unit, measured_at, local_date, capture_method) "
+                        "VALUES ($1,'waist',88,'cm',now(),$2,'form')", u.uid, day())
+    assert (await progress(u))["latest"]["ref"] == e["id"]
+    await put(u, "weight", kg(71.4, ago=5))
+    newest = await put(u, "weight", kg(71.2, ago=4))
+    await put(u, "weight", kg(73, "post_workout", ago=1))
+    assert ((await progress(u))["latest"]["ref"], (await progress(u))["series"]) == (newest["id"], "morning_fasted")
+
+
+async def test_signed_out(user):
+    u = await user()
+    for what, body in (("weight", kg()), ("sleep", night())):
+        assert (await u.client.put(f"{LOG}/{what}/{uuid4()}", json=body)).status_code == 401

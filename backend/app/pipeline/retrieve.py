@@ -267,10 +267,12 @@ async def weight_points(conn, user_id: UUID, today: date, days: int = 21) -> dic
 
 
 async def today_recovery(conn, user_id: UUID, today: date) -> dict[str, Any]:
-    r = await conn.fetchrow(
-        "SELECT sleep_hours, sleep_fragmented, energy, stress FROM recovery_logs WHERE user_id = $1 "
-        "AND voided_at IS NULL AND local_date = $2 ORDER BY recorded_at DESC LIMIT 1", user_id, today)
+    """The newest current value of each, from every entry of the day: "energy 4" told later never hides a short night."""
+    newest = ", ".join(f"(array_agg({c} ORDER BY recorded_at DESC, id DESC) FILTER (WHERE {c} IS NOT NULL))[1] AS {c}"
+                       for c in ("sleep_hours", "sleep_fragmented", "energy", "stress"))
+    r = await conn.fetchrow(f"SELECT {newest} FROM recovery_logs WHERE user_id = $1 AND voided_at IS NULL AND local_date = $2",
+                            user_id, today)
     sore = await conn.fetchval(
         "SELECT max(intensity) FROM symptom_reports WHERE user_id = $1 AND voided_at IS NULL AND kind = 'doms' "
-        "AND reported_at::date = $2", user_id, today)
-    return {**(dict(r) if r else {}), "max_soreness": sore}
+        "AND (reported_at AT TIME ZONE (SELECT timezone FROM users WHERE id = $1))::date = $2", user_id, today)
+    return {**dict(r), "max_soreness": sore}

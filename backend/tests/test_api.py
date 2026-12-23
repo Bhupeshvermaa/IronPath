@@ -265,7 +265,7 @@ async def test_dashboard_safety_banner_and_readiness(db, redis, settings):
             "food": {"state": "empty", "meals_logged": 0, "estimated": None, "uncounted_count": 0, "target_state": "not_started",
                      "remaining": None, "notes": ["Nothing is logged for this day yet."]},
             "progress": {"weight": {"state": "no_readings", "series": None, "trend": None, "readings": 0,
-                                    "readings_needed": 4, "days_covered": 0, "days_needed": 10},
+                                    "readings_needed": 4, "days_covered": 0, "days_needed": 10, "latest": None},
                          "waist": None}}}
 
         async with user_tx(db.engine, uid) as c:
@@ -369,6 +369,8 @@ async def test_dashboard_progress_card(db, redis, settings):
             return (await client.get("/api/v1/dashboard", headers=h)).json()["cards"]["progress"]
 
         w = (await card())["weight"]           # morning weights win, as in S5, even with fewer of them
+        latest = w.pop("latest")
+        assert (latest["value"], latest["series"], latest["as_of"]) == (81.8, "morning_fasted", (today - timedelta(days=9)).isoformat())
         assert w == {"state": "insufficient_data", "series": "morning_fasted", "trend": None,
                      "readings": 2, "readings_needed": 4, "days_covered": 3, "days_needed": 10}
 
@@ -391,7 +393,7 @@ async def test_dashboard_progress_card(db, redis, settings):
             assert await c.fetchval("SELECT enter_supportive_mode($1)", uid) is True
         p = await card()
         assert p["weight"] == {"state": "withheld", "series": None, "trend": None, "readings": None,
-                               "readings_needed": None, "days_covered": None, "days_needed": None}
+                               "readings_needed": None, "days_covered": None, "days_needed": None, "latest": None}
         assert p["waist"]["value"] == 89.0                  # the packet drops only the weight trend; same here
 
 

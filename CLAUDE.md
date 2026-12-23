@@ -275,6 +275,12 @@ guarantees.
   `/nutrition/day` (`workout_routes._today`, `nutrition_routes._day`), never their own queries. A row in `tests/test_client_unlock.py` for every change.
 - **A maintenance target never rounds below the TDEE estimate** (decided 23 Dec; `energy.propose_targets`): goals with no planned deficit or surplus round
   up to 50 kcal, so a pregnancy told later does not pause them for rounding alone.
+- **Sleep and weight are logged without chat as facts** (decided 23 Dec; `api/body_routes.py`, `PUT /log/weight/{id}` and `/log/sleep/{id}`, no model, no migration). The app's id is the only key; an edit
+  is a new id with `replaces_id`; `DELETE /facts/...` removes. One weight a day of each kind and one night a day, chat's rows included: a second is a 409 `already_logged` with the first, never a silent
+  replacement. The kind is the user's answer, never read from the clock. Never blocked; the answer is the entry alone, and in supportive mode a refusal leaves the earlier kg out and the dashboard sends no
+  `latest` weight. An edited night keeps the energy and stress told with it, unless they were told again since. A row in `tests/test_body_log.py` for every change.
+- **Today's readiness reads the newest value of each** (23 Dec, rules 1.55.0; `retrieve.today_recovery`): never one row, or "energy 4" told later hides a 4 h night. Soreness counts by the user's own day. The stored
+  readiness estimate is still written by chat only, so it is not updated by a form entry: the readiness card must not show it as today's.
 - **CORS and `IRONPATH_ENV`** (decided 23 Dec): origins come from `config.cors_origins()`, never a wildcard and never with credentials. Read the environment
   name only through `config.environment_name()`.
 - **The frontend shows, it never decides** (decided 23 Dec; `frontend/`): no figure or health rule is worked out there. A state it does not know shows
@@ -331,7 +337,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 3256 passing when both are set.
+  Expect 3290 passing when both are set.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -403,7 +409,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (readiness and coach note cards, logging sleep or weight outside chat, workout logger, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (the sleep and weight forms, readiness and coach note cards, workout logger, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until

@@ -6,14 +6,14 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 ## Resume here (updated 23 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then propose the next slice (a small backend slice to log sleep and weight without chat) and wait for my go before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then propose the next slice (the browser forms for sleep and weight) and wait for my go before writing any code.
 
-**Where we stopped.** Frontend slice 3a, the Progress card on Today, is built (no backend change, no new package, neutral styling). 207 frontend tests pass; type check and build are
-clean. Checked live with made-up users. Dev database on migration 0031, prompt 1.26, rules 1.53.0. Next: logging sleep and weight without chat (backend), on your go.
+**Where we stopped.** Backend slice 3b, sleep and weight without chat, is built (no model, no package, no migration), with two readiness fixes. 3290 backend and 207 frontend tests pass; lint is clean.
+Checked live with a made-up user. Dev database on migration 0031, prompt 1.26, rules 1.55.0. Next: the browser forms for sleep and weight, on your go.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes: none.** This slice is committed on local `main` as "Frontend slice 3a: the Progress card"; push it yourself with `git push`. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
+**Uncommitted changes: none.** This slice is committed on local `main` as "Backend slice 3b: sleep and weight without chat"; push it yourself with `git push`. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
 on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still gives older frontend counts, so take `main`'s when it is merged. GitHub's `main` was at `d69de30`.
 
 **Files of the browser Meal Logger**
@@ -48,7 +48,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
 - Frontend checks, from `frontend/`: `npm test` (expect 207), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3256) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3290) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **Meals in the browser are online only**, and a draft is lost when the page closes. A meal can't be moved to another day: delete it and log it again.
@@ -403,6 +403,10 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
+- Backend slice 3b, sleep and weight without chat (23 Dec; you approved the three defaults; `api/body_routes.py`, rules 1.55.0). `PUT /log/weight/{id}` (25 to 350 kg, kind always asked) and
+  `PUT /log/sleep/{id}` (0 to 16 h), today and the 6 days before. One a day of each kind, chat's included; a second is refused and names the first. The dashboard sends `latest` weight (none in supportive mode).
+  **Two bugs fixed, both shown by a failing test first:** a later "energy 4" hid a short night, so the day counted as green; and soreness told before 5:30 am in India counted for the day before.
+  Checked: 34 new tests (3290 in all), lint, 29 deliberate breaks (28 caught; the other removes one of two supportive-mode checks for the latest weight, which changes nothing). Live over the API: save, resend, second weight refused, replace, latest weight, sleep, limits, supportive mode.
 - Frontend slice 3a, the Progress card (23 Dec; `components/ProgressCard.tsx`, last on Today; no backend change). The weight trend to one decimal ("Falling about 0.6% a week", "About level"), or
   what a trend still needs, and the latest waist. Supportive mode: the waist only. A state it doesn't know: "Update needed". Checked: 26 new tests, type check, build, 3256 backend tests,
   17 deliberate breaks all caught. Live with made-up users: no readings, too few, and a falling trend with a waist at phone width; the trend at desktop width; supportive mode. Tests only: rising, level,
@@ -557,8 +561,9 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
    **Brand-switch slice, once Chiranjeet signs off:** apply `docs/ui-spec-canvas-2026-12-23.md`, self-host Anek Latin (no third-party font requests), and remove the
    automatic system dark mode on everyday pages. Screens not on the canvas (sign-in, Previous and Next, the delete question, "no answer") need a design first.
 8. **Frontend slice 3a, the Progress card:** built 23 Dec (Built & Working). Then, one slice each:
-   - **Backend: log sleep and weight without chat.** Only chat and sign-up can record them now. Also send the latest weight, which the canvas shows on Today.
-   - **Readiness card.** Needs the slice above, and "nothing told yet" kept apart from green (the rules give green when nothing was told).
+   - **Backend slice 3b, log sleep and weight without chat:** built 23 Dec (Built & Working).
+   - **Browser forms for sleep and weight**, and the latest weight on the Progress card. "Already logged" asks before it replaces.
+   - **Readiness card.** Work readiness out when asked (the stored one is chat's and goes stale), take energy, stress and broken sleep too, and keep "nothing told yet" apart from green (the rules give green when nothing was told).
    - **Coach note card.** First the server must hide chat's older training advice during a hold and give words for `SESSION_REVIEW`.
    **After that:** the workout logger with offline sets, onboarding with sign-up, and chat.
    The Week card with the weekly review and same-day Undo come later.

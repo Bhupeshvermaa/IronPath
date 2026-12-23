@@ -784,6 +784,10 @@ async def dashboard(user: UUID = Depends(current_user), d: Deps = Depends(deps))
             "AND NOT ($2 AND domain = 'nutrition') ORDER BY valid_from DESC, id DESC LIMIT 1", user, u["supportive"])
         paused = rec is not None and rec["rec_type"] == "session_review" and await workout_targets.blocked_now(conn, user)
         series = {} if u["supportive"] else await weight_points(conn, user, u["today"])
+        latest = None if u["supportive"] else await conn.fetchrow(      # of the series the trend follows, else the newest of any
+            "SELECT id, value, unit, series, local_date FROM measurements WHERE user_id = $1 AND voided_at IS NULL "
+            "AND metric = 'body_weight' ORDER BY (series::text IS NOT DISTINCT FROM $2) DESC, measured_at DESC, id DESC LIMIT 1",
+            user, progress.pick_series(series))
         waist = await conn.fetchrow(
             "SELECT id, value, unit, local_date FROM measurements WHERE user_id = $1 AND voided_at IS NULL "
             "AND metric = 'waist' ORDER BY local_date DESC, measured_at DESC, id DESC LIMIT 1", user)
@@ -810,11 +814,11 @@ async def dashboard(user: UUID = Depends(current_user), d: Deps = Depends(deps))
                       "based_on": [str(b) for b in rec["based_on"]]}
     return {"local_date": u["today"].isoformat(),
             "cards": {"safety": safety, "readiness": readiness, "today": today, "coach_note": coach_note, "food": food,
-                      "progress": _progress_card(series, waist, u["today"], u["supportive"])}}
+                      "progress": _progress_card(series, latest, waist, u["today"], u["supportive"])}}
 
 
-def _progress_card(series: dict[str, list], waist: Any, today: Any, supportive: bool) -> dict[str, Any]:
-    """Weight trend for the series S5 follows (progress.pick_series), and the latest waist. The trend is
+def _progress_card(series: dict[str, list], latest: Any, waist: Any, today: Any, supportive: bool) -> dict[str, Any]:
+    """Weight trend for the series S5 follows (progress.pick_series), and the latest weight and waist. The trend is
     derived on the fly, never stored, so its kind is DERIVED and it has no ref. Supportive nutrition mode
     withholds the weight trend (retrieve.py keeps it out of the packet too); waist still shows."""
     weight: dict[str, Any]
@@ -834,6 +838,8 @@ def _progress_card(series: dict[str, list], waist: Any, today: Any, supportive: 
                   "days_needed": progress.RULES["min_span_days"],
                   "trend": {"value": t.rate_pct_per_week, "unit": "%/week", "kind": "DERIVED", "ref": None,
                             "as_of": max(d for d, _ in points).isoformat()} if t.status == "ok" else None}
+    weight["latest"] = {**_value(float(latest["value"]), "FACT", latest["id"], latest["local_date"]), "unit": latest["unit"],
+                        "series": latest["series"]} if latest and not supportive else None
     return {"weight": weight,
             "waist": {**_value(float(waist["value"]), "FACT", waist["id"], waist["local_date"]),
                       "unit": waist["unit"]} if waist else None}

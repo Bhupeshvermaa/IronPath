@@ -128,7 +128,9 @@ class Settings:
     # 1.51.0: the day's food total (domain/nutrition_day.py): the ranges, uncounted foods, what is left of today's target
     # 1.52.0: saved meals and copying a meal: their names read for red flags and eating cues, assumed amounts stay assumed
     # 1.53.0: a maintenance target (no planned deficit or surplus) rounds up, never under the TDEE estimate
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.53.0"))
+    # 1.55.0: today's readiness reads the newest value of each (sleep, energy, stress) and soreness by the user's own day.
+    #         (1.54.0 is the parked Groq branch's.)
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.55.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))

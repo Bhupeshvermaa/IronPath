@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
-from .api import auth_routes, cardio_routes, nutrition_routes, plan_routes, saved_meal_routes, workout_routes
+from .api import auth_routes, body_routes, cardio_routes, nutrition_routes, plan_routes, saved_meal_routes, workout_routes
 from . import auth, dev
 from .api.routes import drain_turns, router
 from .auth import AuthDeps, make_sender, pepper_bytes, startup_problems
@@ -115,4 +115,5 @@ app.include_router(cardio_routes.router)     # before the workout routes: /worko
 app.include_router(workout_routes.router)
 app.include_router(nutrition_routes.router)
 app.include_router(saved_meal_routes.router)
+app.include_router(body_routes.router)
 app.include_router(dev.router)       # a 404 unless dev sign-in is on
