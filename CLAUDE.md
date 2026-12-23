@@ -279,8 +279,8 @@ guarantees.
   is a new id with `replaces_id`; `DELETE /facts/...` removes. One weight a day of each kind and one night a day, chat's rows included: a second is a 409 `already_logged` with the first, never a silent
   replacement. The kind is the user's answer, never read from the clock. Never blocked; the answer is the entry alone, and in supportive mode a refusal leaves the earlier kg out and the dashboard sends no
   `latest` weight. An edited night keeps the energy and stress told with it, unless they were told again since. A row in `tests/test_body_log.py` for every change.
-- **Today's readiness reads the newest value of each** (23 Dec, rules 1.55.0; `retrieve.today_recovery`): never one row, or "energy 4" told later hides a 4 h night. Soreness counts by the user's own day. The stored
-  readiness estimate is still written by chat only, so it is not updated by a form entry: the readiness card must not show it as today's.
+- **Today's readiness reads the newest value of each** (23 Dec, rules 1.55.0; `retrieve.today_recovery`): never one row, or "energy 4" told later hides a 4 h night. Soreness counts by the user's own day. `recovery.of_day()` is
+  the one way chat, the logger and the dashboard get the level. The estimate chat stores is only a record of what it used: never show it as today's.
 - **CORS and `IRONPATH_ENV`** (decided 23 Dec): origins come from `config.cors_origins()`, never a wildcard and never with credentials. Read the environment
   name only through `config.environment_name()`.
 - **The frontend shows, it never decides** (decided 23 Dec; `frontend/`): no figure or health rule is worked out there. A state it does not know shows
@@ -300,6 +300,9 @@ guarantees.
   "a saved meal" and never sends the real one. Such a food is left out of the form and said, and such a meal can't be edited: storing the stand-in would lose the name the allergy
   and danger checks read. If `meals.PRIVATE_FOOD` or `PRIVATE_MEAL` changes, change it there too. A new meal saved under a name while it is logged is linked to it (`saved_meal_id`), so a
   red-flag name adds its hold on logging; saving alone adds none, so nothing there may say training is paused. Saved meals are logged on today only.
+- **The readiness card never gives an all-clear it can't back** (decided 24 Dec; `routes._readiness_card`, `frontend/components/ReadinessCard.tsx`). Worked out on each load. Nothing told is `check_in`, though the rules call it green.
+  `told_only` shows facts and no verdict: training blocked or the profile incomplete (either way), or green with an active pain or something low the rules do not count († `recovery.low_but_not_counted`: sleep quality 2 or less,
+  broken sleep, stress 4 or more). Never "you can train", never a colour. "Fewer sets" only while a session is left (`lighter_session`). A new reason code needs its words there. A row in `tests/test_body_log.py` for every change.
 - **Sleep and weight in the browser** (decided 24 Dec; `frontend/app/log`, `GET /log/day`, `lib/useSend.ts`). The server lists a day's entries (chat's too) with the limits; no kg in supportive mode, so an edit starts
   empty. The kind is never preselected. "Already logged" asks; "Keep it" stands where Save was. No answer: only the same request may go again. An edit onto a taken kind is refused, never a replacement. Removing a night
   names what goes with it (`told_with`). A tab left open overnight loads the new day when it is looked at again. Page tests there fail on any React warning.
@@ -340,7 +343,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 3293 passing when both are set. From midnight to about 1 am in India four workout tests fail (their session began yesterday): run them later.
+  Expect 3307 passing when both are set. From midnight to about 1 am in India four workout tests fail (their session began yesterday): run them later.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -363,7 +366,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 264), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 284), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)
@@ -412,7 +415,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (readiness and coach note cards, workout logger, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (the coach note card, energy and stress forms, workout logger, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until

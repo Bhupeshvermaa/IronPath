@@ -45,7 +45,16 @@ export type Progress = {
   waist: { value: number; unit: string; as_of: string } | null;
 };
 
-export type Dashboard = { local_date: string; cards: { safety: Safety | null; today: Today; food: Food; progress?: Progress } };
+// Worked out when asked, from today's facts alone. told_only: facts and no verdict. lighter_session: today's targets are lighter for it.
+type Told<T> = { value: T; ref: string } | null;
+export type Readiness = {
+  state: string;
+  told: { sleep_hours: Told<number>; sleep_quality: Told<number>; sleep_fragmented: Told<boolean>; energy: Told<number>; stress: Told<number>; max_soreness: Told<number> };
+  estimate: { value: { level: string; reasons: string[] } } | null;
+  lighter_session: boolean;
+};
+
+export type Dashboard = { local_date: string; cards: { safety: Safety | null; readiness?: Readiness; today: Today; food: Food; progress?: Progress } };
 
 // ---------- sleep and weight (backend/app/api/body_routes.py) ----------
 /** told_with: what was told in the same entry, which goes with it when it is removed. */

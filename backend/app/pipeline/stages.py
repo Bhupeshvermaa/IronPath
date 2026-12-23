@@ -1084,10 +1084,7 @@ async def s5_compute(conn: asyncpg.Connection, user_id: UUID, today: date, exper
     streak = 0
     if session_id is not None:
         progs, streak = await _session_progressions(conn, user_id, session_id, experience or "beginner", in_deficit)
-    ready = recovery.readiness(recovery.RecoveryInputs(
-        sleep_hours=float(rec["sleep_hours"]) if rec.get("sleep_hours") is not None else None,
-        sleep_fragmented=rec.get("sleep_fragmented"), energy=rec.get("energy"), stress=rec.get("stress"),
-        max_soreness_planned_muscles=rec.get("max_soreness"), volume_drop_streak=streak))
+    ready = recovery.of_day(rec, streak)
     if session_id is not None and ready.level is not Readiness.GREEN:
         progs = [training.Progression(Decision.MAINTAIN, ("READINESS_NOT_GREEN",), p.next_target) for p in progs]
     series = await weight_points(conn, user_id, today)

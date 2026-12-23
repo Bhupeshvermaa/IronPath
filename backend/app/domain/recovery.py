@@ -51,6 +51,21 @@ def readiness(x: RecoveryInputs) -> ReadinessResult:
     return ReadinessResult(Readiness.GREEN, ())
 
 
+def of_day(rec: dict[str, Any], volume_drop_streak: int = 0) -> ReadinessResult:
+    """Readiness from what was told on one day (retrieve.today_recovery): the one way chat, the logger and the dashboard get it."""
+    return readiness(RecoveryInputs(
+        sleep_hours=float(rec["sleep_hours"]) if rec.get("sleep_hours") is not None else None,
+        sleep_fragmented=rec.get("sleep_fragmented"), energy=rec.get("energy"), stress=rec.get("stress"),
+        max_soreness_planned_muscles=rec.get("max_soreness"), volume_drop_streak=volume_drop_streak))
+
+
+def low_but_not_counted(rec: dict[str, Any]) -> bool:
+    """Something low was told that the rules do not count by itself: poor or broken sleep, or high stress with enough hours.
+    The level stays green, but nobody may then be told that nothing suggests an easier day."""
+    quality, stress = rec.get("sleep_quality"), rec.get("stress")
+    return bool(rec.get("sleep_fragmented")) or (quality is not None and quality <= 2) or (stress is not None and stress >= 4)
+
+
 def recovery_day_suggested(last_levels: list[Readiness]) -> bool:
     """Two yellow days in a row suggest a recovery day."""
     return len(last_levels) >= 2 and all(l is Readiness.YELLOW for l in last_levels[:2])

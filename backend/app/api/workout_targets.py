@@ -58,11 +58,7 @@ async def context(conn, user: UUID, today: date) -> Context:
     rows = await _exercises(conn)
     # pain alone: every kit and level, so an exercise the plan chose is ruled out here only by the user's pain
     allowed = set() if blocked else {e.id for e in library.allowed(rows, frozenset(library.EQUIPMENT), library.LEVELS[-1], f.pain)}
-    rec = await today_recovery(conn, user, today)
-    ready = recovery.readiness(recovery.RecoveryInputs(
-        sleep_hours=float(rec["sleep_hours"]) if rec.get("sleep_hours") is not None else None,
-        sleep_fragmented=rec.get("sleep_fragmented"), energy=rec.get("energy"), stress=rec.get("stress"),
-        max_soreness_planned_muscles=rec.get("max_soreness"), volume_drop_streak=0)).level
+    ready = recovery.of_day(await today_recovery(conn, user, today)).level
     health = await read_facts(conn, user)
     hf = health.facts if health else None
     cautious = hf is None or hf.parq_yes or bool(hf.medical & MEDICAL_CONSTRAINTS)        # unknown health: careful

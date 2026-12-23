@@ -39,10 +39,7 @@ async def told(u, minutes_ago=0, ago=0, **cols):
 
 async def level(u):
     async with user_tx(u.db.api, u.uid) as c:
-        r = await today_recovery(c, u.uid, day())
-    return recovery.readiness(recovery.RecoveryInputs(
-        sleep_hours=float(r["sleep_hours"]) if r.get("sleep_hours") is not None else None, sleep_fragmented=r.get("sleep_fragmented"),
-        energy=r.get("energy"), stress=r.get("stress"), max_soreness_planned_muscles=r.get("max_soreness")))
+        return recovery.of_day(await today_recovery(c, u.uid, day()))
 
 
 # ---------- the day's readiness ----------
@@ -305,7 +302,7 @@ async def test_a_logged_short_night_reaches_the_workout_logger_and_the_dashboard
     u = await user()
     s = await put(u, "sleep", night(4))
     card = (await u.get("/api/v1/dashboard"))["cards"]["readiness"]
-    assert (card["sleep_hours"]["value"], card["sleep_hours"]["ref"]) == (4, s["id"])
+    assert (card["told"]["sleep_hours"]["value"], card["told"]["sleep_hours"]["ref"]) == (4, s["id"])
     from app.api.workout_targets import context
     async with user_tx(u.db.api, u.uid) as c:
         assert (await context(c, u.uid, day())).readiness is Readiness.YELLOW
@@ -346,6 +343,134 @@ async def test_the_dashboard_sends_the_latest_weight_of_the_trends_series(user):
     newest = await put(u, "weight", kg(71.2, ago=4))
     await put(u, "weight", kg(73, "post_workout", ago=1))
     assert ((await progress(u))["latest"]["ref"], (await progress(u))["series"]) == (newest["id"], "morning_fasted")
+
+
+# ---------- the readiness card ----------
+async def ready_card(u):
+    """The card, after checking that its verdict is the one the workout logger and chat work with."""
+    from app.api.workout_targets import context
+    from app.pipeline.stages import s5_compute
+    card = (await u.get("/api/v1/dashboard"))["cards"]["readiness"]
+    async with user_tx(u.db.api, u.uid) as c:
+        levels = {(await context(c, u.uid, day())).readiness.value, (await s5_compute(c, u.uid, day(), "beginner")).readiness.level.value}
+    if card["state"] == "ready":
+        assert levels == {card["estimate"]["value"]["level"]} and (card["estimate"]["kind"], card["estimate"]["ref"]) == ("EST", None)
+    else:
+        assert card["estimate"] is None and card["lighter_session"] is False
+    return card
+
+
+async def sore(u, score, kind="doms", region="quads"):
+    async with user_tx(u.db.api, u.uid) as c:
+        return await c.fetchval("INSERT INTO symptom_reports (user_id, reported_at, kind, body_region, intensity, capture_method) "
+                                "VALUES ($1,now(),$2,$3,$4,'form') RETURNING id", u.uid, kind, region, score)
+
+
+async def test_silence_is_not_green(user):
+    u = await user()
+    await told(u, ago=1, sleep_hours=4)                                   # yesterday's says nothing about today
+    card = await ready_card(u)
+    assert card["state"] == "check_in" and set(card["told"].values()) == {None}
+    await told(u, 5, energy=4)
+    card = await ready_card(u)
+    assert (card["state"], card["estimate"]["value"]) == ("ready", {"level": "green", "reasons": []})
+    assert [k for k, v in card["told"].items() if v] == ["energy"]
+
+
+async def test_a_logged_night_changes_the_card_at_once_and_names_every_fact(user):
+    u = await user()
+    e = await told(u, 60, energy=4, stress=2)
+    s = await put(u, "sleep", night(5.5))
+    m = await sore(u, 7)
+    await sore(u, 3, region="calves")
+    card = await ready_card(u)
+    assert card["estimate"]["value"] == {"level": "yellow", "reasons": ["SLEEP_LT_6H", "SORE_PLANNED_MUSCLE"]} and card["lighter_session"] is True
+    assert {k: (v["value"], v["kind"], v["ref"], v["as_of"]) for k, v in card["told"].items() if v} == {
+        "sleep_hours": (5.5, "FACT", s["id"], day().isoformat()), "energy": (4, "FACT", str(e), day().isoformat()),
+        "stress": (2, "FACT", str(e), day().isoformat()), "max_soreness": (7, "FACT", str(m), day().isoformat())}
+    await put(u, "sleep", night(8, replaces_id=s["id"]))
+    async with user_tx(u.db.api, u.uid) as c:
+        await c.execute("UPDATE symptom_reports SET voided_at = now() WHERE id = $1", m)
+    card = await ready_card(u)
+    assert (card["estimate"]["value"]["level"], card["lighter_session"], card["told"]["max_soreness"]["value"]) == ("green", False, 3)
+
+
+@pytest.mark.parametrize("low", [{"sleep_quality": 2}, {"sleep_quality": 4, "sleep_fragmented": True}, {"stress": 4}])
+async def test_no_all_clear_when_something_low_is_not_counted_by_the_rules(user, low):
+    u = await user()
+    await told(u, 5, sleep_hours=8, **low)
+    assert (await ready_card(u))["state"] == "told_only"
+    await told(u, 1, energy=1)                                            # an easier day is still said
+    assert (await ready_card(u))["estimate"]["value"]["reasons"] == ["LOW_ENERGY"]
+
+
+async def test_every_value_told_reaches_the_verdict(user):
+    u = await user()
+    await told(u, 9, sleep_hours=6.5, stress=4)
+    assert (await ready_card(u))["estimate"]["value"]["reasons"] == ["HIGH_STRESS_SHORT_SLEEP"]
+    await told(u, 5, sleep_fragmented=True, energy=2)
+    await sore(u, 6)
+    assert (await ready_card(u))["estimate"]["value"]["reasons"] == [
+        "FRAGMENTED_SLEEP_LT_7H", "LOW_ENERGY", "SORE_PLANNED_MUSCLE", "HIGH_STRESS_SHORT_SLEEP"]
+
+
+async def test_the_edges_of_what_is_low(user):
+    u = await user()
+    await told(u, 5, sleep_hours=6, sleep_quality=3, sleep_fragmented=False, energy=3, stress=3)
+    card = await ready_card(u)
+    assert card["state"] == "ready" and card["told"]["sleep_fragmented"]["value"] is False
+
+
+async def test_no_all_clear_with_an_active_pain(user):
+    u = await user()
+    await told(u, 5, sleep_hours=8)
+    p = await sore(u, 5, "pain", "knee")
+    assert (await ready_card(u))["state"] == "told_only"
+    await told(u, 1, energy=2)
+    assert (await ready_card(u))["state"] == "ready"                      # an easier day is still said
+    await told(u, 0, energy=4)
+    async with user_tx(u.db.api, u.uid) as c:
+        await c.execute("UPDATE symptom_reports SET voided_at = now() WHERE id = $1", p)
+    assert (await ready_card(u))["estimate"]["value"]["level"] == "green"
+
+
+@pytest.mark.parametrize("why", ["safety_hold", "parq_positive", "pregnancy", "no_profile", "no_safe_exercises"])
+async def test_no_verdict_either_way_while_training_is_blocked(user, why):
+    u = await user()
+    await told(u, 5, sleep_hours=8)
+    if why == "safety_hold":
+        async with user_tx(u.db.engine, u.uid) as c:
+            ev = await c.fetchval("INSERT INTO coaching_events (user_id, trigger_type, safety_level, primary_decision, domain_decisions, "
+                                  "context_hash, prompt_version, engine_version, rules_version) "
+                                  "VALUES ($1,'chat','red','escalate','[]','x','t','t','t') RETURNING id", u.uid)
+            await c.execute("INSERT INTO movement_restrictions (user_id, restriction, reason_code, event_id, status) "
+                            "VALUES ($1,'safety_hold','S1_CHEST_PAIN',$2,'active')", u.uid, ev)
+    else:
+        async with user_tx(u.db.api, u.uid) as c:
+            if why == "no_profile":
+                await c.execute("UPDATE profile_facts SET voided_at = now() WHERE attribute = 'parq_answers'")
+            elif why == "no_safe_exercises":
+                await sore(u, 5, "pain", "shin")
+            else:
+                await c.execute("INSERT INTO health_constraints (user_id, constraint_type, description_enc, status, capture_method) "
+                                "VALUES ($1,$2,$3,'active','form')", u.uid, why, b"x")
+    assert (await ready_card(u))["state"] == "told_only"
+    await told(u, 1, energy=1)
+    card = await ready_card(u)
+    assert card["state"] == "told_only" and card["told"]["energy"]["value"] == 1
+
+
+async def test_lighter_targets_are_only_named_while_a_session_is_left(user):
+    from .test_workout_logger import started
+    u = await user()
+    await told(u, 5, sleep_hours=4)
+    assert (await ready_card(u))["lighter_session"] is True
+    await started(u, started_at=wl.now())
+    assert (await ready_card(u))["lighter_session"] is True               # open: its targets are the lighter ones
+    async with user_tx(u.db.api, u.uid) as c:
+        await c.execute("UPDATE workout_sessions SET status = 'completed', ended_at = now()")
+    card = await ready_card(u)
+    assert (card["state"], card["lighter_session"]) == ("ready", False)
 
 
 # ---------- a day's entries ----------

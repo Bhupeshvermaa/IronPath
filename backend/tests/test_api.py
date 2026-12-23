@@ -259,7 +259,8 @@ async def test_dashboard_safety_banner_and_readiness(db, redis, settings):
         async with user_tx(db.api, uid) as c:
             today = await c.fetchval("SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date")
         assert body == {"local_date": today.isoformat(), "cards": {
-            "safety": None, "readiness": {"state": "check_in", "estimate": None, "sleep_hours": None},
+            "safety": None, "readiness": {"state": "check_in", "estimate": None, "lighter_session": False,
+                                           "told": dict.fromkeys(("sleep_hours", "sleep_quality", "sleep_fragmented", "energy", "stress", "max_soreness"))},
             "today": {"state": "not_started", "blocked": None, "notes": ["Start your plan first."], "planned": None, "open_session": None},
             "coach_note": {"state": "empty", "recommendation": None, "based_on": []},
             "food": {"state": "empty", "meals_logged": 0, "estimated": None, "uncounted_count": 0, "target_state": "not_started",
@@ -280,8 +281,7 @@ async def test_dashboard_safety_banner_and_readiness(db, redis, settings):
             await c.fetchval(restrict, uid, "squat", "avoid", "PAIN_KNEE", ev, "active")           # not a hold
             est = ("INSERT INTO estimates (user_id, estimate_type, value_json, method, method_version, inputs, computed_at) "
                    "VALUES ($1,'readiness',$2,'readiness_rules','t','{}', now() - $3::interval) RETURNING id")
-            await c.fetchval(est, uid, {"level": "red", "reasons": ["SAFETY_RED"]}, timedelta(days=2))       # not today
-            ready = await c.fetchval(est, uid, {"level": "yellow", "reasons": ["SLEEP_LT_6H"]}, timedelta(0))
+            await c.fetchval(est, uid, {"level": "yellow", "reasons": ["SLEEP_LT_6H"]}, timedelta(0))        # chat's record: never shown
         async with user_tx(db.api, uid) as c:
             sleep = await c.fetchval(
                 "INSERT INTO recovery_logs (user_id, local_date, sleep_hours, capture_method) "
@@ -292,13 +292,11 @@ async def test_dashboard_safety_banner_and_readiness(db, redis, settings):
             ("S1_CHEST_PAIN", "REC", str(hold))]
         assert cards["safety"]["emergency_number"] == "112"
         r = cards["readiness"]
-        assert r["state"] == "ready"
-        assert (r["estimate"]["value"], r["estimate"]["kind"], r["estimate"]["ref"]) == (
-            {"level": "yellow", "reasons": ["SLEEP_LT_6H"]}, "EST", str(ready))
-        assert r["sleep_hours"] == {"value": 4.5, "kind": "FACT", "ref": str(sleep), "as_of": today.isoformat()}
+        assert (r["state"], r["estimate"], r["lighter_session"]) == ("told_only", None, False)      # no verdict during a hold
+        assert r["told"]["sleep_hours"] == {"value": 4.5, "kind": "FACT", "ref": str(sleep), "as_of": today.isoformat()}
 
         assert (await client.delete(f"/api/v1/facts/recovery_logs/{sleep}", headers=h)).status_code == 204
-        assert (await client.get("/api/v1/dashboard", headers=h)).json()["cards"]["readiness"]["sleep_hours"] is None
+        assert (await client.get("/api/v1/dashboard", headers=h)).json()["cards"]["readiness"]["state"] == "check_in"
         assert (await client.get("/api/v1/dashboard")).status_code == 401
 
 

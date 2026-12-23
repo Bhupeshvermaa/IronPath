@@ -1,6 +1,6 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
-import type { CountedDay, CountedFood, Dashboard, DayFood, FoodSearch, LogItem, LogMeal, Progress, Today } from "../lib/types";
+import type { CountedDay, CountedFood, Dashboard, DayFood, FoodSearch, LogItem, LogMeal, Progress, Readiness, Today } from "../lib/types";
 
 export const SESSION = { token: "tok-1", expires_at: "2999-01-01T00:00:00Z" };
 export const router = { replace: vi.fn(), push: vi.fn() };
@@ -50,8 +50,15 @@ export const weight = (over: Partial<Progress["weight"]> = {}): Progress["weight
 });
 export const WAIST = { value: 88, unit: "cm", as_of: "2026-12-19" };
 
+/** told: only what was told, such as { sleep_hours: 7.5 }. */
+export const ready = (told: Record<string, number | boolean> = {}, over: Partial<Readiness> = {}): Readiness => ({
+  state: "ready", estimate: { value: { level: "green", reasons: [] } }, lighter_session: false, ...over,
+  told: Object.fromEntries(["sleep_hours", "sleep_quality", "sleep_fragmented", "energy", "stress", "max_soreness"]
+    .map((k) => [k, k in told ? { value: told[k], ref: "r" } : null])) as Readiness["told"],
+});
+
 export const board = (cards: Partial<Dashboard["cards"]> = {}): Dashboard => ({
-  local_date: "2026-12-23", cards: { safety: null, today: today(), food: food(), progress: { weight: weight(), waist: WAIST }, ...cards },
+  local_date: "2026-12-23", cards: { safety: null, readiness: ready({ sleep_hours: 7.5 }), today: today(), food: food(), progress: { weight: weight(), waist: WAIST }, ...cards },
 });
 
 // ---------- meals ----------

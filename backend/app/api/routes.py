@@ -15,12 +15,14 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from ..auth import token_hash
 from ..db import user_tx
-from ..domain import diet, eating, health, library, meals, progress, safety, supplements
+from ..domain import diet, eating, health, library, meals, progress, recovery, safety, supplements
+from ..domain.types import Readiness
 from .auth_routes import NO_USER, bearer
 from ..lock import LockBusy
 from ..pipeline.orchestrator import Deps, RetryExtractionFailed, emit_error, error_status_emitted, run_chat_turn
 from ..pipeline.plan_facts import ENERGY_ESTIMATES, Shown, profile_value_ok, started_target, without_macros
-from ..pipeline.retrieve import meal_foods, weight_points
+from ..pipeline.retrieve import meal_foods, today_recovery, weight_points
+from ..pipeline.stages import active_pain
 
 log = logging.getLogger("ironpath")
 router = APIRouter(prefix="/api/v1")
@@ -767,14 +769,6 @@ async def dashboard(user: UUID = Depends(current_user), d: Deps = Depends(deps))
             "JOIN coaching_events e ON e.id = r.event_id "
             "WHERE r.user_id = $1 AND r.status = 'active' AND r.restriction = 'safety_hold' "
             "ORDER BY e.occurred_at, r.id", user)
-        est = await conn.fetchrow(
-            "SELECT id, value_json, computed_at FROM estimates WHERE user_id = $1 AND estimate_type = 'readiness' "
-            "AND superseded_by IS NULL AND (computed_at AT TIME ZONE $2)::date = $3 "
-            "ORDER BY computed_at DESC, id DESC LIMIT 1", user, u["timezone"], u["today"])
-        sleep = await conn.fetchrow(
-            "SELECT id, sleep_hours, local_date FROM recovery_logs WHERE user_id = $1 AND voided_at IS NULL "
-            "AND local_date = $2 AND sleep_hours IS NOT NULL ORDER BY recorded_at DESC, id DESC LIMIT 1",
-            user, u["today"])
         # Coach note: the latest recommendation still open (proposed) or in force (active) and not past its
         # end. Supportive nutrition mode shows no nutrition recommendation (no calorie figures, spec §1B).
         rec = await conn.fetchrow(
@@ -792,17 +786,16 @@ async def dashboard(user: UUID = Depends(current_user), d: Deps = Depends(deps))
             "SELECT id, value, unit, local_date FROM measurements WHERE user_id = $1 AND voided_at IS NULL "
             "AND metric = 'waist' ORDER BY local_date DESC, measured_at DESC, id DESC LIMIT 1", user)
         today = await workout_routes.today_card(conn, user)
+        # never a verdict while training is blocked (S6 says the same: no word about readiness during a hold)
+        blocked = today["blocked"] is not None or await workout_targets.blocked_now(conn, user)
+        readiness = _readiness_card(await today_recovery(conn, user, u["today"]), u["today"], blocked=blocked,
+                                    in_pain=bool(await active_pain(conn, user)), session_left=today["state"] in ("ready", "in_progress"))
         food = await nutrition_routes.food_card(conn, user, d)
     safety = None
     if holds:
         safety = {"holds": [_value({"pattern": h["pattern"], "reason_code": h["reason_code"]}, "REC", h["id"],
                                    h["occurred_at"]) for h in holds],
                   "emergency_number": d.emergency_number}
-    readiness = {
-        "state": "ready" if est else "check_in",          # check_in: "How did you sleep?" quick inputs
-        "estimate": _value(est["value_json"], "EST", est["id"], est["computed_at"]) if est else None,
-        "sleep_hours": _value(float(sleep["sleep_hours"]), "FACT", sleep["id"], sleep["local_date"]) if sleep else None,
-    }
     coach_note = {"state": "empty", "recommendation": None, "based_on": []}   # "Log your first session…"
     if rec and rec["rec_type"] == "session_review":       # its targets for next time are hidden once training is blocked
         rec = {**rec, "payload": workout_targets.shown_review(rec["payload"], paused)}
@@ -815,6 +808,30 @@ async def dashboard(user: UUID = Depends(current_user), d: Deps = Depends(deps))
     return {"local_date": u["today"].isoformat(),
             "cards": {"safety": safety, "readiness": readiness, "today": today, "coach_note": coach_note, "food": food,
                       "progress": _progress_card(series, latest, waist, u["today"], u["supportive"])}}
+
+
+TOLD = ("sleep_hours", "sleep_quality", "sleep_fragmented", "energy", "stress", "max_soreness")
+
+
+def _readiness_card(rec: dict[str, Any], day: Any, *, blocked: bool, in_pain: bool, session_left: bool) -> dict[str, Any]:
+    """Readiness worked out now from today's facts, by the rule chat and the logger use (recovery.of_day); the estimate chat
+    stores is only a record of what it used, and does not know a night logged since. States: check_in (nothing told today,
+    which the rules call green), told_only (facts and no verdict: training is blocked, or it would be green while a pain
+    is active or something low was told that the rules do not count), ready. lighter_session: today's targets are lighter
+    for it (training.held_target)."""
+    told = {k: _value(float(rec[k]) if k == "sleep_hours" else rec[k], "FACT", rec[f"{k}_id"], day) if rec[k] is not None else None
+            for k in TOLD}
+    r = recovery.of_day(rec)
+    green = r.level is Readiness.GREEN
+    if not any(told.values()):
+        state = "check_in"
+    elif blocked or (green and (in_pain or recovery.low_but_not_counted(rec))):
+        state = "told_only"
+    else:
+        state = "ready"
+    shown = state == "ready"
+    return {"state": state, "told": told, "lighter_session": shown and not green and session_left,
+            "estimate": {"value": r.as_estimate_json(), "kind": "EST", "ref": None, "as_of": day.isoformat()} if shown else None}
 
 
 def _progress_card(series: dict[str, list], latest: Any, waist: Any, today: Any, supportive: bool) -> dict[str, Any]:

@@ -107,7 +107,7 @@ describe("Today", () => {
     render(<StrictMode><TodayPage /></StrictMode>);
     await screen.findByText("Full body B");
     expect(text()).toMatch(/Wednesday,? 23 December/);
-    expect([...document.querySelectorAll("section")].map((s) => s.getAttribute("aria-label"))).toEqual(["Safety", "Today's session", "Food today", "Progress"]);
+    expect([...document.querySelectorAll("section")].map((s) => s.getAttribute("aria-label"))).toEqual(["Safety", "Readiness", "Today's session", "Food today", "Progress"]);
     expect(screen.getByRole("link", { name: "Open food" }).getAttribute("href")).toBe("/food");
     expect(screen.getByRole("link", { name: "Today" }).getAttribute("aria-current")).toBe("page");
     expect(spy.mock.calls[0][1]).toMatchObject({ headers: { Authorization: "Bearer tok-1" }, credentials: "omit", cache: "no-store" });

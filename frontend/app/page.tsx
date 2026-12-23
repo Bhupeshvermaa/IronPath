@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FoodCard } from "../components/FoodCard";
 import { ProgressCard } from "../components/ProgressCard";
+import { ReadinessCard } from "../components/ReadinessCard";
 import { SafetyBanner } from "../components/SafetyBanner";
 import { Shell } from "../components/Shell";
 import { TodayCard } from "../components/TodayCard";
@@ -18,6 +19,7 @@ export default function TodayPage() {
       {data && (
         <div className={css.cards}>
           {data.cards.safety && <SafetyBanner safety={data.cards.safety} />}
+          <ReadinessCard readiness={data.cards.readiness} />
           <TodayCard today={data.cards.today} />
           <FoodCard food={data.cards.food} href="/food" />
           <ProgressCard progress={data.cards.progress} today={data.local_date} />
