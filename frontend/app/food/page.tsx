@@ -1,22 +1,30 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback } from "react";
+import { DayNav } from "../../components/DayNav";
 import { FoodCard } from "../../components/FoodCard";
 import { MealItemCard } from "../../components/MealList";
 import { Shell } from "../../components/Shell";
-import { ApiError, day, deleteMeal, foodLogs } from "../../lib/api";
+import { ApiError, day, deleteMeal, foodLogs, timezone } from "../../lib/api";
+import { chosenDay } from "../../lib/day";
 import { cardOf, isSupportive } from "../../lib/meal";
 import { readSession } from "../../lib/session";
 import { useServer } from "../../lib/useServer";
 import css from "./page.module.css";
 
-async function readFood(token: string) {
-  const [today, logs] = await Promise.all([day(token), foodLogs(token)]);
-  return { today, logs };
+/** The server says which day is today; only then is it known whether the day asked for can be shown. */
+async function readFood(token: string, asked: string | null) {
+  const [now, tz] = await Promise.all([day(token), timezone(token)]);
+  const date = chosenDay(asked, now.date);
+  const [shown, logs] = await Promise.all([date === now.date ? now : day(token, date), foodLogs(token, date)]);
+  return { today: now.date, tz, shown, logs };
 }
 
-export default function FoodPage() {
-  const page = useServer(readFood);
+function FoodPage() {
+  const asked = useSearchParams().get("day");
+  const page = useServer(useCallback((token: string) => readFood(token, asked), [asked]));
   const { data } = page;
 
   /** Null when it is gone, also when it already was; else what to say. */
@@ -35,27 +43,33 @@ export default function FoodPage() {
   }
 
   return (
-    <Shell title="Food" day={data?.today.date} here="/food" page={page}>
+    <Shell title="Food" here="/food" page={page}>
       {data && (
         <div className={css.all}>
-          <Link className={css.add} href="/food/log">Log a meal</Link>
-          <FoodCard food={cardOf(data.today)} />
-          {"uncounted" in data.today && data.today.uncounted.length > 0 && (
+          <DayNav day={data.shown.date} today={data.today} />
+          <Link className={css.add} href={`/food/log?day=${data.shown.date}`}>Log a meal</Link>
+          <FoodCard food={cardOf(data.shown)} past={data.shown.date !== data.today} />
+          {"uncounted" in data.shown && data.shown.uncounted.length > 0 && (
             <>
               <h2 id="missed">Not counted</h2>
               <ul className={css.missed} aria-labelledby="missed">
-                {data.today.uncounted.map((u) => (
+                {data.shown.uncounted.map((u) => (
                   <li key={u.ref}>{u.name ?? "A meal"}<span>{u.why}</span></li>
                 ))}
               </ul>
             </>
           )}
-          {data.today.meals.length > 0 && <h2>Meals</h2>}
-          {data.today.meals.map((m) => (
-            <MealItemCard key={m.ref} meal={m} log={data.logs.find((l) => l.id === m.ref)} supportive={isSupportive(data.today)} remove={remove} />
+          {data.shown.meals.length > 0 && <h2>Meals</h2>}
+          {data.shown.meals.map((m) => (
+            <MealItemCard key={m.ref} meal={m} log={data.logs.find((l) => l.id === m.ref)} supportive={isSupportive(data.shown)}
+              day={data.shown.date} tz={data.tz} remove={remove} />
           ))}
         </div>
       )}
     </Shell>
   );
+}
+
+export default function Page() {
+  return <Suspense><FoodPage /></Suspense>;
 }

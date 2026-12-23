@@ -57,17 +57,31 @@ export async function dashboard(token: string): Promise<Dashboard> {
 
 const FIGURES = ["estimated", "uncounted", "target_state", "remaining", "notes"];
 
-/** Today's meals and totals. In supportive mode every field for figures is absent; only some absent is not an answer. */
-export async function day(token: string): Promise<Day> {
-  const got = (await call("GET", "/nutrition/day", { token })) as Partial<Day> | null;
+const onDay = (date?: string) => (date ? `?date=${date}` : "");
+
+/** The profile's timezone: which day a meal belongs to is decided there. */
+export async function timezone(token: string): Promise<string> {
+  const got = (await call("GET", "/me", { token })) as { timezone?: unknown } | null;
+  try {
+    if (typeof got?.timezone !== "string" || !got.timezone) throw new RangeError();
+    new Intl.DateTimeFormat("en", { timeZone: got.timezone });
+    return got.timezone;
+  } catch {
+    throw new UnreadableAnswer();
+  }
+}
+
+/** One day's meals and totals; without a date, today by the server's clock. In supportive mode every field for figures is absent; only some absent is not an answer. */
+export async function day(token: string, date?: string): Promise<Day> {
+  const got = (await call("GET", `/nutrition/day${onDay(date)}`, { token })) as Partial<Day> | null;
   const sent = got ? FIGURES.filter((k) => k in got).length : 0;
   if (typeof got?.date !== "string" || !Array.isArray(got.meals) || (sent !== 0 && sent !== FIGURES.length)) throw new UnreadableAnswer();
   return got as Day;
 }
 
-/** Today's meals with what editing needs. In supportive mode its names and notes can hold a figure the user typed: show day()'s. */
-export async function foodLogs(token: string): Promise<LogMeal[]> {
-  const got = (await call("GET", "/nutrition/food-logs", { token })) as { meals?: LogMeal[] } | null;
+/** One day's meals with what editing needs. In supportive mode its names and notes can hold a figure the user typed: show day()'s. */
+export async function foodLogs(token: string, date: string): Promise<LogMeal[]> {
+  const got = (await call("GET", `/nutrition/food-logs${onDay(date)}`, { token })) as { meals?: LogMeal[] } | null;
   if (!Array.isArray(got?.meals)) throw new UnreadableAnswer();
   return got.meals;
 }

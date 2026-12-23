@@ -4,36 +4,36 @@ import type { ReactNode } from "react";
 import css from "./card.module.css";
 import { UpdateNeeded } from "./UpdateNeeded";
 
-const TITLE = "Food today";
 const TARGET_STATES = ["all", "calories_only", "paused", "not_started"];
 const n = (x: number) => x.toLocaleString("en-IN");
 const about = (r: Range, unit: string) => `≈ ${n(r.value)} ${unit} (${n(r.low)} to ${n(r.high)})`;
 const meals = (count: number) => (count === 0 ? "No meals logged" : `${count} ${count === 1 ? "meal" : "meals"} logged`);
 const isSupportive = (f: Food): f is SupportiveFood => f.state === "supportive";
 
-/** href: where the card leads, on a page that is not already there. */
-export function FoodCard({ food, href }: { food: Food; href?: string }) {
+/** href: where the card leads, on a page that is not already there. past: an earlier day, which has no "what is left". */
+export function FoodCard({ food, href, past = false }: { food: Food; href?: string; past?: boolean }) {
+  const title = past ? "Food that day" : "Food today";
   const open = href && <Link className={css.open} href={href}>Open food</Link>;
   // First, and on its own: in supportive mode nothing about figures is ever looked at.
   if (isSupportive(food)) {
     return (
-      <section className={css.card} aria-label={TITLE}>
-        <h2>{TITLE}</h2>
+      <section className={css.card} aria-label={title}>
+        <h2>{title}</h2>
         <p className={css.main}>{meals(food.meals_logged)}</p>
         {open}
       </section>
     );
   }
-  if (!["logged", "empty"].includes(food.state) || !TARGET_STATES.includes(food.target_state)) return <UpdateNeeded title={TITLE} />;
-  return <Counted food={food} open={open} />;
+  if (!["logged", "empty"].includes(food.state) || !(past ? ["not_today"] : TARGET_STATES).includes(food.target_state)) return <UpdateNeeded title={title} />;
+  return <Counted title={title} food={food} open={open} />;
 }
 
-function Counted({ food, open }: { food: CountedFood; open: ReactNode }) {
+function Counted({ title, food, open }: { title: string; food: CountedFood; open: ReactNode }) {
   const { estimated: est, uncounted_count: missed, remaining } = food;
   const left = remaining && NUTRIENTS.flatMap((k) => (remaining[k] ? [{ k, ...remaining[k] }] : []));
   return (
-    <section className={css.card} aria-label={TITLE}>
-      <h2>{TITLE}</h2>
+    <section className={css.card} aria-label={title}>
+      <h2>{title}</h2>
       <p className={css.main}>{est ? about(est.kcal, "kcal") : meals(food.meals_logged)}</p>
       {est && (
         <>

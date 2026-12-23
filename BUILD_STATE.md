@@ -6,25 +6,26 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 ## Resume here (updated 23 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then propose Frontend slice 2b (earlier days first, then saved meals and copy) and wait for my go before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then propose Frontend slice 2b-2 (saved meals and copy) and wait for my go before writing any code.
 
-**Where we stopped.** Frontend slice 2, the Meal Logger, is built (no backend change, no new package): a Today | Food switch, `/food` with the day's total and
-meals, and `/food/log` to log or edit one. 106 frontend and 3256 backend tests pass; type check, build and lint are clean. Checked live with a made-up user.
-Dev database on migration 0031, rules 1.53.0, prompt 1.26. Next: slice 2b, on your go.
+**Where we stopped.** Frontend slice 2b-1, earlier days, is built (no backend change, no new package): Food has Previous and Next for today and the 6 days before it, and
+meals can be logged, edited and deleted on each. 124 frontend tests pass; type check and build are clean. Checked live with a made-up user.
+Dev database on migration 0031, prompt 1.26; rules 1.53.0 in the last commit (1.54.0 in the other session's uncommitted work). Next: slice 2b-2, on your go.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes: none from this slice.** It is committed on local `main` as "Frontend slice 2: the Meal Logger". The changed files under `backend/` (model
-providers, `/llm` exercise texts, rules 1.54.0) belong to another session that was writing them on 23 Dec: commit them separately. GitHub's `main` was at
-`afcab46`; push the notes commit `2414412` and this one yourself: `cd /Users/bhupesh/Downloads/ironpath && git push`.
+**Uncommitted changes: none from this slice.** It is committed on local `main` as "Frontend slice 2b-1: earlier days". What is left belongs to another session
+(23 Dec: Groq, provider chain, `/llm` exercise texts, rules 1.54.0): `backend/`, `.env.example`, `README.md`, `docs/technical-readme.md` and its own edits in
+`CLAUDE.md`. Commit it separately. GitHub's `main` was at `afcab46`: push the newer commits yourself with `cd /Users/bhupesh/Downloads/ironpath && git push`.
 
 **Files of the browser Meal Logger**
-- `/Users/bhupesh/Downloads/ironpath/frontend/app/food/page.tsx`: the day (reads `/nutrition/day` and `/nutrition/food-logs`), delete.
+- `/Users/bhupesh/Downloads/ironpath/frontend/app/food/page.tsx`: the day (reads `/nutrition/day`, `/nutrition/food-logs` and `/me`), delete. `?day=` opens an earlier day.
 - `/Users/bhupesh/Downloads/ironpath/frontend/app/food/log/page.tsx`: what the form needs; `?edit=<meal id>` edits.
-- `/Users/bhupesh/Downloads/ironpath/frontend/lib/meal.ts`: the draft, amounts, and the exact request. `lib/useServer.ts`: loading, sign-out, ended sign-in.
+- `/Users/bhupesh/Downloads/ironpath/frontend/lib/meal.ts`: the draft, amounts, and the exact request. `lib/day.ts`: days and times in the profile's timezone. `lib/useServer.ts`: loading, sign-out, ended sign-in.
 - `/Users/bhupesh/Downloads/ironpath/frontend/components/`: `MealForm`, `FoodSearch`, `MealList`, `Shell` (title and Today | Food switch), `FoodCard`.
 - Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/food.test.tsx`, `meal.test.ts`.
-- For slice 2b, read: `/Users/bhupesh/Downloads/ironpath/backend/app/api/nutrition_routes.py` (`copy_meal`), `backend/app/api/saved_meal_routes.py`.
+- `/Users/bhupesh/Downloads/ironpath/frontend/components/DayNav.tsx`: Previous and Next.
+- For slice 2b-2, read: `/Users/bhupesh/Downloads/ironpath/backend/app/api/nutrition_routes.py` (`copy_meal`), `backend/app/api/saved_meal_routes.py`.
 
 **Backend files of the workout logger**
 - `/Users/bhupesh/Downloads/ironpath/backend/app/api/workout_routes.py`: today, start, sets, pain, swaps, notes, finish, abandon.
@@ -44,14 +45,14 @@ providers, `/llm` exercise texts, rules 1.54.0) belong to another session that w
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Frontend (not running when we stopped), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
   First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
-- Frontend checks, from `frontend/`: `npm test` (expect 106), `npm run typecheck`, `npm run build`.
+- Frontend checks, from `frontend/`: `npm test` (expect 124), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
   TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3256) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
-- **Meals in the browser are for today only and online only** (slice 2b adds earlier days): after midnight, last night's dinner can't be logged. A draft is lost
-  when the page closes. There is no sign-up yet: daily use needs an account with a started plan, made through the API.
+- **Meals in the browser are online only**, and a draft is lost when the page closes. A meal can't be moved to another day: delete it and log it again.
+  There is no sign-up yet: daily use needs an account with a started plan, made through the API.
 - **Editing a meal whose note once triggered the support message shows that message again** on every save: the server works it out from the stored note.
 - **The support message has no real contacts yet**: it says they await expert review. Needed before real testers.
 - **The dev database has no backups**: treat what you log there as test data.
@@ -402,6 +403,11 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
+- Frontend slice 2b-1, earlier days (23 Dec; you approved both defaults: 7 days in all, and an empty time on earlier days; no backend change). The day is in the address
+  (`/food?day=2026-12-22`). An earlier day shows its estimate and nothing about what is left. Days and times follow the profile's timezone. Switching clears the last
+  day at once, and a slow answer never replaces a newer one. 25 undo-checks caught; one more only removed a line that has no effect on switching. The tests also pass
+  with the computer set to New York. Checked live: dinner logged on yesterday, edited, supportive mode, the oldest day, Back, delete. No chat message.
+  Tests only: just after midnight, another timezone, a slow answer.
 - Frontend slice 2, the Meal Logger (23 Dec; you decided the scope; no backend change). Log, edit and delete today's meals from the 54 foods (English or Hinglish) or a typed
   name. An untouched prefill is sent as `assumed` and shown with `≈`; a changed one is the user's. No answer locks the form and "Try again" sends the same
   request; an edit is a new id with `replaces_id`, the note and `saved_meal_id`. Diet notes are quiet; a hold or support message stays until dismissed. Supportive
@@ -533,7 +539,7 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
    worked; the pause came from maintenance targets rounded down before the pregnancy. You approved the fix: they always round up.
 5. **Frontend slice 1:** built 23 Dec (Built & Working).
 6. **Frontend slice 2, the Meal Logger:** built 23 Dec (Built & Working).
-7. **Frontend slice 2b:** earlier days first (after midnight, last night's dinner can't be logged), then Saved Meals and Copy last slot.
+7. **Frontend slice 2b-2:** Saved Meals and Copy last slot (earlier days, 2b-1, were built 23 Dec).
 8. **After that:** the readiness, coach note and progress cards (put off by you, 23 Dec), the workout logger with offline sets, onboarding with sign-up, and chat.
    The Week card with the weekly review and same-day Undo come later.
 

@@ -46,7 +46,11 @@ export function useServer<T>(read: (token: string) => Promise<T>, { once = false
     }
   }, [read, router, ended]);
 
+  const newest = useRef(load); // a delete begun on one day and answered on another loads the day now on screen
   useEffect(() => {
+    newest.current = load;
+    setData(null); // another read, such as another day: the last one's figures go first
+    setProblem(null);
     void load();
     const seen = () => {
       if (!once && document.visibilityState === "visible") void load();
@@ -81,5 +85,5 @@ export function useServer<T>(read: (token: string) => Promise<T>, { once = false
     setProblem(null);
     void load();
   };
-  return { data, problem, load, retry, ended, signOut, leaving };
+  return { data, problem, load: () => newest.current(), retry, ended, signOut, leaving };
 }

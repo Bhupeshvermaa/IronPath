@@ -7,6 +7,7 @@ import { ApiError, saveMeal } from "../lib/api";
 import {
   amountProblem, type Draft, type DraftItem, draftProblem, mealRequest, SLOTS, withQuantity, withUnit,
 } from "../lib/meal";
+import { foodHref, localAt } from "../lib/day";
 import { readSession } from "../lib/session";
 import type { Limits, MealRequest, NoteEffect } from "../lib/types";
 import { FoodSearch } from "./FoodSearch";
@@ -17,7 +18,7 @@ const UNSURE = "We got no answer, so this meal may or may not be saved. Try agai
 const REFUSED: Record<string, string> = {
   bad_time: "That time hasn't come yet, or is too long ago. Please check it.",
   replaces_gone: "This meal was already changed or deleted, maybe in another tab. Go back to see it as it is now.",
-  replaces_unknown: "We couldn't find the meal you're editing. Go back to see today's meals.",
+  replaces_unknown: "We couldn't find the meal you're editing. Go back to see that day's meals.",
   id_conflict: "This meal couldn't be saved. Go back and check whether it's already there.",
   food_unknown: "One of these foods is no longer in our list. Remove it and add it again.",
   no_portion: "One of these foods needs its weight in grams.",
@@ -36,6 +37,7 @@ export function MealForm({ start, units, limits, chatText, ended }: {
   const [unsure, setUnsure] = useState<MealRequest | null>(null); // sent with no answer: only this same request may go again
   const [said, setSaid] = useState<NoteEffect | null>(null);
   const sending = useRef(false);
+  const back = () => foodHref(start.day, localAt(new Date(), start.tz).day); // the meal's own day, also when midnight has passed
 
   const set = (part: Partial<Draft>) => setDraft((d) => ({ ...d, ...part }));
   const change = (key: string, to: (i: DraftItem) => DraftItem) =>
@@ -53,7 +55,7 @@ export function MealForm({ start, units, limits, chatText, ended }: {
       setUnsure(null);
       const typed = request.body.items.some((i) => i.name !== undefined);
       if (effect && (effect.level !== "none" || (typed && effect.hint))) setSaid(effect);
-      else router.push("/food");
+      else router.push(back());
     } catch (e) {
       if (!ended(e, token)) {
         const { status, code } = e instanceof ApiError ? e : new ApiError(0);
@@ -85,7 +87,7 @@ export function MealForm({ start, units, limits, chatText, ended }: {
         <div className={stop ? `${css.said} ${css.stop}` : css.said} role={stop ? "alert" : "status"}>
           {[said.text, said.support, said.level === "none" ? said.hint : null].filter(Boolean).map((t) => <p key={t}>{t}</p>)}
         </div>
-        <button onClick={() => router.push(stop ? "/" : "/food")}>{stop ? "Go to Today" : "OK"}</button>
+        <button onClick={() => router.push(stop ? "/" : back())}>{stop ? "Go to Today" : "OK"}</button>
       </div>
     );
   }
@@ -131,7 +133,7 @@ export function MealForm({ start, units, limits, chatText, ended }: {
         {(unsure || error) && <p className={css.error} role="alert">{unsure ? UNSURE : error}</p>}
         <div className={css.does}>
           <button type="submit" disabled={busy}>{busy ? "Saving…" : unsure ? "Try again" : "Save meal"}</button>
-          <Link href="/food">{unsure ? "Go back and check" : "Cancel"}</Link>
+          <Link href={back()}>{unsure ? "Go back and check" : "Cancel"}</Link>
         </div>
       </div>
     </form>

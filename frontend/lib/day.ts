@@ -1,0 +1,42 @@
+// Days and times of meals, always in the profile's timezone: the server files a meal under that day, whatever the device's clock says.
+// A day is "2026-12-23"; such strings compare in the right order.
+
+/** The server refuses a meal more than 7 × 24 hours old, so any time on today and the 6 days before it can still be saved. */
+export const DAYS_BACK = 6;
+
+const atNoon = (day: string) => new Date(`${day}T12:00:00Z`);
+export const shiftDay = (day: string, by: number) => new Date(atNoon(day).getTime() + by * 86_400_000).toISOString().slice(0, 10);
+
+/** The day asked for in the address, or today when it is missing, not a date, in the future or too long ago. */
+export function chosenDay(asked: string | null, today: string): string {
+  if (!asked || !/^\d{4}-\d{2}-\d{2}$/.test(asked) || Number.isNaN(atNoon(asked).getTime()) || shiftDay(asked, 0) !== asked) return today;
+  return asked > today || asked < shiftDay(today, -DAYS_BACK) ? today : asked;
+}
+
+export const longDay = (day: string) =>
+  atNoon(day).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" });
+export const dayName = (day: string, today: string) => (day === today ? "Today" : day === shiftDay(today, -1) ? "Yesterday" : null);
+
+/** The day and "HH:MM" of a moment on a clock in tz. */
+export function localAt(at: Date, tz: string): { day: string; time: string } {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
+    timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+  }).formatToParts(at).map((x) => [x.type, x.value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+}
+
+/** The moment a clock in tz shows this day and time. */
+export function momentOf(day: string, time: string, tz: string): Date {
+  const wanted = Date.parse(`${day}T${time}:00Z`);
+  let at = wanted;
+  for (let i = 0; i < 2; i++) { // twice: the first step can cross a change of the clocks
+    const got = localAt(new Date(at), tz);
+    at += wanted - Date.parse(`${got.day}T${got.time}:00Z`);
+  }
+  return new Date(at);
+}
+
+export const clock = (iso: string, tz: string) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+
+/** Today has no day in its address, so a tab left open overnight shows the new day. */
+export const foodHref = (day: string, today: string) => (day === today ? "/food" : `/food?day=${day}`);

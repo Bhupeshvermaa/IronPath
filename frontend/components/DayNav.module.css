@@ -1,0 +1,6 @@
+.days { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
+.days a { display: inline-flex; align-items: center; justify-self: start; min-height: 44px; padding: 0 14px; border: 1px solid var(--control); border-radius: 10px; background: var(--surface); color: var(--ink); font-weight: 600; text-decoration: none; }
+.days a:last-child { justify-self: end; }
+.days div { text-align: center; }
+.days strong { display: block; }
+.days span { color: var(--muted); font-size: 0.95rem; }

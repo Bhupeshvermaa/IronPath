@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import LogPage from "../app/food/log/page";
 import FoodPage from "../app/food/page";
 import { readSession, saveSession } from "../lib/session";
@@ -8,9 +8,11 @@ import { counted, EGG, food, found, fresh, PANEER, router, query, server, SESSIO
 
 vi.mock("next/navigation", async () => {
   const { router, query } = await import("./helpers");
-  return { useRouter: () => router, useSearchParams: () => new URLSearchParams(query.edit ? { edit: query.edit } : {}) };
+  return { useRouter: () => router, useSearchParams: () => new URLSearchParams(Object.entries(query).filter((q): q is [string, string] => q[1] !== null)) };
 });
 fresh();
+beforeEach(() => void vi.useFakeTimers({ now: new Date("2026-12-23T07:35:00Z"), toFake: ["Date"] }));
+afterEach(() => void vi.useRealTimers());
 const text = () => document.body.textContent ?? "";
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -43,7 +45,7 @@ describe("Food", () => {
     expect(text()).toContain("Your note: at work");
     expect(text()).toContain("≈ 321 kcal (288 to 354)");
     expect(text()).toContain("About 1,529 kcal left (coach target 1,850 kcal)");
-    expect(meal.getByRole("link", { name: "Edit" }).getAttribute("href")).toBe("/food/log?edit=m1");
+    expect(meal.getByRole("link", { name: "Edit" }).getAttribute("href")).toBe("/food/log?day=2026-12-23&edit=m1");
     expect(screen.queryByRole("link", { name: "Open food" })).toBeNull();
   });
   test("nothing logged", async () => {
@@ -57,7 +59,7 @@ describe("Food", () => {
       remaining: { kcal: { target: 1850, text: "Up to about 1,562 kcal left" } } }), [lunch, chat]);
     expect(screen.getByRole("list", { name: "Not counted" }).textContent).toBe("dosa at a weddingTold in chat, with no amounts to count.");
     expect(text()).toContain("Up to about 1,562 kcal left");
-    expect(screen.getByRole("link", { name: "List its foods" }).getAttribute("href")).toBe("/food/log?edit=m2");
+    expect(screen.getByRole("link", { name: "List its foods" }).getAttribute("href")).toBe("/food/log?day=2026-12-23&edit=m2");
   });
   test("nothing countable is never 0", async () => {
     await open(counted([chat.meal], { estimated: null, remaining: null, uncounted: [{ ref: "m2", name: "dosa", why: "Told in chat." }] }), [chat]);
@@ -133,7 +135,7 @@ describe("Log a meal", () => {
   async function open(more: Record<string, unknown> = {}, edit: string | null = null) {
     saveSession(SESSION);
     query.edit = edit;
-    const spy = server({ [FOODS]: search, [PUT]: { note_effect: null }, ...more });
+    const spy = server({ [FOODS]: search, [DAY]: counted(), [PUT]: { note_effect: null }, ...more });
     render(<LogPage />);
     await screen.findByLabelText("Add a food");
     return spy;
@@ -313,11 +315,168 @@ describe("Log a meal", () => {
       query.edit = "gone";
       server({ ...reads(counted([lunch.meal]), lunch), [FOODS]: search });
       const { unmount } = render(<LogPage />);
-      await screen.findByText(/isn't in today's list any more/);
+      await screen.findByText(/isn't in this day's list any more/);
       unmount();
       await open({ ...reads(counted([lunch.meal]), lunch), [PUT]: [409, { detail: { code: "replaces_gone", message: "x" } }] }, "m1");
       save();
       await waitFor(() => expect(text()).toContain("already changed or deleted"));
     });
+  });
+});
+
+describe("earlier days", () => {
+  const dinner = stored("d1", [{ id: "x1", name: "Paneer", food_id: "pan", quantity: 120, unit: "g", amount_is: "yours" }],
+    { meal_slot: "dinner", eaten_at: "2026-12-22T15:30:00+00:00" });
+  const past = (over = {}) => counted([dinner.meal], { date: "2026-12-22", target_state: "not_today", remaining: null, ...over });
+  /** The server's answers for today (the 23rd) and, by date, for the others. */
+  const days = (more: Record<string, unknown> = {}) => server({
+    [DAY]: (path: string) => (path.includes("date=2026-12-22") ? past() : path.includes("date=") ? counted([], { date: path.split("date=")[1], target_state: "not_today", remaining: null, estimated: null }) : counted([lunch.meal])),
+    [LOGS]: (path: string) => ({ meals: path.includes("2026-12-22") ? [dinner.log] : path.includes("2026-12-23") ? [lunch.log] : [] }),
+    [FOODS]: found(EGG, PANEER), [PUT]: { note_effect: null }, ...more,
+  });
+  const link = (name: string) => screen.queryByRole("link", { name })?.getAttribute("href") ?? null;
+  const show = async (day: string | null) => {
+    saveSession(SESSION);
+    query.day = day;
+    const view = render(<FoodPage />);
+    await screen.findByRole("link", { name: "Log a meal" });
+    return view;
+  };
+
+  test("today leads back only, by name", async () => {
+    days();
+    await show(null);
+    expect(screen.getByRole("navigation", { name: "Days" }).textContent).toContain("TodayWednesday, 23 December");
+    expect([link("Previous day"), link("Next day")]).toEqual(["/food?day=2026-12-22", null]);
+  });
+  test("yesterday: its meals and total, nothing about what is left, and every link keeps the day", async () => {
+    days();
+    await show("2026-12-22");
+    expect(text()).toContain("YesterdayTuesday, 22 December");
+    expect(screen.getByRole("region", { name: "Food that day" }).textContent).toContain("≈ 321 kcal");
+    expect(screen.getByRole("article", { name: "Dinner" }).textContent).toMatch(/9:00.pm/i);
+    expect(text()).not.toMatch(/left|coach target|Food today|Update needed/);
+    expect([link("Previous day"), link("Next day"), link("Log a meal"), link("Edit")]).toEqual(
+      ["/food?day=2026-12-21", "/food", "/food/log?day=2026-12-22", "/food/log?day=2026-12-22&edit=d1"]);
+  });
+  test("the oldest day leads forward only; a day that can't be opened is today", async () => {
+    const spy = days();
+    const { unmount } = await show("2026-12-17");
+    expect([link("Previous day"), link("Next day")]).toEqual([null, "/food?day=2026-12-18"]);
+    unmount();
+    for (const bad of ["2026-12-16", "2026-12-24", "nonsense"]) {
+      const { unmount } = await show(bad);
+      expect(text()).toContain("TodayWednesday, 23 December");
+      unmount();
+    }
+    expect(spy.mock.calls.map(([u]) => u).join()).not.toMatch(/2026-12-16|2026-12-24|nonsense/);
+  });
+  test("supportive mode shows no figure on an earlier day", async () => {
+    const m = stored("d1", [{ id: "x1", name: "500 kcal shake", shown: "a food the user added" }], { notes: "500 calories" });
+    days({ [DAY]: (path: string) => ({ date: path.includes("date=") ? "2026-12-22" : "2026-12-23", meals: [m.meal] }), [LOGS]: { meals: [m.log] } });
+    await show("2026-12-22");
+    expect(screen.getByRole("region", { name: "Food that day" }).textContent).toBe("Food that day1 meal logged");
+    expect(everything()).not.toMatch(/500|kcal|calori|protein|carbs|target/i);
+  });
+  test("an earlier day with a target state it doesn't know shows no figure", async () => {
+    days({ [DAY]: (path: string) => (path.includes("date=") ? past({ target_state: "all" }) : counted()) });
+    await show("2026-12-22");
+    expect(text()).toContain("Update needed");
+    expect(text()).not.toContain("kcal");
+  });
+  test("switching clears the old day at once, and its slow answer never comes back", async () => {
+    let slow: (v: unknown) => void = () => {};
+    days({ [DAY]: (path: string) => (path.includes("date=2026-12-22") ? new Promise((done) => { slow = done; }) : path.includes("date=") ? counted([], { date: "2026-12-21", target_state: "not_today", remaining: null, estimated: null }) : counted([lunch.meal])) });
+    const { rerender } = await show(null);
+    query.day = "2026-12-22";
+    rerender(<FoodPage />);
+    expect(text()).toContain("Loading");
+    expect(text()).not.toContain("kcal");
+    await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+    query.day = "2026-12-21";
+    rerender(<FoodPage />);
+    await screen.findByText("Monday, 21 December");
+    await act(async () => slow(past()));
+    expect(text()).toContain("Monday, 21 December");
+    expect(text()).not.toContain("kcal");
+  });
+  test("a delete answered after switching days loads the day on screen", async () => {
+    let done: (v: unknown) => void = () => {};
+    const spy = days({ [DELETE]: () => new Promise((r) => { done = r; }) });
+    const { rerender } = await show("2026-12-22");
+    press("Delete");
+    press("Yes, delete");
+    query.day = null;
+    rerender(<FoodPage />);
+    await screen.findByText("Wednesday, 23 December");
+    const before = spy.mock.calls.length;
+    await act(async () => done([204]));
+    await waitFor(() => expect(spy.mock.calls.length).toBe(before + 3));
+    expect(text()).toContain("Wednesday, 23 December");
+    expect(screen.queryByRole("article", { name: "Dinner" })).toBeNull();
+  });
+
+  async function form(day: string | null, edit: string | null = null) {
+    saveSession(SESSION);
+    [query.day, query.edit] = [day, edit];
+    render(<LogPage />);
+    await screen.findByLabelText("Add a food");
+  }
+  async function fill() {
+    type("Add a food", "anda");
+    fireEvent.click(await screen.findByRole("button", { name: EGG.name }));
+    fireEvent.click(screen.getByLabelText("Dinner"));
+  }
+  test("last night's dinner: the day is named, the time is asked, and it returns to that day", async () => {
+    const spy = days();
+    await form("2026-12-22");
+    expect(text()).toContain("For Tuesday, 22 December");
+    expect(link("Cancel")).toBe("/food?day=2026-12-22");
+    await fill();
+    press("Save meal");
+    expect(screen.getByRole("alert").textContent).toContain("time you ate");
+    type("Time you ate", "21:30");
+    press("Save meal");
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/food?day=2026-12-22"));
+    expect(puts(spy)[0].body.eaten_at).toBe("2026-12-22T16:00:00.000Z");
+  });
+  test("today's form fills in the time now, on the profile's clock and not the device's", async () => {
+    days({ "GET /me": { timezone: "America/New_York" } });
+    await form("2026-12-23");
+    expect(screen.getByLabelText("Time you ate")).toHaveProperty("value", "02:35");
+  });
+  test("a form left open past midnight keeps its day and returns to it", async () => {
+    const spy = days();
+    await form("2026-12-23");
+    await fill();
+    vi.setSystemTime(new Date("2026-12-23T18:40:00Z")); // 00:10 on the 24th in India
+    press("Save meal");
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/food?day=2026-12-23"));
+    expect(puts(spy)[0].body.eaten_at).toBe("2026-12-23T07:35:00.000Z");
+  });
+  test("editing an earlier meal reads that day, and the meal stays on it", async () => {
+    const spy = days();
+    await form("2026-12-22", "d1");
+    expect(screen.getByLabelText("Time you ate")).toHaveProperty("value", "21:00");
+    type("Amount of Paneer", "80");
+    press("Save meal");
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/food?day=2026-12-22"));
+    expect(puts(spy)[0].body).toMatchObject({ replaces_id: "d1", eaten_at: dinner.log.eaten_at });
+  });
+  test("a support message on an earlier day leads back to that day", async () => {
+    days({ [PUT]: { note_effect: { level: "support", text: "Thank you for telling us.", support: null, hint: "h" } } });
+    await form("2026-12-22");
+    await fill();
+    type("Time you ate", "21:30");
+    press("Save meal");
+    await screen.findByText("Thank you for telling us.");
+    press("OK");
+    expect(router.push).toHaveBeenLastCalledWith("/food?day=2026-12-22");
+  });
+  test("a profile timezone it can't read is an answer it can't read", async () => {
+    days({ "GET /me": { timezone: "Mars/Base" } });
+    saveSession(SESSION);
+    render(<FoodPage />);
+    expect((await screen.findByRole("alert")).textContent).toContain("can't read the answer");
   });
 });

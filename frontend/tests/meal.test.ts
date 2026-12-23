@@ -1,12 +1,48 @@
 import { describe, expect, test } from "vitest";
+import { chosenDay, DAYS_BACK, dayName, localAt, longDay, momentOf, shiftDay } from "../lib/day";
 import {
   amountProblem, amountText, dietNotes, type Draft, draftProblem, editDraft, fromTable, mealRequest, newDraft, typedFood, withQuantity, withUnit,
 } from "../lib/meal";
 import { EGG, found, PANEER, stored } from "./helpers";
 
+const IST = "Asia/Kolkata";
 const LIMITS = found().limits;
-const draft = (over: Partial<Draft> = {}): Draft => ({ ...newDraft(new Date(2026, 11, 23, 13, 5)), slot: "lunch", ...over });
+const draft = (over: Partial<Draft> = {}): Draft => ({ ...newDraft("2026-12-23", "2026-12-23", IST, new Date("2026-12-23T07:35:00Z")), slot: "lunch", ...over });
 const sent = (d: Draft) => mealRequest(d).body;
+
+describe("days", () => {
+  const T = "2026-12-23";
+  test("today and the 6 days before it can be opened; anything else is today", () => {
+    expect([T, "2026-12-22", "2026-12-17"].map((d) => chosenDay(d, T))).toEqual([T, "2026-12-22", "2026-12-17"]);
+    for (const bad of [null, "", "2026-12-16", "2026-12-24", "2026-12-32", "yesterday", "2026-12-22T00:00", "2026-1-1"]) expect(chosenDay(bad, T)).toBe(T);
+    expect(chosenDay("2026-02-30", "2026-03-02")).toBe("2026-03-02");
+  });
+  test("days are named and counted across a year's end", () => {
+    expect([shiftDay("2027-01-01", -1), shiftDay("2028-02-28", 1)]).toEqual(["2026-12-31", "2028-02-29"]);
+    expect([dayName(T, T), dayName("2026-12-22", T), dayName("2026-12-21", T)]).toEqual(["Today", "Yesterday", null]);
+    expect(longDay("2026-12-22")).toBe("Tuesday, 22 December");
+  });
+  test("a time is read on the profile's clock, whatever the device's is", () => {
+    expect(momentOf(T, "00:30", IST).toISOString()).toBe("2026-12-22T19:00:00.000Z");
+    expect(momentOf(T, "00:30", "America/New_York").toISOString()).toBe("2026-12-23T05:30:00.000Z");
+    expect(localAt(new Date("2026-12-22T19:00:00Z"), IST)).toEqual({ day: T, time: "00:30" });
+    expect(localAt(new Date("2026-12-22T18:30:00Z"), IST)).toEqual({ day: T, time: "00:00" });
+    for (const at of ["2026-03-08T01:30", "2026-03-08T03:30", "2026-11-01T03:30"]) { // around a change of the clocks
+      const [day, time] = at.split("T");
+      expect(localAt(momentOf(day, time, "America/New_York"), "America/New_York")).toEqual({ day, time });
+    }
+  });
+  test("the oldest day's first minute is never too old for the server", () => {
+    const lastMinute = momentOf(T, "23:59", IST).getTime();
+    expect(lastMinute - momentOf(shiftDay(T, -DAYS_BACK), "00:00", IST).getTime()).toBeLessThan(7 * 86_400_000);
+  });
+  test("an earlier day starts with no time, and its meal is stored on it", () => {
+    const d = newDraft("2026-12-22", T, IST);
+    expect(d.time).toBe("");
+    expect(sent({ ...d, slot: "dinner", time: "21:30", items: [fromTable(EGG)] }).eaten_at).toBe("2026-12-22T16:00:00.000Z");
+    expect(draft().time).toBe("13:05");
+  });
+});
 
 describe("amounts", () => {
   test("an untouched prefill is assumed; a changed one is the user's, also when it is the same number again", () => {
@@ -54,7 +90,7 @@ describe("the request", () => {
   });
   test("a new meal: the time as written, on the day the form was opened; no empty fields", () => {
     const body = sent(draft({ items: [fromTable(EGG)], time: "09:15", note: "  " }));
-    expect(new Date(body.eaten_at)).toEqual(new Date(2026, 11, 23, 9, 15));
+    expect(body.eaten_at).toBe("2026-12-23T03:45:00.000Z");
     expect(Object.keys(body).sort()).toEqual(["eaten_at", "idempotency_key", "items", "meal_slot"]);
   });
   test("what stops a save", () => {
@@ -77,20 +113,19 @@ describe("an edit", () => {
     diet_notes: [{ kind: "unchecked", food: "500 kcal shake", text: "We can't check every ingredient in 500 kcal shake, so check it for milk." }] });
 
   test("left alone, it sends back exactly what is stored, over the old meal", () => {
-    const body = sent(editDraft(log, meal.foods, [EGG], false));
+    const body = sent(editDraft(log, meal.foods, [EGG], false, IST));
     expect(body).toMatchObject({ replaces_id: "m1", saved_meal_id: "s1", notes: " ate 900 kcal ", eaten_at: log.eaten_at, meal_slot: "lunch" });
     expect(body.items).toEqual([
       { food_id: "egg", quantity: 1, unit: "portion", assumed: true }, { name: "500 kcal shake", quantity: 1, unit: "glass" }, { name: "Chutney" },
     ]);
-    expect(mealRequest(editDraft(log, meal.foods, [EGG], false)).id).not.toBe("m1");
+    expect(mealRequest(editDraft(log, meal.foods, [EGG], false, IST)).id).not.toBe("m1");
   });
   test("a changed time keeps the meal's day", () => {
-    const d = { ...editDraft(log, meal.foods, [EGG], false), time: "08:00" };
-    const at = new Date(log.eaten_at);
-    expect(new Date(sent(d).eaten_at)).toEqual(new Date(at.getFullYear(), at.getMonth(), at.getDate(), 8, 0));
+    const d = { ...editDraft(log, meal.foods, [EGG], false, IST), time: "08:00" };
+    expect(sent(d).eaten_at).toBe("2026-12-23T02:30:00.000Z");
   });
   test("supportive mode shows no figure the user typed, and loses neither the name nor the note", () => {
-    const d = editDraft(log, meal.foods, [EGG], true);
+    const d = editDraft(log, meal.foods, [EGG], true, IST);
     expect([d.items.map((i) => i.name), d.note]).toEqual([[EGG.name, "a food the user added", "Chutney"], ""]);
     expect(sent(d)).toMatchObject({ notes: " ate 900 kcal ", items: [{}, { name: "500 kcal shake" }, {}] });
     expect(sent({ ...d, kept_note: null }).notes).toBeUndefined();
@@ -98,6 +133,6 @@ describe("an edit", () => {
     expect(dietNotes(log, []).join()).not.toContain("500");
   });
   test("a meal type it doesn't know has to be chosen again", () => {
-    expect(editDraft({ ...log, meal_slot: "brunch" }, meal.foods, [], false).slot).toBe("");
+    expect(editDraft({ ...log, meal_slot: "brunch" }, meal.foods, [], false, IST).slot).toBe("");
   });
 });

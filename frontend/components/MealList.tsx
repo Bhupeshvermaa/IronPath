@@ -2,15 +2,14 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
+import { clock } from "../lib/day";
 import { amountText, dietNotes, slotName } from "../lib/meal";
 import type { DayMeal, LogMeal } from "../lib/types";
 import css from "./MealList.module.css";
 
-const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
-
 /** meal: from GET /day, the only one whose words are shown as they are. log: the same meal from GET /food-logs. */
-export function MealItemCard({ meal, log, supportive, remove }: {
-  meal: DayMeal; log: LogMeal | undefined; supportive: boolean; remove: (id: string) => Promise<string | null>;
+export function MealItemCard({ meal, log, supportive, day, tz, remove }: {
+  meal: DayMeal; log: LogMeal | undefined; supportive: boolean; day: string; tz: string; remove: (id: string) => Promise<string | null>;
 }) {
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +32,7 @@ export function MealItemCard({ meal, log, supportive, remove }: {
     <article className={css.meal} aria-label={name}>
       <div className={css.top}>
         <h3>{name}</h3>
-        <time dateTime={meal.eaten_at}>{clock(meal.eaten_at)}</time>
+        <time dateTime={meal.eaten_at}>{clock(meal.eaten_at, tz)}</time>
       </div>
       {told ? (
         <p className={css.note}>Told to the coach: {meal.text ?? "a meal"}</p>
@@ -61,7 +60,7 @@ export function MealItemCard({ meal, log, supportive, remove }: {
         </div>
       ) : (
         <div key="does" className={css.does}>
-          {log && <Link className={css.edit} href={`/food/log?edit=${meal.ref}`}>{told ? "List its foods" : "Edit"}</Link>}
+          {log && <Link className={css.edit} href={`/food/log?day=${day}&edit=${meal.ref}`}>{told ? "List its foods" : "Edit"}</Link>}
           <button className="quiet" onClick={() => { setError(null); setAsking(true); }}>Delete</button>
         </div>
       )}

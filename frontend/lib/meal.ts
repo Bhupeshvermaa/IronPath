@@ -1,4 +1,5 @@
 // A meal being written, and the exact request that stores it. No calorie or macro figure is worked out here.
+import { localAt, momentOf } from "./day";
 import type { Day, DayFood, Food, FoundFood, Limits, LogMeal, MealItem, MealRequest, Portion } from "./types";
 
 export const SLOTS: [string, string][] = [
@@ -20,7 +21,8 @@ export type DraftItem = {
 };
 export type Draft = {
   slot: string;
-  day: string; // the device's date when the form opened, so a meal begun before midnight stays on its day
+  day: string; // fixed when the form opens, so a meal begun before midnight stays on its day
+  tz: string; // the profile's timezone: day and time are read on its clock
   time: string;
   eaten_at: string | null; // an edited meal's own moment, sent back unless the time is changed
   items: DraftItem[];
@@ -30,22 +32,18 @@ export type Draft = {
   saved_meal_id: string | null;
 };
 
-const two = (x: number) => String(x).padStart(2, "0");
-const dayOf = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
-const timeOf = (d: Date) => `${two(d.getHours())}:${two(d.getMinutes())}`;
-
-export const newDraft = (now = new Date()): Draft => ({
-  slot: "", day: dayOf(now), time: timeOf(now), eaten_at: null, items: [], note: "", kept_note: null, replaces_id: null, saved_meal_id: null,
+/** Today starts at the time it is now; on an earlier day the time is left empty, because the app can't know it. */
+export const newDraft = (day: string, today: string, tz: string, now = new Date()): Draft => ({
+  slot: "", day, tz, time: day === today ? localAt(now, tz).time : "", eaten_at: null, items: [], note: "", kept_note: null, replaces_id: null, saved_meal_id: null,
 });
 
 export const isSupportive = (day: Day): boolean => !("estimated" in day);
 
 /** An edit starts from what is stored. shown: the same meal's foods from GET /day, whose names are safe to show. */
-export function editDraft(meal: LogMeal, shown: DayFood[], foods: FoundFood[], supportive: boolean): Draft {
-  const at = new Date(meal.eaten_at);
+export function editDraft(meal: LogMeal, shown: DayFood[], foods: FoundFood[], supportive: boolean, tz: string): Draft {
   return {
     slot: SLOTS.some(([k]) => k === meal.meal_slot) ? meal.meal_slot! : "",
-    day: dayOf(at), time: timeOf(at), eaten_at: meal.eaten_at,
+    ...localAt(new Date(meal.eaten_at), tz), tz, eaten_at: meal.eaten_at,
     items: meal.items.map((i) => {
       const food = foods.find((f) => f.id === i.food_id);
       return {
@@ -98,7 +96,7 @@ export function draftProblem(d: Draft, limits: Limits): string | null {
 
 /** The request with a new id and key. Sending the same one again never stores a second meal; other content needs a new one. */
 export function mealRequest(d: Draft): MealRequest {
-  const unmoved = d.eaten_at !== null && timeOf(new Date(d.eaten_at)) === d.time;
+  const unmoved = d.eaten_at !== null && localAt(new Date(d.eaten_at), d.tz).time === d.time;
   const items = d.items.map((i): MealItem => ({
     ...(i.food_id === null ? { name: i.sent_name } : { food_id: i.food_id }),
     ...(i.quantity.trim() ? { quantity: Number(i.quantity), unit: i.unit } : {}),
@@ -109,7 +107,7 @@ export function mealRequest(d: Draft): MealRequest {
     id: crypto.randomUUID(),
     body: {
       idempotency_key: `meal-${crypto.randomUUID()}`,
-      eaten_at: unmoved ? d.eaten_at! : new Date(`${d.day}T${d.time}:00`).toISOString(),
+      eaten_at: unmoved ? d.eaten_at! : momentOf(d.day, d.time, d.tz).toISOString(),
       meal_slot: d.slot,
       items,
       ...(d.replaces_id ? { replaces_id: d.replaces_id } : {}),

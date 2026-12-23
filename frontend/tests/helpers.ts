@@ -4,14 +4,14 @@ import type { CountedDay, CountedFood, Dashboard, DayFood, FoodSearch, LogItem, 
 
 export const SESSION = { token: "tok-1", expires_at: "2999-01-01T00:00:00Z" };
 export const router = { replace: vi.fn(), push: vi.fn() };
-export const query = { edit: null as string | null };
+export const query = { edit: null as string | null, day: null as string | null };
 
 export function fresh() {
   beforeEach(() => {
     localStorage.clear();
     router.replace.mockReset();
     router.push.mockReset();
-    query.edit = null;
+    query.edit = query.day = null;
   });
   afterEach(cleanup);
 }
@@ -76,7 +76,8 @@ export const counted = (meals: CountedDay["meals"] = [], over: Partial<CountedDa
 };
 
 /** Answers by path, for pages that ask several things at once. A function answers each call in turn. Returns the fetch spy. */
-export function server(answers: Record<string, unknown>) {
+export function server(given: Record<string, unknown>) {
+  const answers: Record<string, unknown> = { "GET /me": { timezone: "Asia/Kolkata" }, ...given };
   const spy = vi.fn(async (url: string, init: RequestInit) => {
     const path = decodeURIComponent(url.split("/api/v1")[1]);
     const key = Object.keys(answers).filter((k) => `${init.method} ${path}`.startsWith(k)).sort((a, b) => b.length - a.length)[0];
