@@ -1,12 +1,18 @@
 // A meal being written, and the exact request that stores it. No calorie or macro figure is worked out here.
 import { localAt, momentOf } from "./day";
-import type { Day, DayFood, Food, FoundFood, Limits, LogMeal, MealItem, MealRequest, Portion } from "./types";
+import type { CopyRequest, Day, DayFood, Food, FoundFood, Limits, LogMeal, MealItem, MealRequest, Portion } from "./types";
 
 export const SLOTS: [string, string][] = [
   ["breakfast", "Breakfast"], ["lunch", "Lunch"], ["dinner", "Dinner"], ["snack", "Snack"],
   ["pre_workout", "Pre-workout"], ["post_workout", "Post-workout"],
 ];
 export const slotName = (slot: string | null) => SLOTS.find(([k]) => k === slot)?.[1] ?? "Meal";
+
+/** The meal inside a sentence: "your lunch", "your pre-workout meal". */
+export const slotWord = (slot: string | null) => {
+  const name = slotName(slot).toLowerCase();
+  return name.endsWith("workout") ? `${name} meal` : name;
+};
 
 export type DraftItem = {
   key: string;
@@ -116,6 +122,11 @@ export function mealRequest(d: Draft): MealRequest {
     },
   };
 }
+
+/** Like mealRequest: its own id and key, so sending the same one again never copies twice. */
+export const copyRequest = (meal_slot: string, now: Date): CopyRequest => ({
+  id: crypto.randomUUID(), idempotency_key: `copy-${crypto.randomUUID()}`, eaten_at: now.toISOString(), meal_slot,
+});
 
 // ---------- showing what is stored ----------
 /** "≈ 1 large egg", "2 × katori (150 ml)", "120 g", or null when no amount was given. ≈: an amount the app filled in. */

@@ -1,14 +1,16 @@
 // The only file that talks to the API. The browser calls it directly, so health data never passes the Next.js server.
 import type { Session } from "./session";
-import type { Dashboard, Day, FoodSearch, LogMeal, MealRequest, SavedAnswer } from "./types";
+import type { CopiedMeal, CopyRequest, Dashboard, Day, FoodSearch, LogMeal, MealRequest, SavedAnswer } from "./types";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "") + "/api/v1";
 const TIMEOUT_MS = 15_000;
 
 /** status 0: no answer (offline, server down, or an unexpected 500, which the browser reports as a CORS error).
- *  code: the server's own word for a refusal, such as "replaces_gone". It is never shown. */
+ *  code: the server's own word for a refusal, such as "replaces_gone". It is never shown.
+ *  copiedFrom, texts: the day and the user's own words that a refused copy names. */
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly detail: string = "", readonly code: string = "") {
+  constructor(readonly status: number, readonly detail: string = "", readonly code: string = "",
+    readonly copiedFrom: string | null = null, readonly texts: string[] = []) {
     super(`API ${status}`);
   }
 }
@@ -33,8 +35,9 @@ async function call(method: string, path: string, { token, body }: { token?: str
   const data = res.status === 204 ? null : await res.json().catch(() => undefined);
   if (!res.ok) {
     const detail = (data as { detail?: unknown } | undefined)?.detail;
-    const code = (detail as { code?: unknown } | null | undefined)?.code;
-    throw new ApiError(res.status, typeof detail === "string" ? detail : "", typeof code === "string" ? code : "");
+    const { code, copied_from_date: from, texts } = (detail ?? {}) as { code?: unknown; copied_from_date?: unknown; texts?: unknown };
+    throw new ApiError(res.status, typeof detail === "string" ? detail : "", typeof code === "string" ? code : "",
+      isDay(from) ? from : null, Array.isArray(texts) ? texts.filter((t) => typeof t === "string") : []);
   }
   if (data === undefined) throw new ApiError(0);
   return data;
@@ -57,6 +60,7 @@ export async function dashboard(token: string): Promise<Dashboard> {
 
 const FIGURES = ["estimated", "uncounted", "target_state", "remaining", "notes"];
 
+const isDay = (x: unknown): x is string => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x);
 const onDay = (date?: string) => (date ? `?date=${date}` : "");
 
 /** The profile's timezone: which day a meal belongs to is decided there. */
@@ -95,3 +99,10 @@ export async function findFoods(token: string, q: string): Promise<FoodSearch> {
 export const saveMeal = (token: string, { id, body }: MealRequest) =>
   call("PUT", `/nutrition/food-logs/${id}`, { token, body }) as Promise<SavedAnswer>;
 export const deleteMeal = (token: string, id: string) => call("DELETE", `/nutrition/food-logs/${id}`, { token });
+
+/** Logs a meal again as the slot held it on the last earlier day. The server saves it at once; the same request again answers the same. */
+export async function copyMeal(token: string, body: CopyRequest): Promise<CopiedMeal> {
+  const got = (await call("POST", "/nutrition/food-logs/copy", { token, body })) as CopiedMeal | null;
+  if (typeof got?.id !== "string" || !isDay(got.copied_from_date) || !Array.isArray(got.items) || !Array.isArray(got.not_copied)) throw new UnreadableAnswer();
+  return got;
+}

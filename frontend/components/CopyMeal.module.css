@@ -1,0 +1,14 @@
+.panel, .result { display: grid; gap: 14px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.result { margin-bottom: 14px; border-color: var(--control); }
+.result h2 { font-size: 1.1rem; }
+.result p, .result li { overflow-wrap: anywhere; }
+.result ul { list-style: none; display: grid; gap: 4px; }
+.slots { border: 0; min-width: 0; }
+.slots legend { font-weight: 600; }
+.slots div { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-top: 8px; }
+.slots label { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border: 1px solid var(--control); border-radius: 10px; }
+.slots input { width: 18px; min-height: 0; height: 18px; accent-color: var(--ink); }
+.note { color: var(--muted); font-size: 0.95rem; }
+.error { color: var(--stop); }
+.does { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.does a { display: inline-flex; align-items: center; min-height: 48px; padding: 0 20px; border: 1px solid var(--control); border-radius: 10px; font-weight: 600; color: var(--ink); text-decoration: none; }

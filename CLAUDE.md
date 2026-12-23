@@ -287,6 +287,9 @@ guarantees.
 - **A meal's day is the profile's, never the device's** (decided 23 Dec; `frontend/lib/day.ts`). Today comes from the server; times are read and shown in the timezone of
   `GET /me`. The browser opens today and the 6 days before it (`DAYS_BACK`: the server refuses a meal over 7 × 24 hours old); any other day in the address is today.
   An earlier day starts with no time and shows nothing about what is left. Every link to the form carries its day, so a page open past midnight never moves a meal.
+- **Copying a meal in the browser saves at once, and says so** (decided 23 Dec; `frontend/lib/useCopy.ts`, Food page, today only). The meal is never preselected; the time is
+  the tap's. No answer: only the same request may go again. A page open past midnight sends nothing. The result and its safety message stay until dismissed, outside the
+  day's data. A slot told only in chat is said by day, never replaced by an older day. The styling reference for the later brand switch is `docs/ui-spec-canvas-2026-12-23.md`.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -343,7 +346,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 124), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 149), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)
@@ -392,7 +395,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (saved meals and copy, readiness, coach note and progress cards, workout logger, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (saved meals, readiness, coach note and progress cards, workout logger, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until

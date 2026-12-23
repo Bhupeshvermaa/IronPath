@@ -85,5 +85,11 @@ export function useServer<T>(read: (token: string) => Promise<T>, { once = false
     setProblem(null);
     void load();
   };
-  return { data, problem, load: () => newest.current(), retry, ended, signOut, leaving };
+  /** Takes the page's content away at once, such as figures that may no longer be shown. A load must follow. */
+  const clear = () => {
+    latest.current++;
+    setData(null);
+    setProblem(null);
+  };
+  return { data, problem, clear, load: () => newest.current(), retry, ended, signOut, leaving };
 }

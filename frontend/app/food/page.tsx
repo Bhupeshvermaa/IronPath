@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback } from "react";
+import { CopyPanel, CopyResult } from "../../components/CopyMeal";
 import { DayNav } from "../../components/DayNav";
 import { FoodCard } from "../../components/FoodCard";
 import { MealItemCard } from "../../components/MealList";
@@ -11,6 +12,7 @@ import { ApiError, day, deleteMeal, foodLogs, timezone } from "../../lib/api";
 import { chosenDay } from "../../lib/day";
 import { cardOf, isSupportive } from "../../lib/meal";
 import { readSession } from "../../lib/session";
+import { useCopy } from "../../lib/useCopy";
 import { useServer } from "../../lib/useServer";
 import css from "./page.module.css";
 
@@ -25,6 +27,7 @@ async function readFood(token: string, asked: string | null) {
 function FoodPage() {
   const asked = useSearchParams().get("day");
   const page = useServer(useCallback((token: string) => readFood(token, asked), [asked]));
+  const copy = useCopy(page);
   const { data } = page;
 
   /** Null when it is gone, also when it already was; else what to say. */
@@ -43,7 +46,8 @@ function FoodPage() {
   }
 
   return (
-    <Shell title="Food" here="/food" page={page}>
+    <Shell title="Food" here="/food" page={page}
+      top={<CopyResult copy={copy} words={data !== null && !isSupportive(data.shown)} />}>
       {data && (
         <div className={css.all}>
           <DayNav day={data.shown.date} today={data.today} />
@@ -59,6 +63,7 @@ function FoodPage() {
               </ul>
             </>
           )}
+          {data.shown.date === data.today && <CopyPanel copy={copy} today={data.today} tz={data.tz} meals={data.shown.meals} />}
           {data.shown.meals.length > 0 && <h2>Meals</h2>}
           {data.shown.meals.map((m) => (
             <MealItemCard key={m.ref} meal={m} log={data.logs.find((l) => l.id === m.ref)} supportive={isSupportive(data.shown)}

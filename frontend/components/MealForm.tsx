@@ -11,6 +11,7 @@ import { foodHref, localAt } from "../lib/day";
 import { readSession } from "../lib/session";
 import type { Limits, MealRequest, NoteEffect } from "../lib/types";
 import { FoodSearch } from "./FoodSearch";
+import { NoteMessage } from "./NoteMessage";
 import css from "./MealForm.module.css";
 
 const NOTE_MAX = 1000;
@@ -84,9 +85,7 @@ export function MealForm({ start, units, limits, chatText, ended }: {
     return (
       <div className={css.said}>
         <p>Your meal is saved.</p>
-        <div className={stop ? `${css.said} ${css.stop}` : css.said} role={stop ? "alert" : "status"}>
-          {[said.text, said.support, said.level === "none" ? said.hint : null].filter(Boolean).map((t) => <p key={t}>{t}</p>)}
-        </div>
+        <NoteMessage effect={said} />
         <button onClick={() => router.push(stop ? "/" : back())}>{stop ? "Go to Today" : "OK"}</button>
       </div>
     );

@@ -6,15 +6,16 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 ## Resume here (updated 23 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then propose Frontend slice 2b-2 (saved meals and copy) and wait for my go before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then propose Frontend slice 2b-2b (saved meals) and wait for my go before writing any code.
 
-**Where we stopped.** Frontend slice 2b-1, earlier days, is built (no backend change, no new package): Food has Previous and Next for today and the 6 days before it, and
-meals can be logged, edited and deleted on each. 124 frontend tests pass; type check and build are clean. Checked live with a made-up user.
-Dev database on migration 0031, prompt 1.26; rules 1.53.0 in the last commit (1.54.0 in the other session's uncommitted work). Next: slice 2b-2, on your go.
+**Where we stopped.** Frontend slice 2b-2a, Copy last meal, is built (no backend change, no new package, neutral styling): on today's Food page the user picks a meal,
+the last earlier one is saved again at once, and a message names its day with Edit and OK. 149 frontend tests pass; type check and build are clean. Checked live
+with a made-up user, also with an answer lost on purpose. Dev database on migration 0031, prompt 1.26; rules 1.53.0 in the last commit (1.54.0 in the other
+session's uncommitted work). Next: slice 2b-2b, saved meals, on your go.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes: none from this slice.** It is committed on local `main` as "Frontend slice 2b-1: earlier days". What is left belongs to another session
+**Uncommitted changes: none from this slice.** It is committed on local `main` as "Frontend slice 2b-2a: Copy last meal". What is left belongs to another session
 (23 Dec: Groq, provider chain, `/llm` exercise texts, rules 1.54.0): `backend/`, `.env.example`, `README.md`, `docs/technical-readme.md` and its own edits in
 `CLAUDE.md`. Commit it separately. GitHub's `main` was at `afcab46`: push the newer commits yourself with `cd /Users/bhupesh/Downloads/ironpath && git push`.
 
@@ -25,7 +26,9 @@ S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens
 - `/Users/bhupesh/Downloads/ironpath/frontend/components/`: `MealForm`, `FoodSearch`, `MealList`, `Shell` (title and Today | Food switch), `FoodCard`.
 - Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/food.test.tsx`, `meal.test.ts`.
 - `/Users/bhupesh/Downloads/ironpath/frontend/components/DayNav.tsx`: Previous and Next.
-- For slice 2b-2, read: `/Users/bhupesh/Downloads/ironpath/backend/app/api/nutrition_routes.py` (`copy_meal`), `backend/app/api/saved_meal_routes.py`.
+- `/Users/bhupesh/Downloads/ironpath/frontend/components/CopyMeal.tsx`, `NoteMessage.tsx`, `frontend/lib/useCopy.ts`: Copy last meal. Tests: `frontend/tests/copy.test.tsx`.
+- `/Users/bhupesh/Downloads/ironpath/docs/ui-spec-canvas-2026-12-23.md`: the frozen styling reference. Not applied yet: it waits for Chiranjeet's sign-off.
+- For slice 2b-2b, read: `/Users/bhupesh/Downloads/ironpath/backend/app/api/nutrition_routes.py` (`copy_meal`), `backend/app/api/saved_meal_routes.py`.
 
 **Backend files of the workout logger**
 - `/Users/bhupesh/Downloads/ironpath/backend/app/api/workout_routes.py`: today, start, sets, pain, swaps, notes, finish, abandon.
@@ -403,6 +406,11 @@ Verified on 19 Dec 2026:
   11 undo-checks.
 
 Covered by tests, not re-checked live: auth flow, safety holds, supportive nutrition mode, load steps, diet rules.
+- Frontend slice 2b-2a, Copy last meal (23 Dec; you approved: Food page only, today only, neutral styling, no backend change). Nothing is preselected and the panel says
+  it saves right away. The message names the day it came from, keeps `≈`, lists meals told only in chat, and links to Edit with the day in the address. Checked: 149 frontend
+  tests (25 new), type check, build, 3378 backend tests, 29 deliberate breaks all caught (one needed a new test). Live at phone and desktop width with a made-up user: a
+  slot with nothing to copy, dinner copied and edited, no copying on yesterday, supportive mode with no figures, and a lost answer resent with one lunch stored.
+  Tests only, not seen live: a hold, midnight, a chat-only slot, too many foods, and a copy that itself turns supportive mode on.
 - Frontend slice 2b-1, earlier days (23 Dec; you approved both defaults: 7 days in all, and an empty time on earlier days; no backend change). The day is in the address
   (`/food?day=2026-12-22`). An earlier day shows its estimate and nothing about what is left. Days and times follow the profile's timezone. Switching clears the last
   day at once, and a slow answer never replaces a newer one. 25 undo-checks caught; one more only removed a line that has no effect on switching. The tests also pass
@@ -539,7 +547,9 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
    worked; the pause came from maintenance targets rounded down before the pregnancy. You approved the fix: they always round up.
 5. **Frontend slice 1:** built 23 Dec (Built & Working).
 6. **Frontend slice 2, the Meal Logger:** built 23 Dec (Built & Working).
-7. **Frontend slice 2b-2:** Saved Meals and Copy last slot (earlier days, 2b-1, were built 23 Dec).
+7. **Frontend slice 2b-2b:** Saved meals (earlier days and Copy last meal were built 23 Dec).
+   **Brand-switch slice, once Chiranjeet signs off:** apply `docs/ui-spec-canvas-2026-12-23.md`, self-host Anek Latin (no third-party font requests), and remove the
+   automatic system dark mode on everyday pages. Screens not on the canvas (sign-in, Previous and Next, the delete question, "no answer") need a design first.
 8. **After that:** the readiness, coach note and progress cards (put off by you, 23 Dec), the workout logger with offline sets, onboarding with sign-up, and chat.
    The Week card with the weekly review and same-day Undo come later.
 

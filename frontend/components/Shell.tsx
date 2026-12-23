@@ -5,9 +5,9 @@ import css from "./Shell.module.css";
 
 type Page = { problem: string | null; retry: () => void; signOut: () => void; leaving: boolean };
 
-/** The frame of a signed-in page: title, sign out, the Today and Food switch, then the page, a problem or "loading". */
-export function Shell({ title, day, lead = "", here, page, children }: {
-  title: string; day?: string; lead?: string; here: "/" | "/food"; page: Page; children: ReactNode;
+/** The frame of a signed-in page: title, sign out, the Today and Food switch, top (it stays while the page loads), then the page, a problem or "loading". */
+export function Shell({ title, day, lead = "", here, page, top, children }: {
+  title: string; day?: string; lead?: string; here: "/" | "/food"; page: Page; top?: ReactNode; children: ReactNode;
 }) {
   return (
     <main>
@@ -22,6 +22,7 @@ export function Shell({ title, day, lead = "", here, page, children }: {
         <Link href="/" aria-current={here === "/" ? "page" : undefined}>Today</Link>
         <Link href="/food" aria-current={here === "/food" ? "page" : undefined}>Food</Link>
       </nav>
+      {top}
       {children || (page.problem ? (
         <div className={css.problem} role="alert">
           <p>{page.problem}</p>
