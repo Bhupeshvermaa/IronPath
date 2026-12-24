@@ -315,6 +315,8 @@ guarantees.
 - **The coach note is checked against today's facts and worded by the server** (decided 24 Dec; `routes._coach_note`, `domain/coach_note.py`). One note at most, the first that applies: a referral, a swap for an active pain, today's easier cardio, the last
   finished session (recounted on each load). The first two come from `active_pain` and `pain_referrals`, not from stored advice, so logger pain counts and `ref` is null. Never the model's wording, a reason code or any other stored type. While training is
   blocked: a referral or the session's facts only. No next targets when today is not green: they are today's lighter ones. A row in `tests/test_coach_note.py` for every change.
+- **A next target's line is written by the server** (decided 24 Dec; `coach_note.target`, `next.text`, the note's `line`; `CoachNoteCard`). The browser shows it as sent and works out nothing: two dumbbells as the total and per hand, lb with kg,
+  a slab never as kg, "on each side" for `plan.PER_SIDE`. The reasons go through `workout_targets.reason_words`: "the weight goes up" is only for exercises with a weight that grows. An unknown note `type` is "Update needed". A row in `tests/test_coach_note.py` and `frontend/tests/coach.test.tsx` for every change.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -348,7 +350,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 3355 passing when both are set. From midnight to about 1 am in India four workout tests fail (their session began yesterday): run them later.
+  Expect 3383 passing when both are set. From midnight to about 1 am in India four workout tests fail (their session began yesterday): run them later.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -371,7 +373,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 295), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 311), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)
@@ -420,7 +422,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (the coach note card, workout logger, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (workout logger, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until

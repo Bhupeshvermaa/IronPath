@@ -54,7 +54,14 @@ export type Readiness = {
   lighter_session: boolean;
 };
 
-export type Dashboard = { local_date: string; cards: { safety: Safety | null; readiness?: Readiness; today: Today; food: Food; progress?: Progress } };
+/** Every line is the server's own finished sentence. next: the last finished session only; empty while training is blocked or on a tired day. */
+export type CoachNote = { type: string; lines: string[]; next?: { name: string; line: string }[] };
+export type Coach = { state: string; note: CoachNote | null };
+
+export type Dashboard = {
+  local_date: string;
+  cards: { safety: Safety | null; readiness?: Readiness; today: Today; coach_note?: Coach; food: Food; progress?: Progress };
+};
 
 // ---------- sleep and weight (backend/app/api/body_routes.py) ----------
 /** told_with: what was told in the same entry, which goes with it when it is removed. */

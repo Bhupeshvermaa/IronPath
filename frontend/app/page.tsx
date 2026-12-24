@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CoachNoteCard } from "../components/CoachNoteCard";
 import { FoodCard } from "../components/FoodCard";
 import { ProgressCard } from "../components/ProgressCard";
 import { ReadinessCard } from "../components/ReadinessCard";
@@ -21,6 +22,7 @@ export default function TodayPage() {
           {data.cards.safety && <SafetyBanner safety={data.cards.safety} />}
           <ReadinessCard readiness={data.cards.readiness} />
           <TodayCard today={data.cards.today} />
+          <CoachNoteCard coach={data.cards.coach_note} />
           <FoodCard food={data.cards.food} href="/food" />
           <ProgressCard progress={data.cards.progress} today={data.local_date} />
           <Link className={css.log} href="/log">Log sleep, energy or weight</Link>

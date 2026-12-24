@@ -61,6 +61,35 @@ def test_the_words_of_a_session():
         "You logged knee pain, 5 out of 10.", "You logged left wrist pain, 1 out of 10."]
 
 
+def aim(**kw):
+    return {"sets": 3, "rep_low": 8, "rep_high": 12, "target_seconds": None, "target_rir": 2, "load_kg": None, "load": None,
+            "load_unit": None, "stack_slab": None, "set_loads": None, **kw}
+
+
+KG, LB, SLAB = {"load_unit": "kg"}, {"load_unit": "lb"}, {"load_unit": "slab"}
+
+
+@pytest.mark.parametrize("t, hands, per_side, line", [
+    (aim(load=42.5, **KG), 1, False, "42.5 kg, 3 sets of 8 to 12 reps"),
+    (aim(load=20.0, **KG), 2, False, "20 kg in total, 10 kg in each hand, 3 sets of 8 to 12 reps"),
+    (aim(load=16.0, **KG), 1, True, "16 kg, 3 sets of 8 to 12 reps on each side"),
+    (aim(load=100.0, load_kg=45.36, **LB), 1, False, "100 lb (45.4 kg), 3 sets of 8 to 12 reps"),
+    (aim(load=50.0, load_kg=22.68, **LB), 2, False, "50 lb (22.7 kg) in total, 25 lb in each hand, 3 sets of 8 to 12 reps"),
+    (aim(stack_slab=7, **SLAB), 1, False, "slab 7, 3 sets of 8 to 12 reps"),
+    (aim(load=17.5, set_loads=[20.0, 17.5, 17.5], **KG), 1, False, "20 kg for the first set, then 17.5 kg, 3 sets of 8 to 12 reps"),
+    (aim(load=32.0, set_loads=[35.0, 32.0, 32.0], **KG), 2, False,
+     "35 kg in total, 17.5 kg in each hand for the first set, then 32 kg in total, 16 kg in each hand, 3 sets of 8 to 12 reps"),
+    (aim(stack_slab=7, set_loads=[8, 7, 7], **SLAB), 1, False, "slab 8 for the first set, then slab 7, 3 sets of 8 to 12 reps"),
+    (aim(sets=1, load=17.5, set_loads=[20.0], **KG), 1, False, "20 kg, 1 set of 8 to 12 reps"),
+    (aim(), 1, False, "3 sets of 8 to 12 reps"),                                             # bodyweight, a band, or no weight known
+    (aim(rep_low=10, rep_high=10), 1, False, "3 sets of 10 reps"),
+    (aim(sets=2, rep_low=None, rep_high=None, target_seconds=20), 1, False, "2 sets of 20 seconds"),
+    (aim(sets=2, rep_low=None, rep_high=None, target_seconds=20), 1, True, "2 sets of 20 seconds on each side"),
+    (aim(load=32.0, rep_low=None, rep_high=None, target_seconds=40, **KG), 2, False, "32 kg in total, 16 kg in each hand, 3 sets of 40 seconds")])
+def test_a_next_target_as_one_line(t, hands, per_side, line):
+    assert cn.target(t, hands=hands, per_side=per_side) == line
+
+
 # ---------- which note is sent ----------
 async def note(u):
     return (await u.get("/api/v1/dashboard"))["cards"]["coach_note"]
@@ -214,6 +243,7 @@ async def test_the_last_finished_session_as_facts(user, db):
     assert (got["type"], got["ref"], got["as_of"]) == ("session", s.done["review"]["id"], day.isoformat())
     assert got["lines"] == [f"You finished 6 sets on {day:%A}, {day.day} {day:%B}."]
     assert {x["name"]: x["target"]["load_kg"] for x in got["next"]} == {n["goblet_squat"]: 17.5, n["push_up"]: None}
+    assert [x["line"] for x in got["next"]] == [f"{n['goblet_squat']}: 17.5 kg, 3 sets of 8 to 12 reps", f"{n['push_up']}: 3 sets of 8 to 14 reps"]
     assert sorted(got["based_on"]) == sorted(i for ids in s.set_ids.values() for i in ids)
     first = s.set_ids["goblet_squat"][0]
     assert (await u.client.delete(f"/api/v1/facts/exercise_sets/{first}", headers=u.h)).status_code == 204
@@ -223,6 +253,25 @@ async def test_the_last_finished_session_as_facts(user, db):
     await slept(u, 5)
     got = (await note(u))["note"]
     assert got["next"] == [] and cn.NO_NEXT not in got["lines"]             # today's lighter targets are not next time's
+
+
+@needs_db
+async def test_the_line_of_two_dumbbells_a_side_and_an_exercise_pain_rules_out(user, db, owner):
+    u = await user()
+    n = await names(db)
+    async with owner.transaction():                                          # an exercise done on each side, in the plank's place
+        await owner.execute("SET LOCAL session_replication_role = replica")
+        await owner.execute("UPDATE plan_exercises SET exercise_id = (SELECT id FROM exercises WHERE library_key = 'side_plank') "
+                            "WHERE user_id = $1 AND exercise_id = (SELECT id FROM exercises WHERE library_key = 'plank')", u.uid)
+    side = await owner.fetchval("SELECT name FROM exercises WHERE library_key = 'side_plank'")
+    await finished(u, {**n, "side_plank": side}, {k: SETS[k] for k in ("farmers_carry", "goblet_squat")} | {"side_plank": SETS["plank"]}, 1)
+    lines = [x["line"] for x in (await note(u))["note"]["next"]]
+    assert f"{n['farmers_carry']}: 32 kg in total, 16 kg in each hand, 3 sets of 40 seconds" in lines
+    assert f"{side}: 3 sets of 40 seconds on each side" in lines
+    await _constraint(u.db, u.uid, "injury", "knee")                         # an injury is no active pain: no swap note
+    got = (await note(u))["note"]
+    assert got["type"] == "session"
+    assert {x["name"]: x["line"] for x in got["next"]}[n["goblet_squat"]] == f"{n['goblet_squat']}: doesn't suit your pain right now, so swap it"
 
 
 @needs_db

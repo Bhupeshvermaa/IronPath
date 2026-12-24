@@ -832,7 +832,8 @@ async def _coach_note(conn: asyncpg.Connection, user: UUID, today: date, tz: str
             "WHERE c.workout_session_id = $1 AND c.voided_at IS NULL AND p.voided_at IS NULL", ws["id"])]
     lines = coach_note.session(done["sets"], done["cardio_minutes"], [(health.display_region(r), n) for r, n in hurt], ws["day"], today)
     # not on a tired day: the targets worked out then are today's lighter ones, not next time's
-    nexts = [{"name": x["name"], "target": x["next"]} for x in done["exercises"] if x["next"]] if level is Readiness.GREEN and not blocked else []
+    nexts = [{"name": x["name"], "line": f"{x['name']}: {x['next']['text']}", "target": x["next"]} for x in done["exercises"] if x["next"]] \
+        if level is Readiness.GREEN and not blocked else []
     return note("session", [*lines, *([coach_note.NO_NEXT] if blocked else [])], based_on, ws["ref"], ws["day"], next=nexts)
 
 

@@ -135,7 +135,32 @@ def test_cautious_takes_the_smallest_step_and_never_a_first_set_jump():
 
 
 def test_the_words_have_no_numbers_of_their_own():
-    assert all(not any(ch.isdigit() for ch in w) for w in wt.REASON_WORDS.values())
+    for words in (wt.REASON_WORDS, wt.REP_WORDS, wt.TIME_WORDS):
+        assert all(not any(ch.isdigit() for ch in w) for w in words.values())
+
+
+@pytest.mark.parametrize("kind, sessions, words", [
+    ("plank", [[secs(30)] * 3], ["Same time: aim for all of it in every set."]),
+    ("plank", [[secs(40)] * 3] * 2, ["You reached the full time in every set twice, so the time goes up."]),
+    ("carry", [[secs(40, 32)] * 3] * 2, ["You reached the full time in every set twice, so the time goes up."]),
+    ("plank", [], ["No finished session yet: start with the plan's time."]),
+    ("carry", [], [wt.REASON_WORDS["NO_HISTORY"]]),
+    ("bodyweight", [], ["No finished session yet: start with the plan's reps."]),
+    ("bodyweight", [[reps(9)] * 3], ["Try one more rep on your weakest set."]),
+    ("band", [[reps(12)] * 3], ["You reached the top of the range, so the range goes up."]),
+    ("band", [[reps(12, rir=None)] * 3] * 2, ["You reached the top of the range twice, so the range goes up."]),
+    ("bodyweight", [[reps(12, pain=2)] * 3], ["You had pain last time, so nothing goes up."]),
+    ("barbell", [[reps(9, 60)] * 3], ["Same weight: try one more rep on your weakest set."])])
+def test_the_reason_is_true_for_the_kind_of_exercise(kind, sessions, words):
+    p = run(plan(kind), *[sess(i + 1, *x) for i, x in enumerate(sessions)])
+    assert wt.reason_words(p.reason_codes, p.next_target.load_type, p.next_target.load_mode is not None) == words
+
+
+def test_an_exercise_at_its_ceiling_is_not_said_to_go_up():
+    for t, s in ((plan("bodyweight", rep_high=20), [reps(20)] * 3), (plan("plank", target_seconds=90), [secs(90)] * 3)):
+        p = run(t, sess(1, *s), sess(3, *s))
+        assert "NEXT_VARIATION" in p.reason_codes and p.next_target == t
+        assert wt.reason_words(p.reason_codes, t.load_type, False) == [wt.AT_CEILING]
 
 
 # ---------- over the API ----------
@@ -189,6 +214,7 @@ async def test_each_kind_gets_its_next_target_from_the_finished_session(user, db
     assert pick("push_up", "rep_high", "load_kg") == (14, None) and pick("band_row", "rep_high") == (14,)
     assert got[n["goblet_squat"]]["based_on"] == s.set_ids["goblet_squat"]
     assert got[n["goblet_squat"]]["words"] == [wt.REASON_WORDS["TOP_OF_RANGE"]]
+    assert pick("plank", "words", "text") == (["Same time: aim for all of it in every set."], "3 sets of 40 seconds")
 
     items = await u.get(f"/api/v1/memory/items?ids={','.join(s.set_ids['goblet_squat'])}")     # "based on" resolves
     assert [(i["kind"], i["src_table"], i["values"]["reps"]) for i in items["items"]] == [("FACT", "exercise_sets", 12)] * 3

@@ -4,6 +4,9 @@
 .line { margin-top: 6px; }
 .note { margin-top: 10px; color: var(--muted); font-size: 0.95rem; }
 .list { list-style: none; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); display: grid; gap: 6px; }
+.more { margin-top: 8px; }
+.more summary { min-height: 44px; padding: 10px 0; font-weight: 600; cursor: pointer; }
+.more .list { margin-top: 0; }
 .safety { background: var(--stop-surface); border: 2px solid var(--stop); }
 .safety h2 { color: var(--stop); font-size: 1.15rem; }
 .safety ul { margin: 8px 0 0 20px; }

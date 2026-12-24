@@ -6,6 +6,8 @@ import re
 from datetime import date
 from typing import Any
 
+from .training import KG_PER_LB
+
 NO_NEXT = "There are no targets for next time right now."      # whatever the cause: the banner and the session card say why
 _PLAIN = re.compile(r"[a-z][a-z' -]{0,39}")
 
@@ -54,3 +56,30 @@ def session(sets: int, cardio_minutes: float, pains: list[tuple[str | None, int]
         if score:
             worst[_pain(region)] = max(score, worst.get(_pain(region), 0))
     return [f"You finished {' and '.join(done) or 'a session'} {when}.", *(f"You logged {p}, {n} out of 10." for p, n in worst.items())]
+
+
+def _weight(n: float, unit: str, hands: int) -> str:
+    """One weight as the equipment is marked. A slab's kg is unknown, so it is never given; two dumbbells are said both ways."""
+    if unit == "slab":
+        return f"slab {n:g}"
+    kg = f" ({round(n * KG_PER_LB, 1):g} kg)" if unit == "lb" else ""
+    return f"{round(n, 2):g} {unit}{kg}" + (f" in total, {round(n / hands, 2):g} {unit} in each hand" if hands > 1 else "")
+
+
+def target(t: dict[str, Any], *, hands: int, per_side: bool) -> str:
+    """A next target (workout_targets.next_target) as one finished line, so no client works out a figure. hands: the dumbbells
+    held. No weight is named when none is known, and never a reason or the reps left."""
+    unit, loads = t["load_unit"], t["set_loads"]
+    one = t["stack_slab"] if unit == "slab" else t["load"]
+    parts = []
+    if loads and unit:
+        first, *rest = [_weight(x, unit, hands) for x in loads[:2]]
+        parts.append(f"{first} for the first set, then {rest[0]}" if rest else first)
+    elif one is not None:
+        parts.append(_weight(one, unit, hands))
+    low, high = t["rep_low"], t["rep_high"]
+    if t["target_seconds"] is not None:
+        each = _count(t["target_seconds"], "second")
+    else:
+        each = _count(high, "rep") if low == high else f"{low} to {high} reps"
+    return ", ".join([*parts, f"{_count(t['sets'], 'set')} of {each}{' on each side' if per_side else ''}"])

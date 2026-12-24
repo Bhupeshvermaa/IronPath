@@ -18,6 +18,7 @@ from typing import Any
 from uuid import UUID
 
 from ..domain import coach_note, library, recovery, training
+from ..domain import plan as planner
 from ..domain.foods import MEDICAL_CONSTRAINTS
 from ..domain.types import Readiness
 from ..pipeline.plan_facts import read_facts
@@ -36,6 +37,33 @@ REASON_WORDS = {
     "CAUTIOUS": "Your health screen asks for small steps, so the weight goes up by the smallest step at most.",
     "ADD_ONE_REP_WEAKEST_SET": "Same weight: try one more rep on your weakest set.",
 }
+# The same codes where no weight goes up: these grow by reps, or by time (a carry too, whose weight stays).
+_NOTHING_UP = {"PAIN_FLAG": "You had pain last time, so nothing goes up.",
+               "READINESS_NOT_GREEN": "You're not fully recovered today, so nothing goes up."}
+REP_WORDS = _NOTHING_UP | {
+    "NO_HISTORY": "No finished session yet: start with the plan's reps.",
+    "TOP_OF_RANGE": "You reached the top of the range, so the range goes up.",
+    "RIR_NOT_LOGGED": "You reached the top of the range twice, so the range goes up.",
+    "ADD_ONE_REP_WEAKEST_SET": "Try one more rep on your weakest set.",
+}
+TIME_WORDS = _NOTHING_UP | {
+    "TOP_OF_RANGE": "You reached the full time in every set, so the time goes up.",
+    "RIR_NOT_LOGGED": "You reached the full time in every set twice, so the time goes up.",
+    "ADD_ONE_REP_WEAKEST_SET": "Same time: aim for all of it in every set.",
+}
+AT_CEILING = "You reached the most this exercise asks for, so the target stays."
+
+
+def reason_words(codes: tuple[str, ...], load_type: str, weighted: bool) -> list[str]:
+    """The reasons in words that are true for this kind of exercise. A code with no words says nothing."""
+    if "NEXT_VARIATION" in codes:
+        return [AT_CEILING]
+    words = REASON_WORDS
+    if load_type != "external":
+        words = TIME_WORDS if load_type == "timed" else REP_WORDS
+        if "NO_HISTORY" not in words:
+            words = words | {"NO_HISTORY": REASON_WORDS["NO_HISTORY"] if weighted else "No finished session yet: start with the plan's time."}
+    return [words[c] for c in codes if c in words]
 
 
 @dataclass
@@ -126,7 +154,8 @@ async def next_target(conn, user: UUID, ctx: Context, item: Any, planned: set[UU
         return None
     if item["exercise_id"] not in ctx.allowed:
         return {"kind": "REC", "decision": "swap", "reasons": ["PAIN_SWAP"], "words": [
-            "This exercise doesn't suit your pain right now: swap it."], "based_on": []}
+            "This exercise doesn't suit your pain right now: swap it."],
+            "text": "doesn't suit your pain right now, so swap it", "based_on": []}
     history, based_on, unit = await _history(conn, user, item["exercise_id"], planned, plan_session_id, day, tz, before)
     plan = training.Target(
         load_type=item["load_type"], sets=item["sets"], rep_low=item["rep_low"], rep_high=item["rep_high"],
@@ -139,10 +168,11 @@ async def next_target(conn, user: UUID, ctx: Context, item: Any, planned: set[UU
     shown_sets = None
     if t.set_loads is not None:
         shown_sets = [round(x / training.KG_PER_LB, 1) if t.load_unit == "lb" else x for x in t.set_loads]
-    return {"kind": "REC", "decision": p.decision.value, "reasons": list(p.reason_codes),
-            "words": [REASON_WORDS[c] for c in p.reason_codes if c in REASON_WORDS],
-            "sets": t.sets, "rep_low": t.rep_low, "rep_high": t.rep_high, "target_seconds": t.target_seconds,
-            "target_rir": t.target_rir, **_shown(t), "set_loads": shown_sets, "based_on": [str(i) for i in based_on]}
+    out = {"kind": "REC", "decision": p.decision.value, "reasons": list(p.reason_codes),
+           "words": reason_words(p.reason_codes, t.load_type, t.load_mode is not None),
+           "sets": t.sets, "rep_low": t.rep_low, "rep_high": t.rep_high, "target_seconds": t.target_seconds,
+           "target_rir": t.target_rir, **_shown(t), "set_loads": shown_sets, "based_on": [str(i) for i in based_on]}
+    return {**out, "text": coach_note.target(out, hands=t.implements, per_side=item["library_key"] in planner.PER_SIDE)}
 
 
 # ---------- the review of a finished session ----------
@@ -156,7 +186,7 @@ async def review(conn, user: UUID, session_id: UUID, tz: str, today: date) -> tu
     ws = await conn.fetchrow("SELECT plan_session_id FROM workout_sessions WHERE id = $1", session_id)
     exercises = await conn.fetch(
         "SELECT se.id, se.plan_exercise_id, se.substitution_reason, old.name AS replaced, pe.sets, pe.rep_low, pe.rep_high, "
-        "pe.target_seconds, pe.target_rir, e.id AS exercise_id, e.name, e.load_type, e.load_mode, e.implement_count, "
+        "pe.target_seconds, pe.target_rir, e.id AS exercise_id, e.name, e.library_key, e.load_type, e.load_mode, e.implement_count, "
         "e.load_increment_kg FROM session_exercises se JOIN exercises e ON e.id = se.exercise_id "
         "LEFT JOIN plan_exercises pe ON pe.id = se.plan_exercise_id "
         "LEFT JOIN session_exercises os ON os.id = se.supersedes_id LEFT JOIN exercises old ON old.id = os.exercise_id "
