@@ -10,9 +10,9 @@ export type SetBody = {
   load?: number; load_unit?: string; stack_slab?: number; reps?: number; duration_seconds?: number; rir?: number;
   pain?: { score: number; region: string; side?: string; quality?: string };
 };
-/** Cardio inside a workout, as the server takes it (backend/app/api/cardio_routes.py). */
+/** Cardio, as the server takes it (backend/app/api/cardio_routes.py). No workout_session_id: it is not part of a workout. */
 export type CardioBody = {
-  idempotency_key: string; workout_session_id: string; modality: string; started_at: string; duration_min: number; distance_km?: number; incline_pct?: number;
+  idempotency_key: string; workout_session_id?: string; modality: string; started_at: string; duration_min: number; distance_km?: number; incline_pct?: number;
   speed_kmh?: number; intensity?: string; pain?: SetBody["pain"]; notes?: string; replaces_id?: string;
 };
 export type LocalSession = { id: string; plan_session_id: string; name: string; started_at: string; exercises: (Lift & { id: string; plan_exercise_id: string | null })[] };
@@ -28,7 +28,9 @@ type What =
   | { kind: "abandon"; body: { abandoned_at?: string } };
 /** The server's own words for a pain that stops the workout, kept with the set that told it, so they are there without signal. */
 export type Stop = { text: string; number: string };
-/** sid: its workout. sent: the server has it, but no page has loaded it yet. code: why the server refused it. stop: it tells of a pain
+/** The sid of cardio outside a workout: it has no workout, and is never sent. */
+export const ALONE = "cardio";
+/** sid: its workout, or ALONE. sent: the server has it, but no page has loaded it yet. code: why the server refused it. stop: it tells of a pain
  *  that stops the workout; never sent, because the server judges the pain itself. number: whom to call if its note is a warning sign; never sent.
  *  heard: its note was sent before with the entry it replaces, so what the server says to it was said then. */
 export type Op = { id: string; sid: string; state: "waiting" | "sent" | "refused"; code: string; stop?: Stop; number?: string; heard?: true } & What;
@@ -39,7 +41,7 @@ export type CardioOp = Extract<Op, { kind: "cardio" }>;
 export type Said = { id: string; sid: string; level: "red" | "support" | "notice"; text: string; support: string | null; number: string };
 /** session: the workout these changes belong to, so they can be named even when the server no longer shows it. finished: the last one finished here, for its summary. */
 export type Queue = { session: LocalSession | null; ops: Op[]; finished: { id: string; at: string } | null;
-  said: Said[]; once: string | null }; // once: the workout whose support message was shown; it is not said again for each edit
+  said: Said[]; once: string | null }; // once: the workout whose support message was shown; it is not said again for each edit. Never ALONE: there each entry's is said
 
 const PREFIX = "ironpath.queue.";
 const EMPTY: Queue = { session: null, ops: [], finished: null, said: [], once: null };
@@ -240,7 +242,7 @@ function sent(user: string, op: Op, answer: unknown): boolean {
   const q = read(user);
   const news = heardIn(op, answer).filter((m) => m.level !== "support" || q.once !== m.sid);
   const said = [...q.said.filter((m) => !news.some((n) => n.level === m.level)), ...news]; // the newest of each kind
-  const once = news.find((m) => m.support)?.sid ?? q.once;
+  const once = news.find((m) => m.support && m.sid !== ALONE)?.sid ?? q.once;
   const finished = op.kind === "finish" ? { id: op.sid, at: op.body.finished_at } : q.finished;
   return write(user, { ...q, finished, said, once, ops: q.ops.map((o) => (o.id === op.id ? { ...o, state: "sent", code: "" } : o)) });
 }

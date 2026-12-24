@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import FoodPage from "../app/food/page";
 import TodayPage from "../app/page";
 import WorkoutPage from "../app/workout/page";
-import { localAt } from "../lib/day";
+import { localAt, shiftDay } from "../lib/day";
 import { countUnsent, read, stopSync } from "../lib/queue";
 import { clearSession, saveSession } from "../lib/session";
 import type { LoggedCardio, OpenSession, Workout } from "../lib/types";
@@ -24,6 +24,7 @@ afterEach(() => {
 });
 
 const DAY = localAt(new Date(), "Asia/Kolkata").day;
+const EARLIER = shiftDay(DAY, -2);
 const isOpen = (over: Partial<OpenSession> = {}, day: Partial<Workout> = {}) =>
   workout({ local_date: DAY, state: "in_progress", open_session: { ...session(opened("Goblet squat", 0)), ...over }, ...day });
 const text = () => document.body.textContent ?? "";
@@ -79,9 +80,9 @@ describe("cardio in the workout", () => {
     expect(offered).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/);
     type("Minutes", "50");
     expect(started() < offered).toBe(true);
-    type("Started", "2026-01-02T07:15");
+    type("Started", `${EARLIER}T07:15`);
     type("Minutes", "30");
-    expect(started()).toBe("2026-01-02T07:15");
+    expect(started()).toBe(`${EARLIER}T07:15`);
     pick("Easy");
     pick("Easy"); // tapped again: cleared
     expect(checked()).toHaveLength(1);
@@ -92,7 +93,7 @@ describe("cardio in the workout", () => {
     expect(s.changes()[0].path).toMatch(/^\/workouts\/cardio\/[0-9a-f-]{36}$/);
     const { idempotency_key, ...rest } = s.changes()[0].body;
     expect(idempotency_key).toMatch(/^web-/);
-    expect(rest).toEqual({ modality: "walk", started_at: "2026-01-02T01:45:00.000Z", duration_min: 30, distance_km: 2, workout_session_id: "s1" });
+    expect(rest).toEqual({ modality: "walk", started_at: `${EARLIER}T01:45:00.000Z`, duration_min: 30, distance_km: 2, workout_session_id: "s1" });
     expect(text()).toContain("Walk: 30 minutes, 2 km");
     expect(text()).not.toMatch(/calorie|kcal|\bsteps\b/i);
   });

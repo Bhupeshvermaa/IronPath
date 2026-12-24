@@ -12,25 +12,31 @@ export function fakeApi(start: Workout = workout()) {
     refuse: null as null | ((c: Call) => [number, string] | null),
     hold: null as null | Promise<void>, summary: null as unknown,
     options: [{ exercise_id: "x-row", name: "Row" }, { exercise_id: "x-hinge", name: "Hinge" }] as unknown,
+    alone: [] as LoggedCardio[], // cardio outside a workout
     keys: new Map<string, string>(), voided: new Set<string>(),
   };
   const fail = (status: number, code: string) => new Response(JSON.stringify({ detail: { code, message: "" } }), { status });
   const ok = (body: unknown = {}) => new Response(JSON.stringify(body), { status: 200 });
   const open = () => s.today.open_session;
   const place = (p: any) => (p ? { score: p.score, region: `${p.side ? `${p.side} ` : ""}${p.region.replace("_", " ")}`, quality: p.quality ?? null } : null);
+  const held = () => { s.today = { ...s.today, blocked: "on_hold", ...(!open() && { state: "on_hold", planned: null }) }; };
   /** What a note means: chest pain holds, throwing up switches the figures off. */
   function effect(text: string) {
     const level = /chest/.test(text) ? "red" : /throw up/.test(text) ? "support" : "none";
-    if (level === "red") s.today = { ...s.today, blocked: "on_hold" };
+    if (level === "red") held();
     return { level, text: level === "red" ? "Something in your note, says the server." : level === "support" ? "Thank you for telling me, says the server." : null,
       support: level === "support" ? "Call this line." : null, next_action: null, hint: "Notes are not read as facts." };
   }
   function cardio(c: Call, id: string): Response {
-    const now = (list: LoggedCardio[]) => { s.today = { ...s.today, open_session: { ...open()!, cardio: list } }; };
+    const own = c.method === "DELETE" ? s.alone.some((x) => x.id === id) : c.body.workout_session_id === undefined;
+    const now = (list: LoggedCardio[]) => {
+      if (own) s.alone = list;
+      else s.today = { ...s.today, open_session: { ...open()!, cardio: list } };
+    };
     if (c.method === "DELETE") {
-      if (!s.keys.has(id)) return fail(404, "");
-      if (!open()) return fail(409, "session_closed");
-      now((open()!.cardio ?? []).filter((x) => x.id !== id));
+      if (!s.keys.has(id) && !own) return fail(404, "");
+      if (!own && !open()) return fail(409, "session_closed");
+      now((own ? s.alone : (open()!.cardio ?? [])).filter((x) => x.id !== id));
       return new Response(null, { status: 204 });
     }
     const { notes = null, pain, workout_session_id: sid, replaces_id: old, idempotency_key: _k, ...rest } = c.body;
@@ -39,13 +45,13 @@ export function fakeApi(start: Workout = workout()) {
       return ok({ id, notice: s.today.blocked === "on_hold" && !(pain?.score >= 9) ? "Training is paused, says the server." : null, ...heard });
     };
     if (s.keys.has(id)) return s.keys.get(id) === JSON.stringify(c.body) ? answer() : fail(409, "id_conflict");
-    if (open()?.id !== sid) return fail(409, s.keys.has(sid) ? "session_closed" : "session_unknown");
-    const list = open()!.cardio ?? [];
+    if (!own && open()?.id !== sid) return fail(409, s.keys.has(sid) ? "session_closed" : "session_unknown");
+    const list = own ? s.alone : (open()!.cardio ?? []);
     if (old && !list.some((x) => x.id === old)) return fail(409, "replaces_gone");
     s.keys.set(id, JSON.stringify(c.body));
-    now([...list.filter((x) => x.id !== old), { id, distance_km: null, incline_pct: null, speed_kmh: null, intensity: null, ...rest, notes, pain: place(pain) }]);
+    now([...list.filter((x) => x.id !== old), { id, distance_km: null, incline_pct: null, speed_kmh: null, intensity: null, ...rest, notes, pain: place(pain), workout_session_id: sid ?? null, capture_method: "form" }]);
     const got = answer();
-    if (pain?.score >= 9 || ["chest", "head"].includes(pain?.region)) s.today = { ...s.today, blocked: "on_hold" };
+    if (pain?.score >= 9 || ["chest", "head"].includes(pain?.region)) held();
     return got;
   }
   function change(c: Call): Response {
@@ -81,7 +87,7 @@ export function fakeApi(start: Workout = workout()) {
       const kg = rest.load_unit === "lb" ? Math.round(rest.load * 45.359237) / 100 : (rest.load ?? null);
       const set: LoggedSet = logged(id, { load: null, load_unit: null, reps: null, ...rest, load_kg: kg });
       if (rest.pain) set.pain = place(rest.pain);
-      if (rest.pain && (rest.pain.score >= 9 || ["chest", "head"].includes(rest.pain.region))) s.today = { ...s.today, blocked: "on_hold" };
+      if (rest.pain && (rest.pain.score >= 9 || ["chest", "head"].includes(rest.pain.region))) held();
       s.today = { ...s.today, open_session: { ...open()!, exercises: open()!.exercises.map((x) => (x === e ? { ...x, sets: [...x.sets.filter((y) => y.id !== old), set] } : x)) } };
       return ok();
     }
@@ -124,6 +130,7 @@ export function fakeApi(start: Workout = workout()) {
     if (c.path === "/me") return ok({ user_id: s.user, timezone: "Asia/Kolkata" });
     if (c.path === "/auth/logout") return new Response(null, { status: 204 });
     if (c.path === "/workouts/today") return ok(s.today);
+    if (c.path === "/workouts/cardio?days=7" && c.method === "GET") return ok({ entries: [...s.alone, ...(open()?.cardio ?? []).map((x) => ({ capture_method: "form", ...x, workout_session_id: open()!.id }))], weekly_load: { total: 999 } });
     if (c.path.endsWith("/swaps")) return s.today.blocked ? fail(409, s.today.blocked) : ok({ options: s.options });
     if (c.method === "GET" && c.path.startsWith("/workouts/")) return s.summary ? ok(s.summary) : fail(404, "");
     if (s.hold) await s.hold;

@@ -1,19 +1,19 @@
 # Iron Path — build state
 
-Last checked: 24 Dec 2026, 9:05 pm, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
+Last checked: 25 Dec 2026, 1:00 am, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
 Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
-## Resume here (updated 24 Dec 2026)
+## Resume here (updated 25 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for slice 4d-2 (cardio outside a workout) and wait for my "Build it" before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for slice 4e (opening the workout page with no signal; an architecture change, so give me the choices first) and wait for my "Build it" before writing any code.
 
-**Where we stopped.** Slice 4d is built: cardio, a note and the 1 to 10 effort in the workout, with the server's answer to a note kept until it is read. One backend fix (no model, no package, no migration). 3408 backend and 519 frontend tests; lint, types and build are clean.
-Checked live in the browser with made-up users. Dev database on migration 0031, prompt 1.26, rules 1.57.0. Slice 4d-2 has no plan yet.
+**Where we stopped.** Slice 4d-2 is built: cardio outside a workout, on its own page. Frontend only. 557 frontend tests; types and build are clean. The backend is unchanged since its last full run (3408 tests, 24 Dec).
+Checked live in the browser with made-up users. Dev database on migration 0031, prompt 1.26, rules 1.57.0. Slice 4e has no plan yet.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes: none.** Slices 4b, 4c and 4d are committed on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
+**Uncommitted changes: none.** Slices 4b, 4c, 4d and 4d-2 are committed on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
 on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still gives older frontend counts, so take `main`'s when it is merged.
 
 **Files of the Today cards**
@@ -23,6 +23,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
 
 **Files of the workout page**
 - `/Users/bhupesh/Downloads/ironpath/frontend/app/workout/page.tsx`: what may be shown, Start. `/Users/bhupesh/Downloads/ironpath/frontend/components/`: `ExerciseList`, `WorkoutLogger` (sets, finish, stop), `SetForm`, `PainFields` (the pain questions), `StopBox` (the stop message), `SwapPicker`, `Attention` (a refused change), `WorkoutSummary`, `CardioForm`, `CardioList`, `NoteCard`, `Messages` (what the server said to a note, on every page).
+- `/Users/bhupesh/Downloads/ironpath/frontend/app/workout/cardio/page.tsx`: cardio outside a workout. Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/cardioPage.test.tsx`.
 - `/Users/bhupesh/Downloads/ironpath/frontend/lib/queue.ts`: the changes saved on the device and their sending. `lib/useQueue.ts`: when they are sent. `lib/sets.ts`: what is typed, said and shown. `lib/cardio.ts`: the same for cardio. `lib/useServer.ts` (`keep`), `lib/api.ts` (`me`, `workout`, `finished`, `sendOp`).
 - Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/queue.test.ts`, `sets.test.ts`, `logger.test.tsx`, `workout.test.tsx`, `cardio.test.ts`, `notes.test.tsx`; `fakeApi.ts` is a small stand-in for the workout API.
 - The sentences: `effort` and `last_time` in `/Users/bhupesh/Downloads/ironpath/backend/app/domain/coach_note.py`, `reason_words` in `/Users/bhupesh/Downloads/ironpath/backend/app/api/workout_targets.py`.
@@ -61,7 +62,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Frontend (not running when we stopped), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
   First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
-- Frontend checks, from `frontend/`: `npm test` (expect 519), `npm run typecheck`, `npm run build`.
+- Frontend checks, from `frontend/`: `npm test` (expect 557), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
   TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3408) and `.venv/bin/python -m pyflakes app tests`.
@@ -102,7 +103,9 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
 - **The frontend keeps the sign-in in `localStorage`** (your default, 23 Dec): a malicious script on the page could read it. No third-party scripts are
   loaded; there is no content security policy yet. Review before real testers join.
 - **An unexpected 500 looks like a CORS error in the browser**: it is answered outside the CORS layer. Look in the server log.
-- **A walk told in chat and logged in the workout is stored twice**: the weekly cardio load (`cardio.weekly_load`) counts both. No screen shows that load yet. Needs your rule (Later).
+- **A walk told in chat and logged in the workout is stored twice**: the weekly cardio load (`cardio.weekly_load`) counts both. No screen shows that load yet. The cardio page lists both entries, so one can be deleted.
+- **One refused change holds back all after it**, also between a workout and cardio outside one: both pages show it and can settle it.
+- **Cardio told in chat with pain keeps that pain** when the entry is edited or deleted on the cardio page: chat stores the pain apart from it. Needs your rule (Later).
 - **A corrected cardio entry or set keeps its pain report on the old row**: the pain stays active, and deleting the corrected row leaves it.
 - **Pain on a set uses the sync time**; pain on a cardio entry uses the entry's `started_at`. A set queued offline for a day counts its pain from the sync.
 - **A missed day's session cannot be started** from `/workouts/today` (it gives only today's plan exercise ids).
@@ -445,6 +448,10 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
   live in the browser at phone width: a session with kg, two dumbbells, lb, a slab and a plank, opened by keyboard, and no targets on a tired day. No chat message was sent.
 - Slice 4c, pain on a set and swaps (24 Dec; you approved: scores from 1, swaps for pain only, a swap needs a signal, neutral style for the pain questions). Checked: 34 new frontend and 4 new backend tests; 49 deliberate breaks, all caught in the end (3 needed stronger tests, 1 was a needless argument, removed);
   live at phone width with a made-up user: a swap, 9/10 pain with the signal cut, the stop message on both pages, the hold after reconnecting, and an edit with still one hold. No chat message. Not done live: a refused swap, and 4 to 8 pain on a set. Found on the way: the stop message was above the screen, so it now takes the focus.
+- Slice 4d-2, cardio outside a workout (25 Dec; you approved: a 7-day list with chat's entries, earlier days up to 7 back, "Log cardio" on `/workout` only, allowed while a workout is open, the weekly load held). Frontend only, no new package.
+  557 frontend tests; 35 deliberate breaks, all caught but one that changes nothing the user can see (the page noting who is signed in, which the queue asks for itself). Checked live at phone width with two made-up users: a walk on a rest day logged, edited and deleted with no notice;
+  9/10 knee pain with no signal stopped at once, still after a reload, one hold after sending and after an edit; a walk on the paused day with the server's notice; a support note and a warning-sign note kept over a reload;
+  a swim logged while a workout was open stayed out of it. No chat message and no model call. Not done live: an entry told in chat, a refused entry.
 - Slice 4d, cardio, notes and effort in the workout (24 Dec; you approved: cardio outside a workout is its own slice, details per activity, the start offered as now minus the minutes, cardio already done allowed while paused,
   the support message once per workout). Cardio, the note and the 1 to 10 effort go through the same queue on the device. The server's answer to a note is kept and shown on every signed-in page until OK.
   One backend fix (rules 1.57.0): cardio edited with the same red pain adds no second hold. 3408 backend and 519 frontend tests; 45 deliberate frontend breaks and 2 backend ones are all caught.
@@ -634,8 +641,8 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
    - **Slice 4b, start, log, finish:** built 24 Dec (Built & Working).
    - **Slice 4c, pain on a set, and swaps:** built 24 Dec (Built & Working).
    - **Slice 4d, cardio, notes and the 1 to 10 effort:** built 24 Dec (Built & Working).
-   - **Slice 4d-2 (next):** cardio outside a workout.
-   - **Slice 4e:** opening the page with no signal at all: an architecture change, so ask first. Later: swaps for equipment or preference, adding and removing exercises.
+   - **Slice 4d-2, cardio outside a workout:** built 25 Dec (Built & Working).
+   - **Slice 4e (next):** opening the page with no signal at all: an architecture change, so ask first. Later: swaps for equipment or preference, adding and removing exercises.
    **After that:** onboarding with sign-up, and chat.
    The Week card with the weekly review and same-day Undo come later.
 

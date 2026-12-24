@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { ACTIVITIES, cardioAsLogged, cardioBody, cardioWords, detailsOf, NO_CARDIO, readCardio, startFor, type TypedCardio, typedCardio } from "../lib/cardio";
-import { newOp, type CardioOp, type Queue } from "../lib/queue";
+import { ALONE, newOp, type CardioOp, type Queue } from "../lib/queue";
 import { shown } from "../lib/sets";
 import { opened, session, walked, workout } from "./helpers";
 
@@ -29,6 +29,16 @@ test.each([
   [{ activity: "run", incline: "41" }, "The incline must be 0 to 40."], [{ pain: { score: "", region: "knee", side: "", quality: "" } }, "Choose how bad the pain is."],
   [{ pain: { score: "3", region: "", side: "", quality: "" } }, "Choose where it hurts."],
 ])("%o: %s", (over, said) => expect(read(over)).toBe(said));
+test("the server takes no start more than 7 days ago, also for an edit that keeps it", () => {
+  expect(read({ started: "2026-12-17T18:31" })).toMatchObject({ started_at: "2026-12-17T13:01:00.000Z" });
+  expect(read({ started: "2026-12-17T18:30" })).toBe("That was more than 7 days ago, so it can't be saved.");
+  const old = walked("c", { started_at: "2026-12-17T13:00:00Z" });
+  expect(readCardio(typedCardio(old, TZ), NOW, TZ, old)).toMatch(/^That was more than 7 days ago/);
+});
+test("outside a workout the body names none", () => {
+  const said = { modality: "walk", started_at: "x", duration_min: 5 };
+  expect(cardioBody(said, ALONE, "old")).toEqual({ ...said, idempotency_key: expect.any(String), replaces_id: "old" });
+});
 test("600 minutes is the most", () => expect(read({ minutes: "600" })).toMatchObject({ duration_min: 600 }));
 
 test("the start time offered is now less the minutes, on the user's clock, also over midnight", () => {

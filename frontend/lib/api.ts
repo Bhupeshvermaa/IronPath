@@ -1,6 +1,6 @@
 // The only file that talks to the API. The browser calls it directly, so health data never passes the Next.js server.
 import type { Session } from "./session";
-import type { Answers, BodyDay, BodyRequest, CopiedMeal, CopyRequest, Dashboard, Day, Existing, Finished, FoodSearch, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest, SwapOption, Workout } from "./types";
+import type { Answers, BodyDay, BodyRequest, CopiedMeal, CopyRequest, Dashboard, Day, Existing, Finished, FoodSearch, LoggedCardio, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest, SwapOption, Workout } from "./types";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "") + "/api/v1";
 const TIMEOUT_MS = 15_000;
@@ -80,6 +80,14 @@ export async function workout(token: string): Promise<Workout> {
     || !isCardio(got.open_session?.cardio)
     || ![got.planned, got.open_session].every((s) => s === null || (Array.isArray(s.exercises) && s.exercises.every(isExercise)))) throw new UnreadableAnswer();
   return got as Workout;
+}
+
+/** The cardio of the last 7 days, told in chat or logged here. The server also adds up the week, which is not read: a walk told in both counts twice there. */
+export async function cardioWeek(token: string): Promise<LoggedCardio[]> {
+  const got = (await call("GET", "/workouts/cardio?days=7", { token })) as { entries?: LoggedCardio[] } | null;
+  // Without its workout, an entry of a closed one would look free to change.
+  if (!Array.isArray(got?.entries) || !isCardio(got.entries) || !got.entries.every((c) => c.workout_session_id !== undefined && typeof c.capture_method === "string")) throw new UnreadableAnswer();
+  return got.entries;
 }
 
 /** A finished session with its review; null when it is not there or not finished. */

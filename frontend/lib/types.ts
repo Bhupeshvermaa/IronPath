@@ -87,10 +87,10 @@ export type PainRules = {
 };
 export type SwapOption = { exercise_id: string; name: string };
 export type OpenSession = { id: string; started_at: string; exercises: OpenExercise[]; cardio?: LoggedCardio[]; notes?: string | null };
-/** Cardio inside a workout. */
+/** Cardio. workout_session_id: the workout it is part of. capture_method: "form" here, something else when it was told in chat. */
 export type LoggedCardio = {
   id: string; modality: string; started_at: string; duration_min: number; distance_km: number | null; incline_pct: number | null; speed_kmh: number | null;
-  intensity: string | null; notes: string | null; pain: LoggedSet["pain"];
+  intensity: string | null; notes: string | null; pain: LoggedSet["pain"]; workout_session_id?: string | null; capture_method?: string;
 };
 export type Workout = {
   local_date: string; state: string; blocked: string | null; notes: string[];

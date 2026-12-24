@@ -1,6 +1,6 @@
-// Cardio inside a workout: what is typed, checked, and said. Minutes only: never steps or a calorie figure.
+// Cardio, in a workout or on its own: what is typed, checked, and said. Minutes only: never steps or a calorie figure.
 import { localAt, momentOf } from "./day";
-import { type CardioBody, type CardioOp, newKey } from "./queue";
+import { ALONE, type CardioBody, type CardioOp, newKey } from "./queue";
 import { count, number, painOf, painProblem, painSaid, readPain, said, type TypedPain } from "./sets";
 import type { LoggedCardio } from "./types";
 
@@ -12,6 +12,7 @@ export const ACTIVITIES: [value: string, name: string, details: Detail[]][] = [
 export const EFFORTS = [["easy", "Easy"], ["moderate", "Moderate"], ["hard", "Hard"]];
 /** The server's own limits (0030 and CardioIn): it checks them again. */
 const MAX_MINUTES = 600;
+const OLDEST_MS = 7 * 86_400_000;
 export const FIELDS: Record<Detail, { label: string; unit: string; low: number; high: number; decimals: number }> = {
   distance: { label: "Distance (km)", unit: "km", low: 0.01, high: 300, decimals: 2 },
   incline: { label: "Incline (%)", unit: "%", low: 0, high: 40, decimals: 1 },
@@ -45,6 +46,7 @@ export function readCardio(t: TypedCardio, now: Date, tz: string, old?: LoggedCa
   const same = old && wallClock(new Date(old.started_at), tz) === t.started;
   const started = same ? new Date(old.started_at) : momentOf(day, time, tz);
   if (started > now) return "That start time hasn't come yet.";
+  if (now.getTime() - started.getTime() > OLDEST_MS) return "That was more than 7 days ago, so it can't be saved.";
   const more: Partial<Record<Detail, number>> = {};
   for (const d of detailsOf(t.activity)) {
     if (!t[d].trim()) continue;
@@ -64,8 +66,8 @@ export function readCardio(t: TypedCardio, now: Date, tz: string, old?: LoggedCa
 }
 
 /** Always under a new key: an entry that was sent is never changed in place. */
-export const cardioBody = (said: CardioSaid, session: string, replaces?: string): CardioBody =>
-  ({ idempotency_key: newKey(), workout_session_id: session, ...said, ...(replaces && { replaces_id: replaces }) });
+export const cardioBody = (said: CardioSaid, sid: string, replaces?: string): CardioBody =>
+  ({ idempotency_key: newKey(), ...(sid !== ALONE && { workout_session_id: sid }), ...said, ...(replaces && { replaces_id: replaces }) });
 
 /** An entry back in the form. Its pain and note come too: an edit must send them again, or the server would take them away. */
 export const typedCardio = (c: LoggedCardio, tz: string): TypedCardio => ({

@@ -17,6 +17,7 @@
 .plain { display: grid; gap: 12px; }
 .sets ul, .plain ul { list-style: none; display: grid; gap: 12px; }
 .sets li, .plain li { display: grid; gap: 6px; }
+.day { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
 .does { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .mark { color: var(--muted); font-size: 0.95rem; }
 .ask { display: grid; gap: 14px; }

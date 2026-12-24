@@ -121,7 +121,7 @@ export function WorkoutLogger({ user, view, queue, rules, blocked, targets, tz, 
         id: e.id, name: e.exercise.name, next: show && !takenBy(e) ? e.next : null, rest: e.target?.rest_seconds ?? null,
         last: show ? (e.last_time?.text ?? null) : null, sets: setsOf(e),
       }))} />
-      <CardioList user={user} session={session} queue={queue} rules={rules} blocked={blocked} still={still} tz={tz} save={save} />
+      <CardioList user={user} sid={session.id} entries={session.cardio} queue={queue} rules={rules} blocked={blocked} still={still} tz={tz} save={save} />
       <NoteCard session={session} still={still} number={rules.emergency_number} save={save} />
       {closing ? (
         <p role="status" className={card.card}>

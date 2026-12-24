@@ -1,12 +1,31 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { countUnsent, messages, noAnswer, parse, stored, subscribe, stopSync, sync, type Queue, type Said, type Stop } from "./queue";
+import { countUnsent, forget, messages, noAnswer, parse, stored, subscribe, stopSync, sync, type Queue, type Said, type Stop } from "./queue";
 
 /** This user's changes on this device, kept up to date while they are sent. */
 export function useQueue(user: string): Queue {
   const text = useSyncExternalStore(subscribe, () => stored(user), () => "");
   return useMemo(() => parse(text), [text]);
+}
+
+/** This user's changes that a page's own copy from the server lacks. sent: the ones it had when the page read it. mine: the ones this page shows.
+ *  It forgets only those, so nothing goes from another tab that has not loaded them. Once no more can be sent, the page is loaded again. */
+export function usePageQueue(user: string, sent: string[], load: () => Promise<void>, mine: (sid: string) => boolean): Queue {
+  const all = useQueue(user);
+  const queue: Queue = { ...all, ops: all.ops.filter((o) => !sent.includes(o.id)) };
+  const own = all.ops.filter((o) => mine(o.sid) && sent.includes(o.id)).map((o) => o.id).join();
+  useEffect(() => {
+    if (own) forget(user, own.split(","));
+  }, [user, own]);
+  const head = queue.ops.find((o) => o.state !== "sent");
+  const news = !head || head.state === "refused" ? queue.ops.filter((o) => o.state === "sent" || o === head).map((o) => o.id + o.state).join() : "";
+  const reload = useRef(load);
+  reload.current = load;
+  useEffect(() => {
+    if (news) void reload.current();
+  }, [news]);
+  return queue;
 }
 
 /** The words of a pain on this device that stops the workout and that the server doesn't know of yet, else null. */

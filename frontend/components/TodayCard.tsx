@@ -23,7 +23,7 @@ export function isKnown({ state, blocked, planned }: Pick<Today, "state" | "bloc
   return known && (blocked === null || Object.hasOwn(BLOCKED, blocked));
 }
 
-/** href: the page with the exercises, linked only while there is a session to show. */
+/** href: the workout page. It is linked on every day, because cardio is logged from there also when there is no session. */
 export function TodayCard({ today, href }: { today: Pick<Today, "state" | "blocked" | "planned" | "notes">; href?: string }) {
   const { state, blocked, planned, notes } = today;
   if (!isKnown(today)) return <UpdateNeeded title={TITLE} />;
@@ -43,6 +43,7 @@ export function TodayCard({ today, href }: { today: Pick<Today, "state" | "block
       ))}
       {href && (state === "ready" || state === "in_progress") && <Link className={css.open} href={href}>See the exercises</Link>}
       {href && state === "done" && <Link className={css.open} href={href}>See the summary</Link>}
+      {href && !["ready", "in_progress", "done"].includes(state) && <Link className={css.open} href={href}>Open workout</Link>}
     </section>
   );
 }

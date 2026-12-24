@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
 import { Attention } from "../../components/Attention";
 import { ExerciseList } from "../../components/ExerciseList";
 import { Shell } from "../../components/Shell";
@@ -10,10 +11,10 @@ import { WorkoutLogger } from "../../components/WorkoutLogger";
 import { WorkoutSummary } from "../../components/WorkoutSummary";
 import { finished, me, workout } from "../../lib/api";
 import { clock, localAt } from "../../lib/day";
-import { add, forget, forgetFinished, type LocalSession, newKey, newOp, type Queue, read as readQueue, remember, sync } from "../../lib/queue";
+import { add, ALONE, forgetFinished, type LocalSession, newKey, newOp, read as readQueue, remember, sync } from "../../lib/queue";
 import { liftOf, painLevel, shown } from "../../lib/sets";
 import type { Finished, Workout } from "../../lib/types";
-import { useQueue } from "../../lib/useQueue";
+import { usePageQueue } from "../../lib/useQueue";
 import { useServer } from "../../lib/useServer";
 import card from "../../components/card.module.css";
 import css from "../page.module.css";
@@ -47,23 +48,13 @@ export default function WorkoutPage() {
 
 function Day({ data, unchecked, load, ended }: { data: Page; unchecked: Date | null; load: () => Promise<void>; ended: (e: unknown, token: string) => boolean }) {
   const { user, tz, today, summary, sent } = data;
-  const all = useQueue(user);
-  const queue: Queue = { ...all, ops: all.ops.filter((o) => !sent.includes(o.id)) };
+  const queue = usePageQueue(user, sent, load, (sid) => sid !== ALONE);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    forget(user, sent);
     const { finished: last } = readQueue(user);
     if (last && localAt(new Date(last.at), tz).day !== today.local_date) forgetFinished(user);
-  }, [user, sent, tz, today]);
-  // Once nothing more can be sent, the page shows what the server stored.
-  const head = queue.ops.find((o) => o.state !== "sent");
-  const news = !head || head.state === "refused" ? queue.ops.filter((o) => o.state === "sent" || o === head).map((o) => o.id + o.state).join() : "";
-  const reload = useRef(load);
-  reload.current = load;
-  useEffect(() => {
-    if (news) void reload.current();
-  }, [news]);
+  }, [user, tz, today]);
 
   const isToday = () => localAt(new Date(), tz).day === today.local_date;
   const old = unchecked !== null && !isToday(); // yesterday's plan is never shown as today's
@@ -115,6 +106,7 @@ function Day({ data, unchecked, load, ended }: { data: Page; unchecked: Date | n
       )}
       {summary && !view && <WorkoutSummary done={summary} />}
       {summary && !view && state !== "ready" && <p className={card.note}>A finished workout can&apos;t be changed here.</p>}
+      <Link className={css.log} href="/workout/cardio">{view ? "Log cardio outside this workout" : "Log cardio"}</Link>
     </div>
   );
 }

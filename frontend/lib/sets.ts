@@ -143,6 +143,16 @@ function local(s: LocalSession, w: Workout): OpenSession {
   };
 }
 
+/** The server's cardio with these changes on top, by the time it began. */
+export function shownCardio(entries: LoggedCardio[], ops: Op[]): ShownCardio[] {
+  let cardio: ShownCardio[] = entries.map((c) => ({ ...c, mark: "synced" }));
+  for (const o of ops) {
+    if (deletes(o)) cardio = cardio.filter((c) => c.id !== deletes(o));
+    if (o.kind === "cardio") cardio = [...cardio.filter((c) => c.id !== o.id && c.id !== replaces(o)), { ...(cardio.find((c) => c.id === o.id) ?? cardioAsLogged(o)), mark: markOf(o) }];
+  }
+  return cardio.sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
+}
+
 /** The workout to show, or null. One the server has open comes before one it has not taken yet. */
 export function shown(w: Workout, q: Queue): Shown | null {
   const start = q.ops.find((o) => o.kind === "start");
@@ -160,14 +170,11 @@ export function shown(w: Workout, q: Queue): Shown | null {
     }
     return { ...e, sets: sets.sort((a, b) => a.set_index - b.set_index) };
   });
-  let cardio: ShownCardio[] = (open.cardio ?? []).map((c) => ({ ...c, mark: "synced" }));
+  const cardio = shownCardio(open.cardio ?? [], ops);
   let note: Shown["session"]["note"] = open.notes ? { text: open.notes, mark: "synced" } : null;
   for (const o of ops) {
-    if (deletes(o)) cardio = cardio.filter((c) => c.id !== deletes(o));
-    if (o.kind === "cardio") cardio = [...cardio.filter((c) => c.id !== o.id && c.id !== replaces(o)), { ...(cardio.find((c) => c.id === o.id) ?? cardioAsLogged(o)), mark: markOf(o) }];
     if (o.kind === "note") note = { text: o.body.text, mark: markOf(o) };
   }
-  cardio.sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
   return {
     session: { ...open, exercises, cardio, note }, starting: ops.some((o) => o.kind === "start" && o.state !== "sent"),
     closing: end ? (end.kind as "finish" | "abandon") : null,

@@ -115,4 +115,12 @@ describe("the link on Today", () => {
     await onToday(t);
     expect(link()).toBeNull();
   });
+  test.each([{ state: "rest_day", planned: null }, { state: "not_started", planned: null }, { state: "on_hold", blocked: "on_hold", planned: null }])("cardio can be logged on any day, so the page is linked (%#)", async (t) => {
+    await onToday(t);
+    expect(screen.getByRole("link", { name: "Open workout" }).getAttribute("href")).toBe("/workout");
+  });
+  test("one link to the page at most", async () => {
+    await onToday({ state: "done" });
+    expect(screen.queryByRole("link", { name: "Open workout" })).toBeNull();
+  });
 });
