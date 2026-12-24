@@ -112,7 +112,7 @@ test("a kind of exercise it doesn't know can't be logged", () => {
 describe("the open workout with this device's changes on top", () => {
   const body = (over = {}) => ({ idempotency_key: "k", session_exercise_id: "Goblet squat", set_index: 1, is_warmup: false, load: 20, load_unit: "kg", reps: 8, ...over });
   const op = (id: string, over = {}, state: "waiting" | "sent" | "refused" = "waiting") => ({ ...newOp("s1", { kind: "set", body: body(over) }, id), state });
-  const q = (...ops: Queue["ops"]): Queue => ({ session: null, ops, finished: null });
+  const q = (...ops: Queue["ops"]): Queue => ({ session: null, ops, finished: null, said: [], once: null });
   const open = workout({ state: "in_progress", open_session: session(opened("Goblet squat", 2)) });
   const sets = (queue: Queue) => shown(open, queue)!.session.exercises[0].sets.map((s) => `${s.id}:${s.mark}`);
 

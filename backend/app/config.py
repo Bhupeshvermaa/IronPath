@@ -131,7 +131,8 @@ class Settings:
     # 1.55.0: today's readiness reads the newest value of each (sleep, energy, stress) and soreness by the user's own day.
     #         (1.54.0 is the parked Groq branch's.)
     # 1.56.0: a workout set edited with the same pain adds no second hold
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.56.0"))
+    # 1.57.0: so does a cardio entry edited with the same pain
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.57.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))

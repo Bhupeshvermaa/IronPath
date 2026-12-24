@@ -11,6 +11,7 @@ import { ApiError, day, deleteSaved, findFoods, savedMeals, timezone } from "../
 import { isSupportive } from "../../../lib/meal";
 import { hiddenFoods, nameHidden } from "../../../lib/saved";
 import { readSession } from "../../../lib/session";
+import { useNews } from "../../../lib/useQueue";
 import { useServer } from "../../../lib/useServer";
 
 async function readList(token: string) {
@@ -20,6 +21,7 @@ async function readList(token: string) {
 
 function SavedList() {
   const page = useServer(readList);
+  useNews(page);
   const { data } = page;
 
   /** Null when it is gone, also when it already was; else what to say. */

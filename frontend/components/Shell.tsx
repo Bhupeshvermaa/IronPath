@@ -6,6 +6,7 @@ import { longDay } from "../lib/day";
 import { sync } from "../lib/queue";
 import { useSync } from "../lib/useQueue";
 import css from "./Shell.module.css";
+import { Messages } from "./Messages";
 import { StopBox } from "./StopBox";
 
 type Page = { problem: string | null; retry: () => void; signOut: () => void; leaving: boolean; ended: (e: unknown, token: string) => boolean };
@@ -41,6 +42,7 @@ export function Shell({ title, day, lead = "", here, page, top, children }: {
         <Link href="/food" aria-current={here === "/food" ? "page" : undefined}>Food</Link>
       </nav>
       {stop && <div className={css.stop}><StopBox stop={stop} /></div>}
+      <div className={css.messages}><Messages /></div>
       {n > 0 && (refused || silent) && (
         <div className={css.waiting} role="status">
           <p>{changes(n)} saved on this device, not sent yet.</p>

@@ -1,3 +1,4 @@
+import { cardioWords } from "../lib/cardio";
 import type { Finished } from "../lib/types";
 import css from "./card.module.css";
 
@@ -14,6 +15,7 @@ export function WorkoutSummary({ done }: { done: Finished }) {
       <h2>Workout summary</h2>
       {r && <p className={css.main}>{[(r.sets > 0 || !r.cardio_minutes) && count(r.sets, "set"), r.cardio_minutes > 0 && `${count(r.cardio_minutes, "minute")} of cardio`].filter(Boolean).join(", ")}</p>}
       {r && r.volume_kg > 0 && <p className={css.line}>{count(r.volume_kg, "kg").replace(/s$/, "")} lifted in total (weight times reps){slabs && ", without the sets marked in slabs"}</p>}
+      {typeof done.session_rpe === "number" && <p className={css.line}>Effort: {done.session_rpe} out of 10</p>}
       {r?.words.map((w) => <p key={w} className={css.note}>{w}</p>)}
       <ul className={css.list}>
         {rows.map(({ name, did, of, next }, i) => (
@@ -22,6 +24,7 @@ export function WorkoutSummary({ done }: { done: Finished }) {
             {next && <p className={css.mark}>{next.decision === "swap" ? next.words.join(" ") : `Next time: ${next.text}`}</p>}
           </li>
         ))}
+        {done.cardio?.map((c) => <li key={c.id}>{cardioWords({ modality: c.modality, duration_min: c.duration_min, intensity: c.intensity })}</li>)}
       </ul>
     </section>
   );

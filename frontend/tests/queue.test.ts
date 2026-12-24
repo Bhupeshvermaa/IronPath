@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { add, again, countUnsent, drop, fix, forget, type LocalSession, newKey, newOp, type Op, owner, read, type SetBody, stopSync, sync } from "../lib/queue";
+import { add, again, type CardioBody, countUnsent, dismiss, drop, fix, forget, type LocalSession, newKey, newOp, type Op, owner, read, type SetBody, stopSync, sync } from "../lib/queue";
 import { saveSession } from "../lib/session";
 import { fakeApi } from "./fakeApi";
 import { fresh, lift, SESSION } from "./helpers";
@@ -215,7 +215,7 @@ test("dropping a refused start takes its sets, and no other workout's", async ()
   put(begin(), set("a"));
   await sync();
   drop("u1", read("u1").ops[0]);
-  expect(read("u1")).toEqual({ session: null, ops: [], finished: null });
+  expect(read("u1")).toMatchObject({ session: null, ops: [], finished: null });
   expect(localStorage.getItem("ironpath.queue.u1")).toBeNull();
 });
 
@@ -256,4 +256,78 @@ test("two tabs: one lock around the sending", async () => {
 test("stored text that can't be read counts as empty", () => {
   localStorage.setItem("ironpath.queue.u1", "{broken");
   expect(read("u1").ops).toEqual([]);
+});
+
+describe("cardio and notes", () => {
+  const walk = (id: string, over: Partial<CardioBody> = {}): Op => ({ ...newOp("w1", { kind: "cardio", body: { idempotency_key: newKey(), workout_session_id: "w1", modality: "walk", started_at: NOW, duration_min: 20, ...over } }, id), number: "112" });
+  const gone = (cardio_id: string) => newOp("w1", { kind: "cardio_delete", cardio_id });
+  const note = (text: string, id: string): Op => ({ ...newOp("w1", { kind: "note", body: { text } }, id), number: "112" });
+
+  test("sent in the order made with the sets, only what the server takes", async () => {
+    s.offline = true;
+    put(begin(), walk("c"), walk("d", { replaces_id: "c", duration_min: 25 }), note("fine", "n"), note("very fine", "m"), gone("d"), set("a"), end("finish"));
+    await sync();
+    s.offline = false;
+    await sync();
+    expect(paths()).toEqual(["POST ", "PUT /cardio/c", "PUT /cardio/d", "PUT /w1/notes", "PUT /w1/notes", "DELETE /cardio/d", "PUT /w1/sets/a", "POST /w1/finish"]);
+    expect(s.changes().every((c) => !c.body || !("number" in c.body))).toBe(true);
+    expect(read("u1").said).toEqual([]);
+  });
+  test("an answer that is lost is heard on the next try, once", async () => {
+    put(begin());
+    await sync();
+    s.loseNext = true;
+    put(note("chest pain", "n"));
+    await sync();
+    expect(read("u1").said).toEqual([]);
+    await sync();
+    expect(read("u1").said).toEqual([{ id: "n", sid: "w1", level: "red", text: "Something in your note, says the server.", support: null, number: "112" }]);
+  });
+  test("a cardio note is heard too; with an edit that only moves the minutes it is not said again", async () => {
+    put(begin(), walk("c", { notes: "chest tight" }));
+    await sync();
+    expect(read("u1").said.map((m) => [m.id, m.level])).toEqual([["c", "red"]]);
+    dismiss("u1", "c");
+    put({ ...walk("d", { replaces_id: "c", notes: "chest tight" }), heard: true });
+    await sync();
+    expect(read("u1").said.map((m) => m.id)).toEqual(["d-notice"]); // why nothing changes, not the warning again
+  });
+  test("a refused entry deleted since is let go, but never one with a note nobody has checked", async () => {
+    s.refuse = (c) => (c.path.includes("/cardio/") && c.method === "PUT" ? [422, "bad_time"] : null);
+    put(begin(), walk("c"), gone("c"));
+    await sync();
+    expect(states()).toEqual(["start:sent"]);
+    put(walk("d", { notes: "chest tight" }), gone("d"));
+    await sync();
+    expect(states()).toEqual(["start:sent", "cardio:refused:bad_time", "cardio_delete:waiting"]);
+  });
+  test("a refused edit deleted since deletes the entry it was to replace", async () => {
+    put(begin(), walk("c"));
+    await sync();
+    s.refuse = (c) => (c.path.endsWith("/cardio/d") ? [422, "bad_time"] : null);
+    put(walk("d", { replaces_id: "c" }), gone("d"));
+    await sync();
+    expect(paths().at(-1)).toBe("DELETE /cardio/c");
+    expect(s.today.open_session!.cardio).toEqual([]);
+  });
+  test("an entry to delete that the server never had is deleted", async () => {
+    put(begin(), gone("nope"));
+    await sync();
+    expect(states()).toEqual(["start:sent", "cardio_delete:sent"]);
+  });
+  test("a server that is down keeps a note waiting; one without a key refuses it", async () => {
+    s.refuse = (c) => (c.path.endsWith("/notes") ? [503, ""] : null);
+    put(begin(), note("fine", "n"));
+    await sync();
+    expect(states()).toEqual(["start:sent", "note:waiting"]);
+    s.refuse = (c) => (c.path.endsWith("/notes") ? [503, "notes_unavailable"] : null);
+    await sync();
+    expect(states()).toEqual(["start:sent", "note:refused:notes_unavailable"]);
+  });
+  test("the sign-in ended: cardio and the note stay", async () => {
+    put(begin(), walk("c"), note("fine", "n"));
+    s.signedOut = true;
+    await sync(() => true);
+    expect(states()).toEqual(["start:waiting", "cardio:waiting", "note:waiting"]);
+  });
 });

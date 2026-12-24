@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { LoggedSet, OpenSession, Workout } from "../lib/types";
+import type { LoggedCardio, LoggedSet, OpenSession, Workout } from "../lib/types";
 import { logged, workout } from "./helpers";
 
 type Call = { method: string; path: string; body: any; token: string };
@@ -17,10 +17,47 @@ export function fakeApi(start: Workout = workout()) {
   const fail = (status: number, code: string) => new Response(JSON.stringify({ detail: { code, message: "" } }), { status });
   const ok = (body: unknown = {}) => new Response(JSON.stringify(body), { status: 200 });
   const open = () => s.today.open_session;
+  const place = (p: any) => (p ? { score: p.score, region: `${p.side ? `${p.side} ` : ""}${p.region.replace("_", " ")}`, quality: p.quality ?? null } : null);
+  /** What a note means: chest pain holds, throwing up switches the figures off. */
+  function effect(text: string) {
+    const level = /chest/.test(text) ? "red" : /throw up/.test(text) ? "support" : "none";
+    if (level === "red") s.today = { ...s.today, blocked: "on_hold" };
+    return { level, text: level === "red" ? "Something in your note, says the server." : level === "support" ? "Thank you for telling me, says the server." : null,
+      support: level === "support" ? "Call this line." : null, next_action: null, hint: "Notes are not read as facts." };
+  }
+  function cardio(c: Call, id: string): Response {
+    const now = (list: LoggedCardio[]) => { s.today = { ...s.today, open_session: { ...open()!, cardio: list } }; };
+    if (c.method === "DELETE") {
+      if (!s.keys.has(id)) return fail(404, "");
+      if (!open()) return fail(409, "session_closed");
+      now((open()!.cardio ?? []).filter((x) => x.id !== id));
+      return new Response(null, { status: 204 });
+    }
+    const { notes = null, pain, workout_session_id: sid, replaces_id: old, idempotency_key: _k, ...rest } = c.body;
+    const answer = () => {
+      const heard = notes && { note_effect: effect(notes) }; // first: the hold it adds is in the notice too
+      return ok({ id, notice: s.today.blocked === "on_hold" && !(pain?.score >= 9) ? "Training is paused, says the server." : null, ...heard });
+    };
+    if (s.keys.has(id)) return s.keys.get(id) === JSON.stringify(c.body) ? answer() : fail(409, "id_conflict");
+    if (open()?.id !== sid) return fail(409, s.keys.has(sid) ? "session_closed" : "session_unknown");
+    const list = open()!.cardio ?? [];
+    if (old && !list.some((x) => x.id === old)) return fail(409, "replaces_gone");
+    s.keys.set(id, JSON.stringify(c.body));
+    now([...list.filter((x) => x.id !== old), { id, distance_km: null, incline_pct: null, speed_kmh: null, intensity: null, ...rest, notes, pain: place(pain) }]);
+    const got = answer();
+    if (pain?.score >= 9 || ["chest", "head"].includes(pain?.region)) s.today = { ...s.today, blocked: "on_hold" };
+    return got;
+  }
   function change(c: Call): Response {
     const no = s.refuse?.(c);
     if (no) return fail(...no);
     const [, sid, what, id] = c.path.split("/").slice(1);
+    if (sid === "cardio") return cardio(c, what);
+    if (what === "notes") {
+      if (open()?.id !== sid) return fail(409, s.keys.has(sid) ? "session_closed" : "session_unknown");
+      s.today = { ...s.today, open_session: { ...open()!, notes: c.body.text } };
+      return ok(effect(c.body.text));
+    }
     if (c.method === "POST" && c.path === "/workouts") {
       if (s.keys.has(c.body.id)) return s.keys.get(c.body.id) === JSON.stringify(c.body) ? ok() : fail(409, "id_conflict");
       if (open()) return fail(409, "session_open");
@@ -43,7 +80,7 @@ export function fakeApi(start: Workout = workout()) {
       s.keys.set(id, JSON.stringify(c.body));
       const kg = rest.load_unit === "lb" ? Math.round(rest.load * 45.359237) / 100 : (rest.load ?? null);
       const set: LoggedSet = logged(id, { load: null, load_unit: null, reps: null, ...rest, load_kg: kg });
-      if (rest.pain) set.pain = { score: rest.pain.score, region: `${rest.pain.side ? `${rest.pain.side} ` : ""}${rest.pain.region.replace("_", " ")}`, quality: rest.pain.quality ?? null };
+      if (rest.pain) set.pain = place(rest.pain);
       if (rest.pain && (rest.pain.score >= 9 || ["chest", "head"].includes(rest.pain.region))) s.today = { ...s.today, blocked: "on_hold" };
       s.today = { ...s.today, open_session: { ...open()!, exercises: open()!.exercises.map((x) => (x === e ? { ...x, sets: [...x.sets.filter((y) => y.id !== old), set] } : x)) } };
       return ok();
@@ -68,11 +105,12 @@ export function fakeApi(start: Workout = workout()) {
     if (what === "finish" || what === "abandon") {
       if (s.keys.has(`${sid}-${what}`)) return ok();
       if (open()?.id !== sid) return fail(409, "session_closed");
-      if (what === "finish" && !open()!.exercises.some((e) => e.sets.length)) return fail(409, "no_sets");
+      if (what === "finish" && !open()!.exercises.some((e) => e.sets.length) && !open()!.cardio?.length) return fail(409, "no_sets");
       s.keys.set(`${sid}-${what}`, "");
       const status = what === "finish" ? "completed" : "abandoned";
+      const cardio = open()!.cardio;
       s.today = { ...s.today, state: what === "finish" ? "done" : "ready", open_session: null, today_sessions: [...s.today.today_sessions, { id: sid, status }] };
-      s.summary ??= { id: sid, status, review: null, exercises: [] };
+      s.summary ??= { id: sid, status, review: null, exercises: [], session_rpe: c.body.session_rpe ?? null, cardio };
       return ok();
     }
     throw new Error(`an unexpected request: ${c.method} ${c.path}`);

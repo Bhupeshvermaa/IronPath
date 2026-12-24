@@ -161,6 +161,7 @@ async def put_cardio(cardio_id: UUID, body: CardioIn, user: UUID = Depends(curre
                 raise wr._refuse("replaces_gone", "The entry to replace was already removed or replaced.")
             if old["workout_session_id"] != body.workout_session_id:
                 raise wr._refuse("bad_cardio", "A replacement stays where the entry was (in its session or on its own).", 422)
+        old_pain = await _pain_of(conn, old["id"]) if old is not None else None
         note_hold, note_codes = wr.note_checks(body.notes) if body.notes else (None, ())
         try:
             async with conn.transaction():
@@ -182,7 +183,8 @@ async def put_cardio(cardio_id: UUID, body: CardioIn, user: UUID = Depends(curre
                 "capture_method, source_cardio_id) VALUES ($1, $2, $3, 'pain', $4, $5, '{}', 'form', $6)",
                 user, start, pain["pain_region"], pain["pain_score"], pain["pain_quality"], cardio_id)
             reason = red_reason(pain["pain_score"], pain["pain_region"])
-            if reason:
+            told = {"score": pain["pain_score"], "region": pain["pain_region"], "quality": pain["pain_quality"]}
+            if reason and told != old_pain:              # the same pain sent again with an edit adds no second hold, as with a set
                 await conn.fetchval("SELECT workout_safety_event($1, $2, $3, NULL, $4, $5)", user, cardio_id, reason,
                                     d.settings.engine_version, d.settings.rules_version)
         old_note = old is not None and old["notes_enc"] is not None and d.cipher.decrypt(old["notes_enc"]) == body.notes

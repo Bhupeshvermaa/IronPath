@@ -8,4 +8,6 @@
 .waiting { display: grid; gap: 12px; justify-items: start; padding: 14px 16px; margin-bottom: 20px; border: 1px solid var(--control); border-radius: 12px; background: var(--surface); }
 .waiting div { display: flex; flex-wrap: wrap; gap: 12px; }
 .waiting a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--ink); }
+.messages { display: grid; gap: 20px; }
+.messages > :last-child { margin-bottom: 20px; }
 .stop { margin-bottom: 20px; }

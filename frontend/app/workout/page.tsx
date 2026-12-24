@@ -72,7 +72,7 @@ function Day({ data, unchecked, load, ended }: { data: Page; unchecked: Date | n
   const rules = today.pain_rules;
   // A pain that stops the workout counts from the moment it is saved here; later the server's hold does.
   const told = queue.ops.find((o) => o.stop);
-  const paused = told !== undefined || (blocked === "on_hold" && view?.session.exercises.some((e) => e.sets.some((s) => painLevel(s, rules) === "red")));
+  const paused = told !== undefined || (blocked === "on_hold" && (view?.session.exercises.some((e) => e.sets.some((s) => painLevel(s, rules) === "red")) || view?.session.cardio.some((c) => painLevel(c, rules) === "red")));
   const known = isKnown({ state, blocked, planned });
 
   function start() {
@@ -103,7 +103,7 @@ function Day({ data, unchecked, load, ended }: { data: Page; unchecked: Date | n
     <div className={css.cards}>
       {unchecked && <p role="status">No signal: not checked since {clock(unchecked.toISOString(), tz)}. {view && "You can go on logging. "}Reloading this page needs a signal.</p>}
       {paused && !queue.ops.some((o) => o.stop && o.state !== "sent") && <StopBox stop={{ text: rules.stop_text, number: rules.emergency_number }} />}
-      <Attention user={user} queue={queue} rules={rules} view={view} />
+      <Attention user={user} queue={queue} rules={rules} view={view} tz={tz} />
       {(view || !old) && <TodayCard today={top} />}
       {error && <p role="alert">{error}</p>}
       {known && view && <WorkoutLogger key={view.session.id} user={user} view={view} queue={queue} rules={rules} blocked={blocked !== null || told !== undefined} targets={!old} tz={tz} ended={ended} load={load} />}
@@ -114,7 +114,7 @@ function Day({ data, unchecked, load, ended }: { data: Page; unchecked: Date | n
         </>
       )}
       {summary && !view && <WorkoutSummary done={summary} />}
-      {summary && !view && state !== "ready" && <p className={card.note}>Sets of a finished workout can&apos;t be changed here.</p>}
+      {summary && !view && state !== "ready" && <p className={card.note}>A finished workout can&apos;t be changed here.</p>}
     </div>
   );
 }

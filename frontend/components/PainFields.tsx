@@ -7,13 +7,13 @@ const SIDES = [["left", "Left"], ["right", "Right"], ["unsure", "Both, or not su
 const FEELS = [["sharp", "Sharp"], ["joint", "In the joint"], ["dull", "Dull"], ["unsure", "Not sure"]];
 const words = (region: string) => region.charAt(0).toUpperCase() + region.slice(1).replaceAll("_", " ");
 
-/** What hurt in this set. Nothing is chosen for the user; the regions are the server's. had: this set was saved with a pain. */
-export function PainFields({ id, pain, rules, had, put }: { id: string; pain: TypedPain | null; rules: PainRules; had: boolean; put: (p: TypedPain | null) => void }) {
+/** What hurt in this set or cardio. Nothing is chosen for the user; the regions are the server's. had: it was saved with a pain. */
+export function PainFields({ id, pain, rules, had, from = "this set", put }: { id: string; pain: TypedPain | null; rules: PainRules; had: boolean; from?: string; put: (p: TypedPain | null) => void }) {
   if (!pain) {
     return (
       <div className={css.field}>
         <div><button type="button" className="quiet" onClick={() => put({ score: "", region: "", side: "", quality: "" })}>Something hurt?</button></div>
-        {had && <p className={css.hint}>The pain will be removed from this set. If it paused your training, the pause stays until a doctor has checked you.</p>}
+        {had && <p className={css.hint}>The pain will be removed from {from}. If it paused your training, the pause stays until a doctor has checked you.</p>}
       </div>
     );
   }

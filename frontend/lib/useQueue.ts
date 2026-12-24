@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { countUnsent, noAnswer, parse, stored, subscribe, stopSync, sync, type Queue, type Stop } from "./queue";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { countUnsent, messages, noAnswer, parse, stored, subscribe, stopSync, sync, type Queue, type Said, type Stop } from "./queue";
 
 /** This user's changes on this device, kept up to date while they are sent. */
 export function useQueue(user: string): Queue {
@@ -13,6 +13,27 @@ export function useQueue(user: string): Queue {
 export function useStop(): Stop | null {
   const text = useSyncExternalStore(subscribe, () => JSON.stringify(countUnsent().stop), () => "null");
   return useMemo(() => JSON.parse(text), [text]);
+}
+
+/** What the server said to the signed-in user's notes, until it is dismissed. */
+export function useMessages(): { user: string; said: Said[] } {
+  const text = useSyncExternalStore(subscribe, () => JSON.stringify(messages()), () => '{"user":"","said":[]}');
+  return useMemo(() => JSON.parse(text), [text]);
+}
+
+/** For a page that shows a pause or food figures: once the server knows of a stop, or a note paused training or switched figures off,
+ *  what is on screen goes at once and the page is loaded again. */
+export function useNews(page: { load: () => Promise<void>; clear: () => void }): void {
+  const stop = useStop() !== null;
+  const said = useMessages().said.map((m) => m.id).join();
+  const had = useRef({ stop, said });
+  useEffect(() => {
+    const before = had.current;
+    had.current = { stop, said };
+    const news = said.split(",").some((id) => id && !before.said.split(",").includes(id));
+    if (news) page.clear();
+    if (news || (before.stop && !stop)) void page.load();
+  }); // page is new each time
 }
 
 /** Sends what is waiting while a signed-in page is open: at once, when the signal is back, and on coming back to the tab. */

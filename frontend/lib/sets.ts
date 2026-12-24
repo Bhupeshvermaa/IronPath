@@ -1,6 +1,7 @@
 // One set of an exercise: what is typed, checked, and said. A weight is stored as the total; two dumbbells are typed per hand.
-import { newKey, type LocalSession, type Op, type Queue, type SetBody, type Stop } from "./queue";
-import type { Lift, LoggedSet, OpenExercise, OpenSession, PainRules, Workout } from "./types";
+import { cardioAsLogged } from "./cardio";
+import { deletes, newKey, replaces, type LocalSession, type Op, type Queue, type SetBody, type Stop } from "./queue";
+import type { Lift, LoggedCardio, LoggedSet, OpenExercise, OpenSession, PainRules, Workout } from "./types";
 
 const MODES = ["barbell", "dumbbell", "stack", "pack"];
 /** The server's own ranges (0027 and SetIn): it checks them again. */
@@ -11,9 +12,9 @@ export const MAX_SETS = 50;
 export const isLoggable = (l: Lift) => ["external", "bodyweight", "timed", "band"].includes(l.load_type) && (l.load_mode === null || MODES.includes(l.load_mode));
 export const isTimed = (l: Lift) => l.load_type === "timed";
 export const hands = (l: Lift) => (l.load_mode === "dumbbell" ? (l.implement_count ?? 1) : 1);
-const round = (n: number) => Math.round(n * 100) / 100;
-const said = (n: number) => n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
-const count = (n: number, one: string) => `${said(n)} ${one}${n === 1 ? "" : "s"}`;
+export const round = (n: number) => Math.round(n * 100) / 100;
+export const said = (n: number) => n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+export const count = (n: number, one: string) => `${said(n)} ${one}${n === 1 ? "" : "s"}`;
 
 /** pain: null while nothing hurt. */
 export type TypedPain = { score: string; region: string; side: string; quality: string };
@@ -21,7 +22,7 @@ export type Typed = { weight: string; unit: string; count: string; rir: string; 
 export const EMPTY: Omit<Typed, "unit"> = { weight: "", count: "", rir: "", warmup: false, pain: null };
 type Pain = NonNullable<SetBody["pain"]>;
 
-function number(text: string, low: number, high: number, what: string, decimals = 0): number | string {
+export function number(text: string, low: number, high: number, what: string, decimals = 0): number | string {
   const t = text.trim().replace(",", ".");
   if (!t) return `Add the ${what}.`;
   if (!/^\d+(\.\d+)?$/.test(t)) return `Use a number for the ${what}.`;
@@ -49,34 +50,36 @@ export function readSet(t: Typed, lift: Lift): Omit<SetBody, "idempotency_key" |
   if (typeof weight === "string") return weight;
   const n = isTimed(lift) ? number(t.count, 1, MAX.seconds, "seconds") : number(t.count, 0, MAX.reps, "reps");
   if (typeof n === "string") return n;
-  if (t.pain?.score === "") return "Choose how bad the pain is.";
-  if (t.pain?.region === "") return "Choose where it hurts.";
+  const wrong = painProblem(t.pain);
+  if (wrong) return wrong;
   return { ...weight, ...(isTimed(lift) ? { duration_seconds: n } : { reps: n, ...(t.rir !== "" && { rir: Number(t.rir) }) }), is_warmup: t.warmup, ...(t.pain && { pain: readPain(t.pain) }) };
 }
-const readPain = ({ score, region, side, quality }: TypedPain): Pain => ({ score: Number(score), region, ...(isTold(side) && { side }), ...(isTold(quality) && { quality }) });
+export const painProblem = (p: TypedPain | null) => (p?.score === "" ? "Choose how bad the pain is." : p?.region === "" ? "Choose where it hurts." : null);
+export const readPain = ({ score, region, side, quality }: TypedPain): Pain => ({ score: Number(score), region, ...(isTold(side) && { side }), ...(isTold(quality) && { quality }) });
 const isTold = (x: string) => x !== "" && x !== "unsure";
 
 /** Always under a new key: a set that was sent is never changed in place. */
 export const setBody = (said: Exclude<ReturnType<typeof readSet>, string>, exercise: string, index: number, replaces?: string): SetBody =>
   ({ idempotency_key: newKey(), session_exercise_id: exercise, set_index: index, ...said, ...(replaces && { replaces_set_id: replaces }) });
 
-/** The pain told with a set, back in the form: an edit must send it again, because the server takes a replaced set's pain report away with it. */
-function painOf({ pain }: LoggedSet): TypedPain | null {
+/** The pain told with a set or cardio, back in the form: an edit must send it again, because the server takes a replaced set's pain report away with it. */
+export function painOf({ pain }: Told): TypedPain | null {
   if (!pain) return null;
   const [, side, part] = /^(?:(left|right) )?(.+)$/.exec(pain.region)!;
   return { score: String(pain.score), region: part.replaceAll(" ", "_"), side: side ?? "", quality: pain.quality ?? "" };
 }
 
+type Told = Pick<LoggedSet, "pain">;
 const isRed = (p: Pick<Pain, "score" | "region">, rules: PainRules) => p.score >= rules.severe_from || rules.red_regions.includes(p.region);
-/** What a set's pain means by the server's own rules: red stops the workout, swap takes exercises out, noted changes nothing. */
-export function painLevel(s: LoggedSet, rules: PainRules): "red" | "swap" | "noted" | null {
+/** What a told pain means by the server's own rules: red stops the workout, swap takes exercises out, noted changes nothing. */
+export function painLevel(s: Told, rules: PainRules): "red" | "swap" | "noted" | null {
   const told = painOf(s);
   if (!told) return null;
   const p = readPain(told);
   return isRed(p, rules) ? "red" : p.score >= rules.flag_from || rules.flag_qualities.includes(p.quality ?? "") ? "swap" : "noted";
 }
 /** The words that stop the workout, for a red pain this set tells first. The same pain sent again with an edit was told before. */
-export function stopFor(pain: SetBody["pain"], rules: PainRules, old?: LoggedSet): Stop | undefined {
+export function stopFor(pain: SetBody["pain"], rules: PainRules, old?: Told): Stop | undefined {
   const before = old && painOf(old);
   if (!pain || !isRed(pain, rules) || (before && JSON.stringify(readPain(before)) === JSON.stringify(pain))) return undefined;
   return { text: rules.stop_text, number: rules.emergency_number };
@@ -106,10 +109,14 @@ export function setWords(s: LoggedSet, lift: Lift): string {
 }
 
 // ---------- the open workout: the server's copy with this device's changes on top ----------
-export type ShownSet = LoggedSet & { mark: "synced" | "device" | "attention" };
+export type Mark = "synced" | "device" | "attention";
+export const MARK: Record<Mark, string> = { synced: "Synced", device: "Saved on device", attention: "Needs attention" };
+const markOf = (o: Op): Mark => (o.state === "refused" ? "attention" : o.state === "sent" ? "synced" : "device");
+export type ShownSet = LoggedSet & { mark: Mark };
+export type ShownCardio = LoggedCardio & { mark: Mark };
 export type ShownExercise = Omit<OpenExercise, "sets"> & { sets: ShownSet[] };
 export type Shown = {
-  session: Omit<OpenSession, "exercises"> & { exercises: ShownExercise[] };
+  session: Omit<OpenSession, "exercises" | "cardio" | "notes"> & { exercises: ShownExercise[]; cardio: ShownCardio[]; note: { text: string; mark: Mark } | null };
   starting: boolean; // the server has not been told yet
   closing: "finish" | "abandon" | null;
 };
@@ -118,8 +125,11 @@ export const asLogged = (op: Extract<Op, { kind: "set" }>): LoggedSet => ({
   id: op.id, set_index: op.body.set_index, is_warmup: op.body.is_warmup, load: op.body.load ?? null, load_unit: op.body.load_unit ?? null,
   stack_slab: op.body.stack_slab ?? null, load_kg: op.body.load_unit === "kg" ? (op.body.load ?? null) : null, reps: op.body.reps ?? null,
   duration_seconds: op.body.duration_seconds ?? null, rir: op.body.rir ?? null,
-  pain: op.body.pain ? { score: op.body.pain.score, region: `${op.body.pain.side ? `${op.body.pain.side} ` : ""}${op.body.pain.region.replaceAll("_", " ")}`, quality: op.body.pain.quality ?? null } : null,
+  pain: painSaid(op.body.pain),
 });
+/** A pain as the server gives it back: its place in words. */
+export const painSaid = (p: SetBody["pain"]): LoggedSet["pain"] =>
+  (p ? { score: p.score, region: `${p.side ? `${p.side} ` : ""}${p.region.replaceAll("_", " ")}`, quality: p.quality ?? null } : null);
 
 /** A workout started here that the server may not have yet. Its targets are today's plan's, and only while it has them. */
 function local(s: LocalSession, w: Workout): OpenSession {
@@ -145,14 +155,21 @@ export function shown(w: Workout, q: Queue): Shown | null {
     for (const o of ops) {
       if (o.kind === "delete") sets = sets.filter((s) => s.id !== o.set_id);
       if (o.kind !== "set" || o.body.session_exercise_id !== e.id) continue;
-      const mark = o.state === "refused" ? "attention" as const : o.state === "sent" ? "synced" as const : "device" as const;
       const known = sets.find((s) => s.id === o.id);
-      sets = [...sets.filter((s) => s.id !== o.id && s.id !== o.body.replaces_set_id), { ...(known ?? asLogged(o)), mark }];
+      sets = [...sets.filter((s) => s.id !== o.id && s.id !== o.body.replaces_set_id), { ...(known ?? asLogged(o)), mark: markOf(o) }];
     }
     return { ...e, sets: sets.sort((a, b) => a.set_index - b.set_index) };
   });
+  let cardio: ShownCardio[] = (open.cardio ?? []).map((c) => ({ ...c, mark: "synced" }));
+  let note: Shown["session"]["note"] = open.notes ? { text: open.notes, mark: "synced" } : null;
+  for (const o of ops) {
+    if (deletes(o)) cardio = cardio.filter((c) => c.id !== deletes(o));
+    if (o.kind === "cardio") cardio = [...cardio.filter((c) => c.id !== o.id && c.id !== replaces(o)), { ...(cardio.find((c) => c.id === o.id) ?? cardioAsLogged(o)), mark: markOf(o) }];
+    if (o.kind === "note") note = { text: o.body.text, mark: markOf(o) };
+  }
+  cardio.sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
   return {
-    session: { ...open, exercises }, starting: ops.some((o) => o.kind === "start" && o.state !== "sent"),
+    session: { ...open, exercises, cardio, note }, starting: ops.some((o) => o.kind === "start" && o.state !== "sent"),
     closing: end ? (end.kind as "finish" | "abandon") : null,
   };
 }

@@ -3,14 +3,16 @@
 import { useState } from "react";
 import { clock, localAt, longDay, momentOf } from "../lib/day";
 import { add, newOp, type Op, type Queue, sync, unsent } from "../lib/queue";
-import { isLoggable, isTimed, kept, lastUnit, MAX_SETS, nextIndex, painLevel, setBody, stopFor, type Shown, type ShownExercise, type ShownSet, setWords, typedFrom, EMPTY } from "../lib/sets";
+import { isLoggable, isTimed, kept, lastUnit, MARK, MAX_SETS, nextIndex, painLevel, setBody, stopFor, type Shown, type ShownExercise, type ShownSet, setWords, typedFrom, EMPTY } from "../lib/sets";
 import type { PainRules } from "../lib/types";
 import card from "./card.module.css";
+import { CardioList } from "./CardioList";
 import { ExerciseList } from "./ExerciseList";
+import css from "./MealForm.module.css";
+import { NoteCard } from "./NoteCard";
 import { SetForm } from "./SetForm";
 import { SwapPicker } from "./SwapPicker";
 
-const MARK = { synced: "Synced", device: "Saved on device", attention: "Needs attention" };
 const NOT_SAVED = "This device couldn't save that, so nothing changed. Your browser may be blocking storage, or it is full.";
 const LONGEST_MS = 12 * 3_600_000; // the server takes no end time later than this after the start
 type Open = { exercise: string; set: string | null; what: "form" | "delete" };
@@ -119,36 +121,40 @@ export function WorkoutLogger({ user, view, queue, rules, blocked, targets, tz, 
         id: e.id, name: e.exercise.name, next: show && !takenBy(e) ? e.next : null, rest: e.target?.rest_seconds ?? null,
         last: show ? (e.last_time?.text ?? null) : null, sets: setsOf(e),
       }))} />
+      <CardioList user={user} session={session} queue={queue} rules={rules} blocked={blocked} still={still} tz={tz} save={save} />
+      <NoteCard session={session} still={still} number={rules.emergency_number} save={save} />
       {closing ? (
         <p role="status" className={card.card}>
           {closing === "finish" ? "Finishing" : "Stopping"}{left > 0 ? `: ${left} ${left === 1 ? "change" : "changes"} still to send first.` : "…"}
         </p>
       ) : !refused && (
-        <Close started={session.started_at} empty={count === 0 && !session.cardio?.length} count={count} tz={tz}
-          close={(kind, at) => save(newOp(session.id, kind === "finish" ? { kind, body: { finished_at: at! } } : { kind, body: at ? { abandoned_at: at } : {} }), "")} />
+        <Close started={session.started_at} cardio={session.cardio.length > 0} count={count} tz={tz}
+          close={(kind, at, effort) => save(newOp(session.id, kind === "finish" ? { kind, body: { finished_at: at!, ...(effort && { session_rpe: Number(effort) }) } } : { kind, body: at ? { abandoned_at: at } : {} }), "")} />
       )}
     </>
   );
 }
 
 /** Finishing or stopping, each asked once. A workout left open over 12 hours needs the time it ended: it is never guessed. */
-function Close({ started, empty, count, tz, close }: {
-  started: string; empty: boolean; count: number; tz: string; close: (kind: "finish" | "abandon", at: string | null) => boolean;
+function Close({ started, cardio, count, tz, close }: {
+  started: string; cardio: boolean; count: number; tz: string; close: (kind: "finish" | "abandon", at: string | null, effort: string) => boolean;
 }) {
   const [asking, setAsking] = useState<"finish" | "abandon" | null>(null);
   const [ended, setEnded] = useState("");
+  const [effort, setEffort] = useState(""); // nothing is chosen for the user
+  const empty = count === 0 && !cardio;
   const [error, setError] = useState<string | null>(null);
   const begun = Date.parse(started);
   const long = Date.now() - begun > LONGEST_MS;
 
   function finish() {
     const now = Date.now();
-    if (now - begun <= LONGEST_MS) return void close("finish", new Date(Math.max(now, begun)).toISOString());
+    if (now - begun <= LONGEST_MS) return void close("finish", new Date(Math.max(now, begun)).toISOString(), effort);
     const [day, time] = ended.split("T");
     if (!day || !time) return setError("Add the day and time you finished.");
     const at = momentOf(day, time, tz).getTime();
     if (at < begun || at > begun + LONGEST_MS || at > now) return setError("Use a time after you started, and at most 12 hours later.");
-    close("finish", new Date(at).toISOString());
+    close("finish", new Date(at).toISOString(), effort);
   }
   const back = () => {
     setAsking(null);
@@ -157,12 +163,22 @@ function Close({ started, empty, count, tz, close }: {
   if (asking === "finish") {
     return (
       <div key="finish" className={`${card.card} ${card.ask}`} role="group" aria-label="Finish this workout?">
-        <p>{empty ? "No sets are logged, so there's nothing to finish. You can stop without finishing instead." : "Finish this workout? You can't change its sets afterwards."}</p>
+        <p>{empty ? "No sets are logged, so there's nothing to finish. You can stop without finishing instead." : `Finish this workout? You can't change it afterwards.${count === 0 ? " Only cardio is logged, and finishing still counts this as the planned workout done." : ""}`}</p>
         {long && !empty && (
           <div>
             <label htmlFor="ended">When did you finish?</label>
             <input id="ended" type="datetime-local" value={ended} onChange={(e) => setEnded(e.target.value)} />
           </div>
+        )}
+        {!empty && (
+          <fieldset className={`${css.slots} ${css.scale}`}>
+            <legend>How hard was the whole workout? 1 is very easy, 10 is the hardest. (optional)</legend>
+            <div>
+              {Array.from({ length: 10 }, (_, i) => String(i + 1)).map((n) => (
+                <label key={n}><input type="radio" name="effort" checked={effort === n} onChange={() => setEffort(n)} onClick={() => effort === n && setEffort("")} />{n}</label>
+              ))}
+            </div>
+          </fieldset>
         )}
         {error && <p role="alert">{error}</p>}
         <div className={card.does}>
@@ -175,10 +191,10 @@ function Close({ started, empty, count, tz, close }: {
   if (asking === "abandon") {
     return (
       <div key="abandon" className={`${card.card} ${card.ask}`} role="group" aria-label="Stop without finishing?">
-        <p>Stop without finishing? {count > 0 && `${count === 1 ? "Your set stays" : `Your ${count} sets stay`} saved. `}This workout won&apos;t count as a finished one.</p>
+        <p>Stop without finishing? {count > 0 && `${count === 1 ? "Your set stays" : `Your ${count} sets stay`} saved. `}{cardio && "Your cardio stays saved. "}This workout won&apos;t count as a finished one.</p>
         <div className={card.does}>
           <button key="back" className="quiet" onClick={back}>Keep going</button>
-          <button key="yes" onClick={() => close("abandon", long ? null : new Date(Math.max(Date.now(), begun)).toISOString())}>Yes, stop</button>
+          <button key="yes" onClick={() => close("abandon", long ? null : new Date(Math.max(Date.now(), begun)).toISOString(), "")}>Yes, stop</button>
         </div>
       </div>
     );

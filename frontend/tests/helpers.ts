@@ -1,6 +1,6 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
-import type { Coach, CountedDay, CountedFood, Dashboard, DayFood, FoodSearch, LogItem, LogMeal, Progress, Lift, LoggedSet, Next, OpenExercise, OpenSession, PainRules, PlannedExercise, Readiness, Today, Workout } from "../lib/types";
+import type { Coach, CountedDay, CountedFood, Dashboard, DayFood, FoodSearch, LogItem, LogMeal, Progress, Lift, LoggedCardio, LoggedSet, Next, OpenExercise, OpenSession, PainRules, PlannedExercise, Readiness, Today, Workout } from "../lib/types";
 
 export const SESSION = { token: "tok-1", expires_at: "2999-01-01T00:00:00Z" };
 export const router = { replace: vi.fn(), push: vi.fn() };
@@ -82,6 +82,9 @@ export const opened = (name: string, sets: number, over: Partial<OpenExercise> =
   return { id: name, exercise: lift(name), target: { rest_seconds: 90 }, next: p.next, last_time: p.last_time, sets: Array.from({ length: sets }, (_, i) => logged(`${name}-${i + 1}`, { set_index: i + 1 })), ...over };
 };
 export const session = (...exercises: OpenExercise[]): OpenSession => ({ id: "s1", started_at: new Date(Date.now() - 600_000).toISOString(), exercises });
+export const walked = (id: string, over: Partial<LoggedCardio> = {}): LoggedCardio => ({
+  id, modality: "walk", started_at: new Date(Date.now() - 1_200_000).toISOString(), duration_min: 20, distance_km: null, incline_pct: null, speed_kmh: null, intensity: null, notes: null, pain: null, ...over,
+});
 export const RULES: PainRules = {
   flag_from: 4, flag_qualities: ["sharp", "joint"], severe_from: 9, red_regions: ["chest", "head"], regions: ["neck", "shoulder", "low_back", "knee", "chest", "head"],
   sided: ["shoulder", "knee"], stop_text: "Stop this workout now, says the server.", relief_text: "While it settles, says the server.", emergency_number: "112",

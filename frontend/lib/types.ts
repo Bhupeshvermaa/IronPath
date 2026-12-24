@@ -86,7 +86,12 @@ export type PainRules = {
   stop_text: string; relief_text: string; emergency_number: string;
 };
 export type SwapOption = { exercise_id: string; name: string };
-export type OpenSession = { id: string; started_at: string; exercises: OpenExercise[]; cardio?: unknown[] };
+export type OpenSession = { id: string; started_at: string; exercises: OpenExercise[]; cardio?: LoggedCardio[]; notes?: string | null };
+/** Cardio inside a workout. */
+export type LoggedCardio = {
+  id: string; modality: string; started_at: string; duration_min: number; distance_km: number | null; incline_pct: number | null; speed_kmh: number | null;
+  intensity: string | null; notes: string | null; pain: LoggedSet["pain"];
+};
 export type Workout = {
   local_date: string; state: string; blocked: string | null; notes: string[];
   planned: { plan_session_id: string; name: string; est_minutes: number | null; exercises: PlannedExercise[] } | null;
@@ -97,6 +102,7 @@ export type Workout = {
 /** A finished session. review: the coach's, stored when it was finished; its targets are null while training is blocked. */
 export type Finished = {
   id: string; status: string; exercises: { id: string; exercise: { name: string }; sets: LoggedSet[] }[];
+  session_rpe?: number | null; cardio?: LoggedCardio[];
   review: { value: {
     sets: number; volume_kg: number; cardio_minutes: number; words: string[];
     exercises: { name: string; sets_done: number; sets_planned: number | null; slab_sets: number; next: Next | null }[];

@@ -13,6 +13,7 @@ import { chosenDay } from "../../lib/day";
 import { cardOf, isSupportive } from "../../lib/meal";
 import { readSession } from "../../lib/session";
 import { useCopy } from "../../lib/useCopy";
+import { useNews } from "../../lib/useQueue";
 import { useServer } from "../../lib/useServer";
 import css from "./page.module.css";
 
@@ -27,6 +28,7 @@ async function readFood(token: string, asked: string | null) {
 function FoodPage() {
   const asked = useSearchParams().get("day");
   const page = useServer(useCallback((token: string) => readFood(token, asked), [asked]));
+  useNews(page);
   const copy = useCopy(page);
   const { data } = page;
 

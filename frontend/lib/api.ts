@@ -68,12 +68,16 @@ const words = (x: unknown): x is string[] => Array.isArray(x) && x.every((w) => 
 const isPainRules = (r: Partial<Workout["pain_rules"]> | undefined) => Boolean(r) && [r!.flag_from, r!.severe_from].every(Number.isFinite)
   && [r!.flag_qualities, r!.red_regions, r!.regions, r!.sided].every(words) && [r!.stop_text, r!.relief_text, r!.emergency_number].every((t) => typeof t === "string" && t !== "");
 
+const isCardio = (list: unknown) => list === undefined || (Array.isArray(list) && list.every((c) => typeof c?.id === "string" && typeof c.modality === "string"
+  && Number.isFinite(c.duration_min) && typeof c.started_at === "string"));
+
 /** Today's workout: what is planned, or the session that is open, from any day. */
 export async function workout(token: string): Promise<Workout> {
   const got = (await call("GET", "/workouts/today", { token })) as Partial<Workout> | null;
   // A missing "blocked" must never look like "training is fine".
   if (typeof got?.local_date !== "string" || typeof got.state !== "string" || got.blocked === undefined || !Array.isArray(got.notes)
     || got.planned === undefined || got.open_session === undefined || !Array.isArray(got.today_sessions) || !isPainRules(got.pain_rules)
+    || !isCardio(got.open_session?.cardio)
     || ![got.planned, got.open_session].every((s) => s === null || (Array.isArray(s.exercises) && s.exercises.every(isExercise)))) throw new UnreadableAnswer();
   return got as Workout;
 }
@@ -88,7 +92,7 @@ export async function finished(token: string, id: string): Promise<Finished | nu
     throw e;
   }
   const r = got?.review?.value;
-  if (typeof got?.status !== "string" || got.review === undefined || !Array.isArray(got.exercises) || !got.exercises.every((e) => Array.isArray(e?.sets))
+  if (typeof got?.status !== "string" || !isCardio(got.cardio) || got.review === undefined || !Array.isArray(got.exercises) || !got.exercises.every((e) => Array.isArray(e?.sets))
     || (r && (!Array.isArray(r.words) || !Array.isArray(r.exercises) || !r.exercises.every(isExercise)))) throw new UnreadableAnswer();
   return got.status === "completed" ? (got as Finished) : null;
 }

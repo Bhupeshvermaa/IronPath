@@ -254,7 +254,7 @@ guarantees.
   and keys as for sets; † 600 minutes at most (the database takes chat's 1440); easy, moderate or hard only. An edit is a new id with `replaces_id`.
   Inside a workout the session must have arrived and be open, then only `/facts/.../correct`; a standalone entry stays editable. Stored during a
   hold, a pending clearance or pregnancy, with a `notice`. Pain is a report (`source_cardio_id`, region only); † 9/10, chest or head adds a `CARDIO_`
-  hold through `workout_safety_event()`. A session with only cardio finishes and is reviewed. Chat's S3 stores only `cardio.CHAT_FIELDS`.
+  hold through `workout_safety_event()`; the same pain sent again with an edit adds no second one (rules 1.57.0). A session with only cardio finishes and is reviewed. Chat's S3 stores only `cardio.CHAT_FIELDS`.
 - **A meal on the phone is a fact, never blocked and never a figure** (decided 22 Dec; 0031, `api/nutrition_routes.py`, `domain/meals.py`, no model). Phone
   ids and keys as for sets; the whole meal is one call, an edit a new id with `replaces_id` (also over a chat meal). The database voids a meal's foods
   with it, and `/facts` answers 409 for a phone meal. An untouched amount is `estimate`, one the user set `user_fact`. Diet notes only inform, on the
@@ -327,6 +327,11 @@ guarantees.
   shows them until it is sent, also after a reload with no signal; then the server's hold does. No new set, swap or start meanwhile. It is never dropped unseen: a refused one asks first. Scores start at 1, because a 0 would end an older pain. The same pain sent again with an edit adds no second hold (`_record_pain`, rules 1.56.0).
 - **Only the server says what may replace an exercise** (decided 24 Dec; `SwapPicker`, queue kind `swap`). Offered only where `next.decision` is `swap`, with reason `pain`; the list is asked for each time and needs a signal. The new exercise is logged once the server's copy is loaded. A swapped-in exercise with no plan target gets `next` only when
   pain rules it out (`workout_targets.ruled_out`). Pain on a set takes out its whole movement and a swap keeps the movement, so that exercise never has a swap: it is left out. A row in `sets.test.ts`, `queue.test.ts` or `logger.test.tsx` for every change.
+- **Cardio in a workout is typed, never worked out** (decided 24 Dec; `CardioForm`, `CardioList`, `lib/cardio.ts`, slice 4d). Minutes, an optional easy, moderate or hard, and only the details that activity has; never steps or calories. The start offered is now minus the minutes, in the profile's timezone, and an edit keeps the
+  exact start unless it is changed. Pain works as on a set, by body part only, and 9/10 stops the workout on the device at once. Cardio already done can be added while training is paused. An edit resends its pain and note. A row in `cardio.test.ts` or `notes.test.tsx` for every change.
+- **What the server says to a note is kept until it is read** (decided 24 Dec; `Messages`, `Queue.said`, slice 4d). It comes only in the answer, so it is saved on the device and shown on every signed-in page, also after a reload, until OK. The support message shows once per workout, a red one every time. The app never judges a note itself, and
+  never shows its words outside its form. An unread note is said when a refused change with one is removed. A row in `notes.test.tsx` for every change.
+- **How hard a workout was is asked when it is finished** (decided 24 Dec; `session_rpe`, slice 4d): 1 to 10, optional, never preselected, not editable after. No safety rule reads it. In a note "shoulder day, 9/10 effort" pauses training, so the note's hint points to this field.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -360,7 +365,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 3407 passing when both are set. From midnight to about 1 am in India four workout tests fail (their session began yesterday): run them later.
+  Expect 3408 passing when both are set. From midnight to about 1 am in India four workout tests fail (their session began yesterday): run them later.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -383,7 +388,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 467), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 519), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)
@@ -432,7 +437,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (cardio and notes in the workout, opening it with no signal, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (cardio outside a workout, opening the workout with no signal, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until

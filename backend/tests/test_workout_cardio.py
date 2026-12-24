@@ -252,6 +252,22 @@ async def test_pain_during_cardio_is_a_pain_report(user, db):
 
 
 @needs_db
+async def test_the_same_pain_with_an_edit_adds_no_second_hold(user, db):
+    u = await user()
+    pain = {"score": 9, "region": "knee", "side": "left"}
+    first, _ = await put(u, **body(pain=pain))
+    second, got = await put(u, **body(duration_min=25, pain=pain, replaces_id=first))
+    assert got["pain_effect"]["level"] == "red" and await tp.holds(u) == ["CARDIO_SEVERE_PAIN"]
+    live = await rows(u, "SELECT source_cardio_id FROM symptom_reports WHERE voided_at IS NULL")
+    assert [str(r["source_cardio_id"]) for r in live] == [second]                     # the report itself stays, once
+    third, _ = await put(u, **body(pain={**pain, "score": 10}, replaces_id=second))
+    assert len(await tp.holds(u)) == 2                                                # a worse pain is a new one
+    calm, _ = await put(u, **body(replaces_id=third))
+    await put(u, **body(pain=pain, replaces_id=calm))
+    assert len(await tp.holds(u)) == 3                                                # told again after it was taken out
+
+
+@needs_db
 async def test_notes_are_encrypted_and_read_for_red_flags(user, cipher):
     u = await user()
     cid, got = await put(u, **body(notes="Chest feels tight during cardio"))       # spec scenario 5

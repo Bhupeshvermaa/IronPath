@@ -7,7 +7,7 @@ import { countUnsent, read, stopSync } from "../lib/queue";
 import { saveSession } from "../lib/session";
 import type { Workout } from "../lib/types";
 import { fakeApi } from "./fakeApi";
-import { board, fresh, lift, logged, next, opened, planned, router, server, session, SESSION, workout } from "./helpers";
+import { board, fresh, lift, logged, next, opened, planned, router, server, session, walked, SESSION, workout } from "./helpers";
 
 vi.mock("next/navigation", () => ({ useRouter: () => router, useSearchParams: () => new URLSearchParams() }));
 fresh();
@@ -195,7 +195,7 @@ describe("finishing", () => {
     expect(s.changes().map((c) => c.path)).toEqual(["/workouts/s1/abandon"]);
   });
   test("cardio alone is enough", async () => {
-    await show(isOpen({ open_session: { ...session(opened("Goblet squat", 0)), cardio: [{}] } }));
+    await show(isOpen({ open_session: { ...session(opened("Goblet squat", 0)), cardio: [walked("c1")] } }));
     tap("Finish workout");
     expect(button("Yes, finish")).toBeTruthy();
   });

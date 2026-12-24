@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef } from "react";
 import { CoachNoteCard } from "../components/CoachNoteCard";
 import { FoodCard } from "../components/FoodCard";
 import { ProgressCard } from "../components/ProgressCard";
@@ -10,19 +9,14 @@ import { SafetyBanner } from "../components/SafetyBanner";
 import { Shell } from "../components/Shell";
 import { TodayCard } from "../components/TodayCard";
 import { dashboard } from "../lib/api";
-import { useStop } from "../lib/useQueue";
+import { useNews } from "../lib/useQueue";
 import { useServer } from "../lib/useServer";
 import css from "./page.module.css";
 
 export default function TodayPage() {
   const page = useServer(dashboard);
-  const { data, load } = page;
-  const stop = useStop();
-  const had = useRef(stop);
-  useEffect(() => {
-    if (had.current && !stop) void load(); // the server knows of it now: this page must show its pause
-    had.current = stop;
-  }); // load is new each time
+  const { data } = page;
+  useNews(page);
   return (
     <Shell title="Today" day={data?.local_date} here="/" page={page}>
       {data && (
