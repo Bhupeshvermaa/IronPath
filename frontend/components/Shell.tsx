@@ -12,10 +12,10 @@ import { StopBox } from "./StopBox";
 type Page = { problem: string | null; retry: () => void; signOut: () => void; leaving: boolean; ended: (e: unknown, token: string) => boolean };
 const changes = (n: number) => (n === 1 ? "1 workout change is" : `${n} workout changes are`);
 
-/** The frame of a signed-in page: title, sign out, the Today and Food switch, top (it stays while the page loads), then the page, a problem or "loading".
+/** The frame of a signed-in page: title, sign out, the Today, Food and Coach switch, top (it stays while the page loads), then the page, a problem or "loading".
  *  It also sends the workout changes waiting on this device, and says when they can't be sent. */
 export function Shell({ title, day, lead = "", here, page, top, children }: {
-  title: string; day?: string; lead?: string; here: "/" | "/food" | "/workout" | "/workout/cardio"; page: Page; top?: ReactNode; children: ReactNode;
+  title: string; day?: string; lead?: string; here: "/" | "/food" | "/coach" | "/workout" | "/workout/cardio"; page: Page; top?: ReactNode; children: ReactNode;
 }) {
   const { n, refused, stop, silent } = useSync(page.ended);
   const [asking, setAsking] = useState(false);
@@ -38,8 +38,9 @@ export function Shell({ title, day, lead = "", here, page, top, children }: {
         </div>
       )}
       <nav className={css.nav} aria-label="Pages">
-        <Link href="/" aria-current={here !== "/food" ? "page" : undefined}>Today</Link>
+        <Link href="/" aria-current={here !== "/food" && here !== "/coach" ? "page" : undefined}>Today</Link>
         <Link href="/food" aria-current={here === "/food" ? "page" : undefined}>Food</Link>
+        <Link href="/coach" aria-current={here === "/coach" ? "page" : undefined}>Coach</Link>
       </nav>
       {stop && <div className={css.stop}><StopBox stop={stop} /></div>}
       <div className={css.messages}><Messages /></div>

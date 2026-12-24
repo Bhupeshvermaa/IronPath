@@ -1,5 +1,6 @@
 import type { Safety } from "../lib/types";
 import css from "./card.module.css";
+import { DoctorLink } from "./DoctorLink";
 
 // Codes come as "S1_CHEST_PAIN,S1_FAINTING" or "NOTE,S1_FAINTING". The part before the first "_" is where it was told.
 const REASONS: Record<string, string> = {
@@ -26,7 +27,8 @@ export function holdReasons(safety: Safety): string[] {
   return once.length > 1 ? once.filter((r) => r !== OTHER) : once;
 }
 
-export function SafetyBanner({ safety }: { safety: Safety }) {
+/** here: on the coach's own page, which needs no link to itself. */
+export function SafetyBanner({ safety, here = false }: { safety: Safety; here?: boolean }) {
   const number = safety.emergency_number;
   return (
     <section className={`${css.card} ${css.safety}`} role="alert" aria-label="Safety">
@@ -44,6 +46,7 @@ export function SafetyBanner({ safety }: { safety: Safety }) {
       <a className={css.call} href={`tel:${number}`}>
         Call {number}
       </a>
+      {!here && <div><DoctorLink /></div>}
     </section>
   );
 }

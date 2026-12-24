@@ -1,0 +1,6 @@
+.all { display: grid; gap: 20px; }
+.turn { display: grid; gap: 14px; }
+.you { justify-self: end; max-width: 85%; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); white-space: pre-line; overflow-wrap: anywhere; }
+.reply { display: grid; gap: 12px; }
+.reply p { white-space: pre-line; overflow-wrap: anywhere; }
+.reply ul { margin-left: 20px; overflow-wrap: anywhere; }

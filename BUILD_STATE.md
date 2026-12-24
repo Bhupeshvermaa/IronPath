@@ -1,25 +1,28 @@
 # Iron Path — build state
 
-Last checked: 25 Dec 2026, 2:20 am, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
+Last checked: 25 Dec 2026, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
 Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 ## Resume here (updated 25 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then ask me which comes next, onboarding with sign-up or chat in the browser (both are needed before real testers), write the plan for its smallest slice, and wait for my "Build it" before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then ask me which comes next, Coach slice 2 (older messages, with a rule for figures in supportive mode) or onboarding with sign-up (needed before real testers), write the plan for its smallest slice, and wait for my "Build it" before writing any code.
 
-**Where we stopped.** Slice 4e-2 is built: Today, Workout, Cardio and Sign in reload with no signal. Frontend only. 654 frontend tests; types and build are clean. The backend is unchanged since its last full run (3408 tests, 24 Dec).
-Checked live in Chrome with a made-up user, not in Safari. Dev database on migration 0031, prompt 1.26, rules 1.57.0. The workout logger (slices 4a to 4e) is complete in the browser; onboarding with sign-up, and chat, have no plan yet.
+**Where we stopped.** Coach slice 1 is built: a third tab, Coach, where a user sends a message, reads the reply and confirms a card, so a pause can be lifted in the app. Frontend only. 716 frontend tests; types and build are clean. The backend is unchanged since its last full run (3408 tests, 24 Dec).
+Checked live in Chrome with a made-up user and scripted answers, not with a real model. Dev database on migration 0031, prompt 1.26, rules 1.57.0.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes: none.** Slices 4b, 4c, 4d, 4d-2, 4e-1 and 4e-2 are committed on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
+**Uncommitted changes: none.** Slices 4b, 4c, 4d, 4d-2, 4e-1, 4e-2 and Coach slice 1 are committed on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
 on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still gives older frontend counts, so take `main`'s when it is merged.
 
 **Files of the Today cards**
 - `/Users/bhupesh/Downloads/ironpath/frontend/app/page.tsx`: the page and the order of the cards.
 - `/Users/bhupesh/Downloads/ironpath/frontend/components/ReadinessCard.tsx`, `TodayCard.tsx`, `CoachNoteCard.tsx`, `FoodCard.tsx`, `ProgressCard.tsx`, `SafetyBanner.tsx`. Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/readiness.test.tsx`, `coach.test.tsx`, `progress.test.tsx`, `pages.test.tsx`.
 - `/Users/bhupesh/Downloads/ironpath/backend/app/api/routes.py`: `GET /dashboard`, `_readiness_card`, `_coach_note`. The note's words: `/Users/bhupesh/Downloads/ironpath/backend/app/domain/coach_note.py`. Tests: `/Users/bhupesh/Downloads/ironpath/backend/tests/test_coach_note.py`.
+
+**Files of the Coach page**
+- `/Users/bhupesh/Downloads/ironpath/frontend/app/coach/page.tsx`: the conversation, the pause, the cards. `/Users/bhupesh/Downloads/ironpath/frontend/lib/chat.ts`: the message kept on the device, and the reply read as it comes. `/Users/bhupesh/Downloads/ironpath/frontend/components/ConfirmCard.tsx`, `DoctorLink.tsx`. Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/chat.test.tsx`.
 
 **Files of the workout page**
 - `/Users/bhupesh/Downloads/ironpath/frontend/app/workout/page.tsx`: what may be shown, Start. `/Users/bhupesh/Downloads/ironpath/frontend/components/`: `ExerciseList`, `WorkoutLogger` (sets, finish, stop), `SetForm`, `PainFields` (the pain questions), `StopBox` (the stop message), `SwapPicker`, `Attention` (a refused change), `WorkoutSummary`, `CardioForm`, `CardioList`, `NoteCard`, `Messages` (what the server said to a note, on every page).
@@ -62,7 +65,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Frontend (not running when we stopped), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
   First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
-- Frontend checks, from `frontend/`: `npm test` (expect 654), `npm run typecheck`, `npm run build`.
+- Frontend checks, from `frontend/`: `npm test` (expect 716), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
   TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3408) and `.venv/bin/python -m pyflakes app tests`.
@@ -70,7 +73,9 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
 **Broken right now (edge cases)**
 - **Pain logged on a set never has a swap** (found 24 Dec, needs your decision and the physiotherapist's): the set's pain takes out the exercise's whole movement, and a swap keeps the movement (spec §1A), so the page says to leave it out (0 of 85 exercises and levels have one).
   Swaps do work for pain told by body part (chat, cardio): then 1 to 12 exercises per region have one. Offering another movement would be a rule change.
-- **A pause can't be lifted in the browser**: the confirm card is in chat, so until the chat slice it needs the dev chat page. Chat must be in the browser before real testers.
+- **Lifting a pause is not checked with a real model.** The `dev` provider never recognises a doctor's check, so on it no card comes. Before real testers: a paid model key and a live check of "my doctor checked me".
+- **A reload clears the conversation on the Coach page** (the server keeps it; open cards and an unanswered message come back). A question the coach asked is gone from the screen too. Older messages are Coach slice 2, with a rule for calorie figures in supportive mode.
+- **Confirming a goal or equipment card doesn't change the plan** (nothing rebuilds it yet). The page says only "Saved."
 - **Without signal only Today, Workout, Cardio and Sign in open.** Food, Sleep and the rest give the browser's own error page; so does everything before the app was opened once with signal.
 - **With a weak signal that never answers, a reload shows the saved workout after about 7 seconds** (3 for the page, 4 for the data).
 - **Offline opening is not tested in Safari or on an iPhone.** Safari can also delete saved data, unsent sets included, after about 7 days of use without a visit.
@@ -451,6 +456,10 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
   live in the browser at phone width: a session with kg, two dumbbells, lb, a slab and a plank, opened by keyboard, and no targets on a tired day. No chat message was sent.
 - Slice 4c, pain on a set and swaps (24 Dec; you approved: scores from 1, swaps for pain only, a swap needs a signal, neutral style for the pain questions). Checked: 34 new frontend and 4 new backend tests; 49 deliberate breaks, all caught in the end (3 needed stronger tests, 1 was a needless argument, removed);
   live at phone width with a made-up user: a swap, 9/10 pain with the signal cut, the stop message on both pages, the hold after reconnecting, and an edit with still one hold. No chat message. Not done live: a refused swap, and 4 to 8 pain on a set. Found on the way: the stop message was above the screen, so it now takes the focus.
+- Coach slice 1, chat that can lift a pause (25 Dec; you approved: Coach as a third tab, an unanswered message kept on the device, older messages left for slice 2). Frontend only, no package.
+  62 new tests; 75 deliberate breaks: eight survived at first, seven got a better test and one line that did nothing was removed. Live on the built app in a throwaway Chrome, against a temporary second server with scripted answers: a chest-pain note paused training, Today linked to Coach, the page was reloaded in the middle of the reply,
+  "Send again" gave the one reply, the card came back after another reload, Confirm lifted the hold and the workout took sets again; with the connection cut, a sleep fact was stored once; a chest-pain message paused training again; signing out left nothing. No model request.
+  Found live and fixed: the note's unread "training is paused" message stayed after the pause was lifted. Not done live: a health-screen clearance card, a lost Confirm, two tabs, Safari.
 - Slice 4e-2, pages that reload with no signal (25 Dec; you approved: 3 seconds before a kept page, 4 before the saved workout, a new version from the next page load). Our own service worker, no package, frontend only.
   654 frontend tests; 57 deliberate breaks, all caught in the end but one that changes nothing the user can see (a guard for a page already closed). Checked live on the built app in Google Chrome with a throwaway profile (the built-in browser blocks service workers): both servers off, Workout opened in 0.1 s, was started, a set logged,
   reloaded, on to Cardio and back; Today linked to the workout and showed no figures; with signal the set was stored once; servers that hang: the saved workout after 7 seconds (3 for the page, 4 for the data); a new version took over whole; the off switch removed it in under 3 seconds. No chat message.

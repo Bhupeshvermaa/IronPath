@@ -197,3 +197,12 @@ export type SavedItem = Omit<LogItem, "id"> & { portion: Portion | null };
 /** last_used_at comes with the list only. */
 export type SavedMeal = { id: string; name: string; items: SavedItem[]; last_used_at?: string | null };
 export type SavedRequest = { id: string; body: { idempotency_key: string; name: string; items: MealItem[]; replaces_id?: string } };
+
+// ---------- the coach ----------
+/** A change the coach offers. summary: the server's words for it; null when they are lost. */
+export type Card = { confirm_id: string; kind: string; summary: string | null };
+/** The coach's reply. degraded: the message couldn't be read, and nothing of it was saved. */
+export type Reply = {
+  message_markdown: string; safety_level: string; receipts: { summary: string }[]; confirmations: Card[]; question?: string | null;
+  support?: { text: string } | null; relief?: { text: string } | null; degraded?: string;
+};

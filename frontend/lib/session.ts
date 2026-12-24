@@ -3,6 +3,8 @@
 const KEY = "ironpath.session";
 /** Today's workout, saved for this sign-in only (lib/copy.ts). */
 export const COPY_KEY = "ironpath.workout";
+/** A message to the coach that has no reply yet, for this sign-in only (lib/chat.ts). */
+export const CHAT_KEY = "ironpath.chat";
 export type Session = { token: string; expires_at: string };
 
 export function readSession(): Session | null {
@@ -17,6 +19,7 @@ export function readSession(): Session | null {
 }
 
 function end(): void {
+  localStorage.removeItem(CHAT_KEY);
   localStorage.removeItem(COPY_KEY);
   localStorage.removeItem(KEY);
 }
@@ -24,7 +27,8 @@ function end(): void {
 /** False when the browser refuses to store it (private mode, blocked site data). */
 export function saveSession({ token, expires_at }: Session): boolean {
   try {
-    localStorage.removeItem(COPY_KEY); // it may be someone else's
+    localStorage.removeItem(COPY_KEY); // both may be someone else's
+    localStorage.removeItem(CHAT_KEY);
     localStorage.setItem(KEY, JSON.stringify({ token, expires_at }));
     return true;
   } catch {

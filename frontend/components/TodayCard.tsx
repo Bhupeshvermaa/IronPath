@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Today } from "../lib/types";
 import css from "./card.module.css";
+import { DOCTOR_ENDS, DoctorLink } from "./DoctorLink";
 import { UpdateNeeded } from "./UpdateNeeded";
 
 const TITLE = "Today's session";
@@ -23,8 +24,9 @@ export function isKnown({ state, blocked, planned }: Pick<Today, "state" | "bloc
   return known && (blocked === null || Object.hasOwn(BLOCKED, blocked));
 }
 
-/** href: the workout page. It is linked on every day, because cardio is logged from there also when there is no session. */
-export function TodayCard({ today, href }: { today: Pick<Today, "state" | "blocked" | "planned" | "notes">; href?: string }) {
+/** href: the workout page. It is linked on every day, because cardio is logged from there also when there is no session.
+ *  here: on the coach's own page, which needs no link to itself. On Today a hold has that link in the safety card above. */
+export function TodayCard({ today, href, here = false }: { today: Pick<Today, "state" | "blocked" | "planned" | "notes">; href?: string; here?: boolean }) {
   const { state, blocked, planned, notes } = today;
   if (!isKnown(today)) return <UpdateNeeded title={TITLE} />;
   const session = blocked === null ? planned : null; // a blocked day never shows a session, whatever came with it
@@ -41,6 +43,7 @@ export function TodayCard({ today, href }: { today: Pick<Today, "state" | "block
       {notes.map((n) => (
         <p key={n} className={css.note}>{n}</p>
       ))}
+      {!here && blocked !== null && DOCTOR_ENDS.includes(blocked) && !(href && blocked === "on_hold") && <div><DoctorLink /></div>}
       {href && (state === "ready" || state === "in_progress") && <Link className={css.open} href={href}>See the exercises</Link>}
       {href && state === "done" && <Link className={css.open} href={href}>See the summary</Link>}
       {href && !["ready", "in_progress", "done"].includes(state) && <Link className={css.open} href={href}>Open workout</Link>}

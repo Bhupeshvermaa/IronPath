@@ -1,0 +1,226 @@
+"use client";
+
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import card from "../../components/card.module.css";
+import { ConfirmCard } from "../../components/ConfirmCard";
+import { DOCTOR_ENDS } from "../../components/DoctorLink";
+import form from "../../components/MealForm.module.css";
+import { SafetyBanner } from "../../components/SafetyBanner";
+import { Shell } from "../../components/Shell";
+import { TodayCard } from "../../components/TodayCard";
+import { ApiError, confirmCard, dashboard, openCards, UnreadableAnswer } from "../../lib/api";
+import { converse, dropMessage, keepMessage, type Message, NoReply, waitingMessage } from "../../lib/chat";
+import { heardOfPause } from "../../lib/copy";
+import { dismiss, messages } from "../../lib/queue";
+import { onSessionChange, readSession } from "../../lib/session";
+import type { Card, Reply } from "../../lib/types";
+import { useNews } from "../../lib/useQueue";
+import { useServer } from "../../lib/useServer";
+import css from "./page.module.css";
+
+const MESSAGE_MAX = 4000; // the server's own
+const STEPS: Record<string, string> = {
+  received: "Reading your message…", facts_logged: "Checking your day…", context_ready: "Checking your day…", decided: "Writing your reply…", writing: "Writing your reply…",
+};
+const LOST = "We couldn't get the reply. Check your connection, then send it again: nothing is recorded twice.";
+const UNREADABLE = "The coach has answered, but this version of the app can't show it. Reload the page, then send it again.";
+
+async function readCoach(token: string) {
+  const [board, cards] = await Promise.all([dashboard(token), openCards(token)]);
+  return { safety: board.cards.safety, today: board.cards.today, cards };
+}
+const KEEP = { saved: () => null }; // no answer leaves a pause on screen: only the server can end it
+
+/** Chat with the coach, and the only place where a pause is lifted: by a card the user confirms. */
+export default function CoachPage() {
+  const page = useServer(readCoach, KEEP);
+  const { data, ended, load } = page;
+  useNews(page);
+  const [log, setLog] = useState<{ key: string; text: string; reply: Reply }[]>([]);
+  const [waiting, setWaiting] = useState<Message | null>(null); // sent, and not answered yet
+  const [step, setStep] = useState<string | null>(null); // null: nothing is on its way
+  const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [offered, setOffered] = useState<Card[]>([]); // from the last reply, until the server lists them
+  const [later, setLater] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [said, setSaid] = useState("");
+  const [box, setBox] = useState(false); // the form works only once the device's own message is read
+  const line = useRef<AbortController | null>(null);
+  const confirming = useRef(false);
+  const lifted = useRef<ReturnType<typeof messages> | null>(null); // what was said to notes when a hold was lifted
+
+  useEffect(() => {
+    setWaiting(waitingMessage());
+    setBox(true);
+    const stop = onSessionChange(() => { // someone else may be in: nothing of this conversation is theirs
+      line.current?.abort();
+      line.current = null;
+      setLog([]);
+      setOffered([]);
+      setWaiting(waitingMessage());
+      setStep(null);
+      setError(null);
+      setDraft("");
+      setSaid("");
+    });
+    return () => {
+      line.current?.abort();
+      line.current = null;
+      stop();
+    };
+  }, []);
+  useEffect(() => {
+    if (!data) return;
+    setOffered([]);
+    if (data.today.blocked) heardOfPause(data.today.blocked);
+    const old = lifted.current;
+    // "Training is paused", said to a note, is out of date only once the server has no hold left.
+    if (old && !data.safety) old.said.filter((m) => m.level === "red").forEach((m) => dismiss(old.user, m.id));
+  }, [data]);
+
+  async function send(m: Message) {
+    if (line.current) return;
+    const token = readSession()?.token ?? "";
+    const mine = (line.current = new AbortController());
+    const here = () => line.current === mine;
+    keepMessage(m);
+    setWaiting(m);
+    setError(null);
+    setSaid("");
+    setStep("Sending…");
+    try {
+      const reply = await converse(token, m, (name) => here() && STEPS[name] && setStep(STEPS[name]), mine.signal);
+      if (!here()) return; // the page was left: the message stays, and its reply can be asked for again
+      dropMessage(m.key);
+      setWaiting(null);
+      setLog((l) => [...l, { key: m.key, text: m.text, reply }]);
+      setOffered(reply.confirmations);
+      if (reply.degraded) setDraft(m.text); // answered, but nothing was read: it needs a new key
+      void load();
+    } catch (e) {
+      if (!here() || ended(e, token)) return;
+      if (e instanceof ApiError && [400, 413, 422].includes(e.status)) { // refused before it was stored
+        dropMessage(m.key);
+        setWaiting(null);
+        setDraft(m.text);
+        setError("This message couldn't be sent. Please change it and try again.");
+      } else setError(e instanceof NoReply && e.words ? e.words : e instanceof UnreadableAnswer ? UNREADABLE : LOST);
+    } finally {
+      if (here()) {
+        line.current = null;
+        setStep(null);
+      }
+    }
+  }
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text || waiting) return;
+    const other = waitingMessage(); // from another tab
+    if (other) return setWaiting(other);
+    setDraft("");
+    void send({ text, key: crypto.randomUUID() });
+  }
+  function takeAway(m: Message) {
+    dropMessage(m.key);
+    setWaiting(null);
+    setError(null);
+  }
+
+  async function confirm(c: Card) {
+    if (confirming.current) return;
+    confirming.current = true;
+    setSaving(true);
+    setSaid("");
+    const token = readSession()?.token ?? "";
+    try {
+      await confirmCard(token, c.confirm_id);
+      if (c.kind === "lift_hold") lifted.current = messages();
+      setOffered([]);
+      setLater((l) => [...l, c.confirm_id]);
+      setSaid("Saved.");
+    } catch (e) {
+      if (!ended(e, token)) {
+        const status = e instanceof ApiError ? e.status : 0;
+        const over = status === 410 || status === 409;
+        if (over) setLater((l) => [...l, c.confirm_id]);
+        setSaid(status === 410 ? "This card was already used or has expired." : status === 409 ? "This card no longer applies. Nothing was changed."
+          : "We couldn't tell whether that was saved. If the card is still here once you have a signal, confirm it again.");
+      }
+    }
+    await load(); // what holds now is the server's to say, whatever came of it
+    confirming.current = false;
+    setSaving(false);
+  }
+
+  const known = data?.cards ?? [];
+  const cards = [...known, ...offered.filter((o) => !known.some((k) => k.confirm_id === o.confirm_id))].filter((c) => !later.includes(c.confirm_id));
+  const blocked = data?.today.blocked ?? null;
+  return (
+    <Shell title="Coach" here="/coach" page={page}>
+      <div className={css.all}>
+        {!data && !page.problem && <p role="status">Loading…</p>}
+        {data?.safety && <SafetyBanner safety={data.safety} here />}
+        {data && blocked !== null && !data.safety && <TodayCard today={{ state: blocked, blocked, planned: null, notes: data.today.notes }} here />}
+        {blocked !== null && DOCTOR_ENDS.includes(blocked) && <p>If a doctor has checked you, tell the coach here. The coach can then offer a card to confirm.</p>}
+        {page.problem && (
+          <div className={card.ask} role="alert">
+            <p>{page.problem}</p>
+            <button className="quiet" onClick={page.retry}>Try again</button>
+          </div>
+        )}
+        {log.map((t) => <Turn key={t.key} text={t.text} reply={t.reply} />)}
+        {waiting && (
+          <div className={css.turn}>
+            <p className={css.you}>{waiting.text}</p>
+            {step ? <p role="status">{step}</p> : (
+              <div className={card.ask} role="group" aria-label="No reply yet">
+                <p role={error ? "alert" : undefined}>{error ?? "This message has no reply yet. Send it again to get it: nothing is recorded twice."}</p>
+                <div className={card.does}>
+                  <button onClick={() => void send(waiting)}>Send again</button>
+                  <button className="quiet" onClick={() => takeAway(waiting)}>Remove from this page</button>
+                </div>
+                <p className={card.note}>Removing it doesn&apos;t undo anything the coach already saved from it.</p>
+              </div>
+            )}
+          </div>
+        )}
+        {cards.map((c) => <ConfirmCard key={c.confirm_id} card={c} busy={saving} yes={() => void confirm(c)} no={() => { setLater((l) => [...l, c.confirm_id]); setSaid("Nothing was changed."); }} />)}
+        <p role="status" className={card.note}>{said}</p>
+        <form className={form.form} onSubmit={submit} noValidate aria-label="Message the coach">
+          <div className={form.field}>
+            <label htmlFor="message">Message the coach</label>
+            <textarea id="message" rows={3} maxLength={MESSAGE_MAX} value={draft} onChange={(e) => setDraft(e.target.value)} />
+          </div>
+          {!waiting && error && <p className={form.error} role="alert">{error}</p>}
+          <div><button type="submit" disabled={!box || waiting !== null || !draft.trim()}>Send</button></div>
+        </form>
+      </div>
+    </Shell>
+  );
+}
+
+/** What was sent and what came back. Text only: a reply can never run as code. */
+function Turn({ text, reply }: { text: string; reply: Reply }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.focus(), []); // brings the reply into view
+  const red = reply.safety_level === "red";
+  return (
+    <div className={css.turn}>
+      <p className={css.you}>{text}</p>
+      <div ref={box} tabIndex={-1} className={`${card.card} ${css.reply} ${red ? card.safety : ""}`} role={red ? "alert" : "status"} aria-label="Coach">
+        <p>{reply.message_markdown.replaceAll("**", "")}</p>
+        {reply.receipts.length > 0 && (
+          <div>
+            <p className={card.mark}>Saved from your message:</p>
+            <ul>{reply.receipts.map((r, i) => <li key={i}>{r.summary}</li>)}</ul>
+          </div>
+        )}
+        {reply.support && <p>{reply.support.text}</p>}
+        {reply.relief && <p>{reply.relief.text}</p>}
+        {reply.question && <p>{reply.question}</p>}
+      </div>
+    </div>
+  );
+}

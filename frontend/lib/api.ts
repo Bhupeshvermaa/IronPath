@@ -1,7 +1,7 @@
 // The only file that talks to the API. The browser calls it directly, so health data never passes the Next.js server.
 import { heardOfPause } from "./copy";
 import type { Session } from "./session";
-import type { Answers, BodyDay, BodyRequest, CopiedMeal, CopyRequest, Dashboard, Day, Existing, Finished, FoodSearch, LoggedCardio, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest, SwapOption, Workout } from "./types";
+import type { Answers, BodyDay, BodyRequest, Card, CopiedMeal, CopyRequest, Dashboard, Day, Existing, Finished, FoodSearch, LoggedCardio, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest, SwapOption, Workout } from "./types";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "") + "/api/v1";
 const TIMEOUT_MS = 15_000;
@@ -134,6 +134,26 @@ export async function swapOptions(token: string, session: string, exercise: stri
 
 /** Sends one change waiting on this device, exactly as it was stored. */
 export const sendOp = (token: string, method: "POST" | "PUT" | "DELETE", path: string, body?: unknown) => call(method, `/workouts${path}`, { token, body });
+
+/** Hands the coach a message; the answer is the id its reply comes under. The same key again never records a fact twice. */
+export async function sendMessage(token: string, { text, key }: { text: string; key: string }): Promise<string> {
+  const got = (await call("POST", "/coach/chat", { token, body: { message: text, idempotency_key: key } })) as { event_id?: unknown } | null;
+  if (typeof got?.event_id !== "string") throw new UnreadableAnswer();
+  return got.event_id;
+}
+/** The reply as it is made, step by step. It stays open for as long as that takes, so the caller ends it. */
+export async function openReply(token: string, event: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+  const res = await fetch(`${BASE}/coach/stream/${event}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", credentials: "omit", signal });
+  if (!res.ok || !res.body) throw new ApiError(res.status);
+  return res.body;
+}
+/** The changes the coach has offered that can still be confirmed. */
+export async function openCards(token: string): Promise<Card[]> {
+  const got = (await call("GET", "/confirmations", { token })) as { confirmations?: Card[] } | null;
+  if (!Array.isArray(got?.confirmations) || !got.confirmations.every((c) => typeof c?.confirm_id === "string" && typeof c.kind === "string")) throw new UnreadableAnswer();
+  return got.confirmations;
+}
+export const confirmCard = (token: string, id: string) => call("POST", `/confirmations/${id}`, { token });
 
 const FIGURES = ["estimated", "uncounted", "target_state", "remaining", "notes"];
 
