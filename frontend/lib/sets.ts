@@ -1,6 +1,6 @@
 // One set of an exercise: what is typed, checked, and said. A weight is stored as the total; two dumbbells are typed per hand.
-import { newKey, type LocalSession, type Op, type Queue, type SetBody } from "./queue";
-import type { Lift, LoggedSet, OpenExercise, OpenSession, Workout } from "./types";
+import { newKey, type LocalSession, type Op, type Queue, type SetBody, type Stop } from "./queue";
+import type { Lift, LoggedSet, OpenExercise, OpenSession, PainRules, Workout } from "./types";
 
 const MODES = ["barbell", "dumbbell", "stack", "pack"];
 /** The server's own ranges (0027 and SetIn): it checks them again. */
@@ -15,7 +15,11 @@ const round = (n: number) => Math.round(n * 100) / 100;
 const said = (n: number) => n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const count = (n: number, one: string) => `${said(n)} ${one}${n === 1 ? "" : "s"}`;
 
-export type Typed = { weight: string; unit: string; count: string; rir: string; warmup: boolean };
+/** pain: null while nothing hurt. */
+export type TypedPain = { score: string; region: string; side: string; quality: string };
+export type Typed = { weight: string; unit: string; count: string; rir: string; warmup: boolean; pain: TypedPain | null };
+export const EMPTY: Omit<Typed, "unit"> = { weight: "", count: "", rir: "", warmup: false, pain: null };
+type Pain = NonNullable<SetBody["pain"]>;
 
 function number(text: string, low: number, high: number, what: string, decimals = 0): number | string {
   const t = text.trim().replace(",", ".");
@@ -45,18 +49,37 @@ export function readSet(t: Typed, lift: Lift): Omit<SetBody, "idempotency_key" |
   if (typeof weight === "string") return weight;
   const n = isTimed(lift) ? number(t.count, 1, MAX.seconds, "seconds") : number(t.count, 0, MAX.reps, "reps");
   if (typeof n === "string") return n;
-  return { ...weight, ...(isTimed(lift) ? { duration_seconds: n } : { reps: n, ...(t.rir !== "" && { rir: Number(t.rir) }) }), is_warmup: t.warmup };
+  if (t.pain?.score === "") return "Choose how bad the pain is.";
+  if (t.pain?.region === "") return "Choose where it hurts.";
+  return { ...weight, ...(isTimed(lift) ? { duration_seconds: n } : { reps: n, ...(t.rir !== "" && { rir: Number(t.rir) }) }), is_warmup: t.warmup, ...(t.pain && { pain: readPain(t.pain) }) };
 }
+const readPain = ({ score, region, side, quality }: TypedPain): Pain => ({ score: Number(score), region, ...(isTold(side) && { side }), ...(isTold(quality) && { quality }) });
+const isTold = (x: string) => x !== "" && x !== "unsure";
 
 /** Always under a new key: a set that was sent is never changed in place. */
-export const setBody = (said: Exclude<ReturnType<typeof readSet>, string>, exercise: string, index: number, replaces?: string, pain?: SetBody["pain"]): SetBody =>
-  ({ idempotency_key: newKey(), session_exercise_id: exercise, set_index: index, ...said, ...(replaces && { replaces_set_id: replaces }), ...(pain && { pain }) });
+export const setBody = (said: Exclude<ReturnType<typeof readSet>, string>, exercise: string, index: number, replaces?: string): SetBody =>
+  ({ idempotency_key: newKey(), session_exercise_id: exercise, set_index: index, ...said, ...(replaces && { replaces_set_id: replaces }) });
 
-/** The pain told with a set, as an edit must send it again: the server takes a replaced set's pain report away with it. */
-export function painOf({ pain }: LoggedSet): SetBody["pain"] {
-  if (!pain) return undefined;
+/** The pain told with a set, back in the form: an edit must send it again, because the server takes a replaced set's pain report away with it. */
+function painOf({ pain }: LoggedSet): TypedPain | null {
+  if (!pain) return null;
   const [, side, part] = /^(?:(left|right) )?(.+)$/.exec(pain.region)!;
-  return { score: pain.score, region: part.replaceAll(" ", "_"), ...(side && { side }), ...(pain.quality && { quality: pain.quality }) };
+  return { score: String(pain.score), region: part.replaceAll(" ", "_"), side: side ?? "", quality: pain.quality ?? "" };
+}
+
+const isRed = (p: Pick<Pain, "score" | "region">, rules: PainRules) => p.score >= rules.severe_from || rules.red_regions.includes(p.region);
+/** What a set's pain means by the server's own rules: red stops the workout, swap takes exercises out, noted changes nothing. */
+export function painLevel(s: LoggedSet, rules: PainRules): "red" | "swap" | "noted" | null {
+  const told = painOf(s);
+  if (!told) return null;
+  const p = readPain(told);
+  return isRed(p, rules) ? "red" : p.score >= rules.flag_from || rules.flag_qualities.includes(p.quality ?? "") ? "swap" : "noted";
+}
+/** The words that stop the workout, for a red pain this set tells first. The same pain sent again with an edit was told before. */
+export function stopFor(pain: SetBody["pain"], rules: PainRules, old?: LoggedSet): Stop | undefined {
+  const before = old && painOf(old);
+  if (!pain || !isRed(pain, rules) || (before && JSON.stringify(readPain(before)) === JSON.stringify(pain))) return undefined;
+  return { text: rules.stop_text, number: rules.emergency_number };
 }
 
 /** A set the user logged, back in the form to edit it. */
@@ -64,7 +87,7 @@ export function typedFrom(s: LoggedSet, lift: Lift): Typed {
   const weight = s.load_unit === "slab" ? s.stack_slab : s.load === null ? null : round(s.load / hands(lift));
   return {
     weight: weight === null ? "" : String(weight), unit: s.load_unit ?? "kg", count: String((isTimed(lift) ? s.duration_seconds : s.reps) ?? ""),
-    rir: s.rir === null ? "" : String(s.rir), warmup: s.is_warmup,
+    rir: s.rir === null ? "" : String(s.rir), warmup: s.is_warmup, pain: painOf(s),
   };
 }
 

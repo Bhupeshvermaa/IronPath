@@ -1,17 +1,18 @@
 "use client";
 
 import { type FormEvent, useId, useRef, useState } from "react";
-import { hands, isTimed, readSet, readWeight, type Typed } from "../lib/sets";
-import type { Lift } from "../lib/types";
+import { EMPTY, hands, isTimed, readSet, readWeight, type Typed } from "../lib/sets";
+import type { Lift, PainRules } from "../lib/types";
 import css from "./MealForm.module.css";
+import { PainFields } from "./PainFields";
 
 const NOT_SAVED = "This device couldn't save it, so nothing was logged. Your browser may be blocking storage, or it is full.";
 const MARKS: Record<string, string> = { kg: "kg", lb: "lb", slab: "Numbered slabs" };
 
 /** One set. Its numbers start empty: the coach's target is shown above and never filled in. start: the set being edited, or only its unit.
  *  save: false when this device could not store it. */
-export function SetForm({ lift, start, name, save, cancel }: {
-  lift: Lift; start: Typed; name: string; save: (set: Exclude<ReturnType<typeof readSet>, string>) => boolean; cancel: () => void;
+export function SetForm({ lift, rules, start, name, save, cancel }: {
+  lift: Lift; rules: PainRules; start: Typed; name: string; save: (set: Exclude<ReturnType<typeof readSet>, string>) => boolean; cancel: () => void;
 }) {
   const id = useId();
   const first = useRef<HTMLInputElement>(null);
@@ -28,7 +29,7 @@ export function SetForm({ lift, start, name, save, cancel }: {
     if (typeof set === "string") return setError(set);
     if (!save(set)) return setError(NOT_SAVED);
     setError(null);
-    setTyped({ weight: "", unit: typed.unit, count: "", rir: "", warmup: false });
+    setTyped({ ...EMPTY, unit: typed.unit });
     first.current?.focus();
   }
   return (
@@ -64,6 +65,7 @@ export function SetForm({ lift, start, name, save, cancel }: {
         </div>
       )}
       <label className={css.tick}><input type="checkbox" checked={typed.warmup} onChange={(e) => put({ warmup: e.target.checked })} />Warm-up set</label>
+      <PainFields id={id} pain={typed.pain} rules={rules} had={start.pain !== null} put={(pain) => put({ pain })} />
       {error && <p className={css.error} role="alert">{error}</p>}
       <div className={css.does}>
         <button type="submit">{name}</button>

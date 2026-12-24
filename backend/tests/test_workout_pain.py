@@ -205,6 +205,63 @@ async def test_a_hold_stays_when_its_set_is_removed_or_replaced(user, db):
 
 
 @needs_db
+async def test_an_edit_with_the_same_pain_adds_no_second_hold(user, db, owner):
+    u = await user()
+    n = await names(db)
+    s = await started(u)
+    pain = {"score": 9, "region": "knee", "side": "right", "quality": "sharp"}
+    red = await s.set(n["goblet_squat"], 1, pain=pain, **SQUAT)
+    fixed = await s.set(n["goblet_squat"], 1, replaces_set_id=red["id"], pain=pain, **{**SQUAT, "reps": 8})
+    assert await holds(u) == ["SET_SEVERE_PAIN"] and [r["voided"] for r in await reports(u)] == [True, False]
+    async with owner.transaction():                     # a doctor has checked it: the hold is lifted, and stays lifted
+        await owner.execute("SET LOCAL session_replication_role = replica")
+        await owner.execute("UPDATE movement_restrictions SET status = 'expired' WHERE user_id = $1", u.uid)
+    again = await s.set(n["goblet_squat"], 1, replaces_set_id=fixed["id"], pain=pain, **{**SQUAT, "reps": 7})
+    assert await holds(u) == []
+    # another red pain is a new one, also in the same set
+    worse = await s.set(n["goblet_squat"], 1, replaces_set_id=again["id"], pain={**pain, "score": 10}, **SQUAT)
+    assert await holds(u) == ["SET_SEVERE_PAIN"]
+    await s.set(n["goblet_squat"], 1, replaces_set_id=worse["id"], pain={**pain, "score": 10, "side": "left"}, **SQUAT)
+    assert await holds(u) == ["SET_SEVERE_PAIN"] * 2
+
+
+@needs_db
+async def test_an_edit_that_makes_a_pain_red_holds(user, db):
+    u = await user()
+    n = await names(db)
+    s = await started(u)
+    low = await s.set(n["goblet_squat"], 1, pain={"score": 5, "region": "knee"}, **SQUAT)
+    await s.set(n["goblet_squat"], 1, replaces_set_id=low["id"], pain={"score": 9, "region": "knee"}, **SQUAT)
+    assert await holds(u) == ["SET_SEVERE_PAIN"]
+
+
+@needs_db
+async def test_today_sends_the_safety_words_for_a_phone_without_signal(user, db):
+    u = await user()
+    r = (await u.get(f"{W}/today"))["pain_rules"]
+    assert (r["stop_text"], r["relief_text"], r["emergency_number"]) == (wr.STOP_TEXT, compose.PAIN_RELIEF_TEXT, "112")
+    assert {k: r[k] for k in wr.PAIN_RULES} == wr.PAIN_RULES
+
+
+@needs_db
+async def test_an_exercise_with_no_plan_target_says_when_pain_rules_it_out(user, db):
+    u = await user()
+    n = await names(db)
+    s = await started(u)
+    async with user_tx(u.db.api, u.uid) as c:
+        x = await c.fetchrow("SELECT id, name FROM exercises WHERE level = 'beginner' AND movement_pattern = 'squat' AND name <> $1 "
+                             "AND load_type = 'external' LIMIT 1", n["goblet_squat"])
+    new = str(uuid4())
+    of = lambda v: next(e for e in v["exercises"] if e["id"] == new)["next"]       # noqa: E731
+    assert of(await u.post(f"{W}/{s.id}/exercises", {"id": new, "exercise_id": str(x["id"])})) is None
+    await s.set(n["goblet_squat"], 1, pain={"score": 5, "region": "knee"}, **SQUAT)
+    got = of((await u.get(f"{W}/today"))["open_session"])
+    assert (got["decision"], got["effort"]) == ("swap", None)
+    await s.set(n["goblet_squat"], 2, pain={"score": 9, "region": "knee"}, **SQUAT)
+    assert of((await u.get(f"{W}/today"))["open_session"]) is None              # on hold: no swap either
+
+
+@needs_db
 async def test_eight_is_not_red(user, db):
     u = await user()
     n = await names(db)

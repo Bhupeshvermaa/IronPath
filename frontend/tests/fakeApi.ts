@@ -11,6 +11,7 @@ export function fakeApi(start: Workout = workout()) {
     loseNext: false, // the next change is stored, but its answer is lost
     refuse: null as null | ((c: Call) => [number, string] | null),
     hold: null as null | Promise<void>, summary: null as unknown,
+    options: [{ exercise_id: "x-row", name: "Row" }, { exercise_id: "x-hinge", name: "Hinge" }] as unknown,
     keys: new Map<string, string>(), voided: new Set<string>(),
   };
   const fail = (status: number, code: string) => new Response(JSON.stringify({ detail: { code, message: "" } }), { status });
@@ -42,7 +43,21 @@ export function fakeApi(start: Workout = workout()) {
       s.keys.set(id, JSON.stringify(c.body));
       const kg = rest.load_unit === "lb" ? Math.round(rest.load * 45.359237) / 100 : (rest.load ?? null);
       const set: LoggedSet = logged(id, { load: null, load_unit: null, reps: null, ...rest, load_kg: kg });
+      if (rest.pain) set.pain = { score: rest.pain.score, region: `${rest.pain.side ? `${rest.pain.side} ` : ""}${rest.pain.region.replace("_", " ")}`, quality: rest.pain.quality ?? null };
+      if (rest.pain && (rest.pain.score >= 9 || ["chest", "head"].includes(rest.pain.region))) s.today = { ...s.today, blocked: "on_hold" };
       s.today = { ...s.today, open_session: { ...open()!, exercises: open()!.exercises.map((x) => (x === e ? { ...x, sets: [...x.sets.filter((y) => y.id !== old), set] } : x)) } };
+      return ok();
+    }
+    if (what === "exercises") {
+      if (s.keys.has(c.body.id)) return s.keys.get(c.body.id) === JSON.stringify(c.body) ? ok() : fail(409, "id_conflict");
+      if (s.today.blocked) return fail(409, s.today.blocked);
+      const old = open()!.exercises.find((x) => x.id === c.body.replaces);
+      if (!old) return fail(422, "exercise_unknown");
+      s.keys.set(c.body.id, JSON.stringify(c.body));
+      const name = (s.options as { exercise_id: string; name: string }[]).find((o) => o.exercise_id === c.body.exercise_id)!.name;
+      const mine = { ...old, id: c.body.id, substituted_for_id: `of-${old.id}`, exercise: { ...old.exercise, id: c.body.exercise_id, name }, sets: [], next: null };
+      const rest = open()!.exercises.flatMap((x) => (x !== old ? [x] : old.sets.length ? [{ ...old, exercise: { ...old.exercise, id: `of-${old.id}` } }] : [mine]));
+      s.today = { ...s.today, open_session: { ...open()!, exercises: old.sets.length ? [...rest, mine] : rest } };
       return ok();
     }
     if (what === "sets") {
@@ -71,6 +86,7 @@ export function fakeApi(start: Workout = workout()) {
     if (c.path === "/me") return ok({ user_id: s.user, timezone: "Asia/Kolkata" });
     if (c.path === "/auth/logout") return new Response(null, { status: 204 });
     if (c.path === "/workouts/today") return ok(s.today);
+    if (c.path.endsWith("/swaps")) return s.today.blocked ? fail(409, s.today.blocked) : ok({ options: s.options });
     if (c.method === "GET" && c.path.startsWith("/workouts/")) return s.summary ? ok(s.summary) : fail(404, "");
     if (s.hold) await s.hold;
     const got = change(c);

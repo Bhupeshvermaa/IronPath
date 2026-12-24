@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
 import { newOp, type Queue } from "../lib/queue";
-import { asLogged, isLoggable, lastUnit, nextIndex, readSet, setBody, setWords, shown, type Typed, typedFrom } from "../lib/sets";
-import { lift, logged, opened, planned, session, workout } from "./helpers";
+import { asLogged, isLoggable, lastUnit, nextIndex, painLevel, readSet, setBody, setWords, shown, stopFor, type Typed, typedFrom } from "../lib/sets";
+import { lift, logged, opened, planned, RULES, session, workout } from "./helpers";
 
-const t = (over: Partial<Typed> = {}): Typed => ({ weight: "20", unit: "kg", count: "10", rir: "", warmup: false, ...over });
+const t = (over: Partial<Typed> = {}): Typed => ({ weight: "20", unit: "kg", count: "10", rir: "", warmup: false, pain: null, ...over });
 const PAIR = lift("Dumbbell press", { implement_count: 2 });
 const BAR = lift("Squat", { load_mode: "barbell", implement_count: null });
 const STACK = lift("Leg curl", { load_mode: "stack", implement_count: null });
@@ -33,6 +33,44 @@ describe("what is stored for what is typed", () => {
   ])("refused: %#", (l, typed, why) => expect(readSet(typed, l)).toBe(why));
 });
 
+describe("pain on a set", () => {
+  const p = (over = {}) => ({ score: "5", region: "knee", side: "", quality: "", ...over });
+  const told = (pain: ReturnType<typeof p>) => {
+    const got = readSet(t({ pain }), BAR);
+    return typeof got === "string" ? got : got.pain;
+  };
+  test("a score and a place are needed; side and feel only when told", () => {
+    expect(told(p({ score: "" }))).toBe("Choose how bad the pain is.");
+    expect(told(p({ region: "" }))).toBe("Choose where it hurts.");
+    expect(told(p())).toEqual({ score: 5, region: "knee" });
+    expect(told(p({ side: "unsure", quality: "unsure" }))).toEqual({ score: 5, region: "knee" });
+    expect(told(p({ side: "left", quality: "sharp" }))).toEqual({ score: 5, region: "knee", side: "left", quality: "sharp" });
+    expect("pain" in (readSet(t(), BAR) as object)).toBe(false);
+  });
+  test("a stored pain comes back into the form as it was told", () => {
+    const s = logged("a", { pain: { score: 3, region: "left low back", quality: null } });
+    expect(typedFrom(s, BAR).pain).toEqual({ score: "3", region: "low_back", side: "left", quality: "" });
+  });
+  test.each([[8, "knee", null, "swap"], [9, "knee", null, "red"], [10, "left knee", "dull", "red"], [1, "chest", null, "red"], [1, "head", null, "red"], [4, "knee", null, "swap"],
+    [3, "knee", null, "noted"], [3, "knee", "dull", "noted"], [1, "knee", "sharp", "swap"], [2, "low back", "joint", "swap"]])(
+    "%i %s %s is %s", (score, region, quality, want) => expect(painLevel(logged("a", { pain: { score, region, quality } }), RULES)).toBe(want));
+  test("the numbers are the server's, never this app's", () => {
+    expect(painLevel(logged("a", { pain: { score: 7, region: "knee", quality: null } }), { ...RULES, severe_from: 7 })).toBe("red");
+    expect(painLevel(logged("a", { pain: { score: 5, region: "knee", quality: null } }), { ...RULES, flag_from: 6 })).toBe("noted");
+    expect(painLevel(logged("a"), RULES)).toBeNull();
+  });
+  test("a red pain stops the workout; the same one sent again with an edit was told before", () => {
+    const red = { score: 9, region: "knee", side: "left" };
+    const old = logged("a", { pain: { score: 9, region: "left knee", quality: null } });
+    expect(stopFor(red, RULES)).toEqual({ text: RULES.stop_text, number: "112" });
+    expect(stopFor(red, RULES, old)).toBeUndefined();
+    expect(stopFor({ ...red, score: 10 }, RULES, old)).toBeTruthy();
+    expect(stopFor(red, RULES, logged("a"))).toBeTruthy();
+    expect(stopFor({ score: 8, region: "knee" }, RULES)).toBeUndefined();
+    expect(stopFor(undefined, RULES)).toBeUndefined();
+  });
+});
+
 test("every set gets a new key, and an edit names the set it replaces", () => {
   const said = readSet(t(), BAR);
   if (typeof said === "string") throw new Error(said);
@@ -43,7 +81,7 @@ test("every set gets a new key, and an edit names the set it replaces", () => {
 });
 
 test("editing starts from the user's own set, per hand", () => {
-  expect(typedFrom(logged("a", { load: 40, load_kg: 40, rir: 0 }), PAIR)).toEqual({ weight: "20", unit: "kg", count: "12", rir: "0", warmup: false });
+  expect(typedFrom(logged("a", { load: 40, load_kg: 40, rir: 0 }), PAIR)).toEqual({ weight: "20", unit: "kg", count: "12", rir: "0", warmup: false, pain: null });
   expect(typedFrom(logged("a", { load: null, load_unit: "slab", stack_slab: 6 }), STACK)).toMatchObject({ weight: "6", unit: "slab" });
   expect(typedFrom(logged("a", { load: null, load_unit: null, reps: null, duration_seconds: 45 }), PLANK)).toMatchObject({ weight: "", count: "45" });
 });

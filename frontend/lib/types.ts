@@ -78,14 +78,21 @@ export type LoggedSet = {
 };
 type LastTime = { text: string | null; sets?: Pick<LoggedSet, "load_unit">[] } | null;
 export type OpenExercise = {
-  id: string; plan_exercise_id?: string; exercise: Lift; target: { rest_seconds: number } | null; next: Next | null; sets: LoggedSet[]; last_time: LastTime;
+  id: string; plan_exercise_id?: string; exercise: Lift & { id?: string }; substituted_for_id?: string | null; target: { rest_seconds: number } | null; next: Next | null; sets: LoggedSet[]; last_time: LastTime;
 };
+/** Every number, region and safety sentence for pain on a set is the server's: this app keeps none of its own. */
+export type PainRules = {
+  flag_from: number; flag_qualities: string[]; severe_from: number; red_regions: string[]; regions: string[]; sided: string[];
+  stop_text: string; relief_text: string; emergency_number: string;
+};
+export type SwapOption = { exercise_id: string; name: string };
 export type OpenSession = { id: string; started_at: string; exercises: OpenExercise[]; cardio?: unknown[] };
 export type Workout = {
   local_date: string; state: string; blocked: string | null; notes: string[];
   planned: { plan_session_id: string; name: string; est_minutes: number | null; exercises: PlannedExercise[] } | null;
   open_session: OpenSession | null;
   today_sessions: { id: string; status: string }[];
+  pain_rules: PainRules;
 };
 /** A finished session. review: the coach's, stored when it was finished; its targets are null while training is blocked. */
 export type Finished = {

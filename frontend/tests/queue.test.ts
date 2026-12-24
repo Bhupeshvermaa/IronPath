@@ -131,6 +131,12 @@ describe("a refused set", () => {
     expect(good.body.reps).toBe(9);
     expect(b.path).toBe("/workouts/w1/sets/b");
   });
+  test("corrected, still a pain that stops the workout: the stop stays with it", async () => {
+    const a = await refused();
+    const stop = { text: "Stop.", number: "112" };
+    fix("u1", a, body(), stop);
+    expect(countUnsent().stop).toEqual(stop);
+  });
   test("removed takes its own edits with it, and nothing else", async () => {
     const a = await refused(set("a2", { replaces_set_id: "a" }), set("b", { set_index: 2 }));
     drop("u1", a);
@@ -159,6 +165,13 @@ describe("a refused set", () => {
   });
 });
 
+test("an exercise swapped in while changes wait keeps its name here", () => {
+  put(begin());
+  add("u1", set("a", { session_exercise_id: "e2" }), { ...local, exercises: [...local.exercises, { ...lift("Row"), id: "e2", plan_exercise_id: null }] });
+  expect(read("u1").session!.exercises.map((e) => e.name)).toEqual(["Goblet squat", "Row"]);
+  expect(read("u1").session!.plan_session_id).toBe("ps");
+});
+
 test("a set to delete that the server never had is deleted", async () => {
   put(begin(), del("never"));
   await sync();
@@ -177,7 +190,7 @@ test("the sign-in ended: everything stays, and only the same person's sign-in se
   saveSession({ ...SESSION, token: "tok-2" });
   await sync();
   expect(s.changes().filter((c) => c.token === "tok-2")).toEqual([]);
-  expect(countUnsent()).toEqual({ n: 0, refused: false });
+  expect(countUnsent()).toEqual({ n: 0, refused: false, stop: null });
   expect(states()).toEqual(["start:waiting", "set:waiting"]);
   s.user = "u1";
   saveSession({ ...SESSION, token: "tok-3" });

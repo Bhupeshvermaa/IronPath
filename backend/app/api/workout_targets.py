@@ -152,16 +152,24 @@ def _shown(t: training.Target) -> dict[str, Any]:
     return {"load_kg": t.load_kg, "load": shown, "load_unit": t.load_unit, "stack_slab": None}
 
 
+def ruled_out(ctx: Context, exercise_id: UUID) -> dict[str, Any] | None:
+    """What stands in the target's place when the user's pain now rules an exercise out, else None. Also for one with no
+    plan target, such as a swapped-in exercise that is counted in another way."""
+    if ctx.blocked or exercise_id in ctx.allowed:
+        return None
+    return {"kind": "REC", "decision": "swap", "reasons": ["PAIN_SWAP"], "words": [
+        "This exercise doesn't suit your pain right now: swap it."],
+        "text": "doesn't suit your pain right now, so swap it", "effort": None, "based_on": []}
+
+
 async def next_target(conn, user: UUID, ctx: Context, item: Any, planned: set[UUID], plan_session_id: UUID | None,
                       day: date, tz: str, before: UUID | None = None) -> dict[str, Any] | None:
     """The coach's next target for a planned exercise (item: a plan_exercises row joined with its exercise), or None when
     today allows none (blocked, or the user's pain now rules the exercise out)."""
     if ctx.blocked:
         return None
-    if item["exercise_id"] not in ctx.allowed:
-        return {"kind": "REC", "decision": "swap", "reasons": ["PAIN_SWAP"], "words": [
-            "This exercise doesn't suit your pain right now: swap it."],
-            "text": "doesn't suit your pain right now, so swap it", "effort": None, "based_on": []}
+    if out := ruled_out(ctx, item["exercise_id"]):
+        return out
     history, based_on, unit = await _history(conn, user, item["exercise_id"], planned, plan_session_id, day, tz, before)
     plan = training.Target(
         load_type=item["load_type"], sets=item["sets"], rep_low=item["rep_low"], rep_high=item["rep_high"],

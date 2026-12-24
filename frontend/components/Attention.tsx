@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { again, chain, drop, fix, type Op, type Queue, refusedOp, sync } from "../lib/queue";
-import { asLogged, nextIndex, setBody, type Shown, setWords, typedFrom } from "../lib/sets";
+import { asLogged, nextIndex, setBody, type Shown, setWords, stopFor, typedFrom } from "../lib/sets";
+import type { PainRules } from "../lib/types";
 import card from "./card.module.css";
 import { SetForm } from "./SetForm";
 import { BLOCKED } from "./TodayCard";
@@ -24,6 +25,12 @@ function why({ kind, code }: Op): string {
     if (code.startsWith("replaces_")) return "The set you edited was changed or removed somewhere else, so your edit couldn't be saved.";
     return "This set couldn't be saved. Check it and send it again, or remove it.";
   }
+  if (kind === "swap") {
+    if (Object.hasOwn(BLOCKED, code)) return `The exercise wasn't swapped: ${BLOCKED[code].charAt(0).toLowerCase()}${BLOCKED[code].slice(1)}.`;
+    if (code === "not_allowed") return "The exercise wasn't swapped, because the one you chose isn't safe for you now. Choose another.";
+    if (code === "exercise_unknown") return "The exercise was already swapped or removed somewhere else.";
+    return "The exercise couldn't be swapped.";
+  }
   if (kind === "delete") return "This set couldn't be deleted.";
   if (code === "no_sets") return "There are no sets in this workout, so it can't be finished. You can stop without finishing instead.";
   if (code === "bad_time") return "This workout couldn't be closed, because the time looks wrong. Check your device's clock, then go back and close it again.";
@@ -31,13 +38,14 @@ function why({ kind, code }: Op): string {
 }
 
 /** The first change the server refused. Everything after it waits until the user fixes or removes it: nothing is dropped unseen. */
-export function Attention({ user, queue, view }: { user: string; queue: Queue; view: Shown | null }) {
+export function Attention({ user, queue, rules, view }: { user: string; queue: Queue; rules: PainRules; view: Shown | null }) {
   const [open, setOpen] = useState<"edit" | "remove" | null>(null);
   const [failed, setFailed] = useState(false);
   const op = refusedOp(queue);
   if (!op) return null;
   const whole = op.kind === "start" || GONE.includes(op.code);
   const { ids, last } = chain(queue.ops, op);
+  const red = queue.ops.some((o) => o.stop && o.state !== "sent" && (whole ? o.sid === op.sid : ids.has(o.id)));
   const names = new Map((queue.session?.id === op.sid ? queue.session.exercises : []).map((e) => [e.id, e]));
   const replaced = new Set(queue.ops.flatMap((o) => (o.kind === "set" && o.body.replaces_set_id ? [o.body.replaces_set_id] : o.kind === "delete" ? [o.set_id] : [])));
   const sets = queue.ops.flatMap((o) => (o.kind === "set" && o.state !== "sent" && (whole ? o.sid === op.sid && !replaced.has(o.id) : o === last) ? [o] : []));
@@ -66,12 +74,12 @@ export function Attention({ user, queue, view }: { user: string; queue: Queue; v
       )}
       {failed && <p role="alert">This device couldn&apos;t save that. Please try again.</p>}
       {open === "edit" && editable ? (
-        <SetForm key={op.id} lift={lift} start={typedFrom(asLogged(last), lift)} name="Send again" cancel={() => setOpen(null)}
+        <SetForm key={op.id} lift={lift} rules={rules} start={typedFrom(asLogged(last), lift)} name="Send again" cancel={() => setOpen(null)}
           save={(set) => done(fix(user, op, setBody(set, op.body.session_exercise_id,
-            op.code === "set_number_taken" ? nextIndex(inPlace) : op.body.set_index, op.body.replaces_set_id, last.kind === "set" ? last.body.pain : undefined)))} />
+            op.code === "set_number_taken" ? nextIndex(inPlace) : op.body.set_index, op.body.replaces_set_id), stopFor(set.pain, rules)))} />
       ) : open === "remove" ? (
         <div key="ask" className={card.does} role="group" aria-label="Remove from this device?">
-          <p>{whole ? `Remove this workout's changes from this device?${sets.length ? " The sets listed here will be lost." : ""}` : "Remove this set from this device? It will be lost."}</p>
+          <p>{whole ? `Remove this workout's changes from this device?${sets.length ? " The sets listed here will be lost." : ""}` : "Remove this set from this device? It will be lost."}{red && " The strong pain you told with it will be lost too, and won't pause your training here. Don't exercise until a doctor has checked it."}</p>
           <button key="keep" className="quiet" onClick={() => setOpen(null)}>Keep it</button>
           <button key="yes" onClick={() => done(drop(user, op, whole))}>Yes, remove</button>
         </div>

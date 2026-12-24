@@ -269,11 +269,270 @@ test("a rest day has nothing to start", async () => {
   expect(screen.queryByRole("button", { name: "Start workout" })).toBeNull();
 });
 
-test("an exercise the pain rules out: no form for it", async () => {
-  await show(isOpen({}, opened("Goblet squat", 1, { next: next({ decision: "swap", words: ["Swap it."], effort: null }) }), opened("Row", 0)));
-  expect(block("Goblet squat").textContent).toContain("leave this one out today");
-  expect(within(block("Goblet squat")).queryByRole("button", { name: /^Log a set/ })).toBeNull();
-  expect(within(block("Row")).getByRole("button", { name: /^Log a set/ })).toBeTruthy();
+const PAINFUL = next({ decision: "swap", words: ["This exercise doesn't suit your pain right now: swap it."], effort: null });
+
+describe("an exercise the pain rules out", () => {
+  test("no form for it, only a swap; the list is asked for, nothing is chosen, and it goes last", async () => {
+    const s = await show(isOpen({}, opened("Goblet squat", 0, { next: PAINFUL }), opened("Press", 0)));
+    expect(within(block("Goblet squat")).queryByRole("button", { name: /^Log a set/ })).toBeNull();
+    expect(within(block("Press")).queryByRole("button", { name: /^Swap/ })).toBeNull();
+    s.offline = true;
+    tap("Swap Goblet squat");
+    await screen.findByText(/The list needs a signal/);
+    await log("Press", "20", "8");
+    s.offline = false;
+    tap("Swap Goblet squat");
+    await screen.findByText("Swap Goblet squat for");
+    expect(screen.getAllByRole("radio", { name: /Row|Hinge/ }).some((r) => (r as HTMLInputElement).checked)).toBe(false);
+    tap("Swap");
+    expect(screen.getByRole("alert").textContent).toBe("Choose an exercise.");
+    fireEvent.click(screen.getByLabelText("Hinge"));
+    s.offline = true;
+    tap("Swap");
+    await screen.findByText("Swapping to Hinge. You can log it once the swap is sent.");
+    s.offline = false;
+    fireEvent(window, new Event("online"));
+    await screen.findByRole("heading", { level: 3, name: "Hinge" });
+    expect(screen.queryByRole("heading", { level: 3, name: "Goblet squat" })).toBeNull();
+    const [set, swap] = s.changes();
+    expect(set.method).toBe("PUT");
+    expect(swap).toMatchObject({ method: "POST", path: "/workouts/s1/exercises", body: { exercise_id: "x-hinge", replaces: "Goblet squat", reason: "pain" } });
+    expect(Object.keys(swap.body).sort()).toEqual(["exercise_id", "id", "reason", "replaces"]);
+    await log("Hinge", "20", "8");
+    await synced();
+    expect(s.changes().at(-1)!.body.session_exercise_id).toBe(swap.body.id);
+  });
+  test("with sets done: they stay, and it can't be swapped twice", async () => {
+    await show(isOpen({}, opened("Goblet squat", 1, { next: PAINFUL })));
+    tap("Swap Goblet squat");
+    fireEvent.click(await screen.findByLabelText("Row"));
+    tap("Swap");
+    await screen.findByText("Swapped for Row.");
+    expect(block("Goblet squat").textContent).toContain("Set 1: 16 kg, 12 reps");
+    expect(block("Goblet squat").textContent).not.toContain("swap it");
+    expect(within(block("Goblet squat")).queryByRole("button", { name: /^(Swap|Log a set)/ })).toBeNull();
+    expect(within(block("Row")).getByRole("button", { name: /^Log a set/ })).toBeTruthy();
+  });
+  test("nothing safe: leave it out", async () => {
+    const s = await show(isOpen({}, opened("Goblet squat", 0, { next: PAINFUL })));
+    s.options = [];
+    tap("Swap Goblet squat");
+    await screen.findByText(/leave this one out today/);
+  });
+  test("an answer it can't read is no list", async () => {
+    const s = await show(isOpen({}, opened("Goblet squat", 0, { next: PAINFUL })));
+    s.options = [{ name: "Row" }];
+    tap("Swap Goblet squat");
+    await screen.findByRole("alert");
+    expect(screen.queryByLabelText("Row")).toBeNull();
+  });
+  test("paused since: the page is loaded again and offers nothing", async () => {
+    const s = await show(isOpen({}, opened("Goblet squat", 0, { next: PAINFUL })));
+    s.today = { ...s.today, blocked: "on_hold" };
+    tap("Swap Goblet squat");
+    await screen.findByText("Training is paused");
+    expect(screen.queryByRole("button", { name: /^Swap/ })).toBeNull();
+  });
+  test("a workout the server doesn't have yet has nothing to swap", async () => {
+    const s = await show(ready({ planned: { plan_session_id: "ps", name: "A", est_minutes: 1, exercises: [planned("Goblet squat", { next: PAINFUL })] } }));
+    s.offline = true;
+    tap("Start workout");
+    await screen.findByText(/It can be swapped once this workout is sent/);
+    expect(screen.queryByRole("button", { name: /^Swap/ })).toBeNull();
+  });
+  test.each([["not_allowed", "isn't safe for you now"], ["exercise_unknown", "already swapped or removed"], ["on_hold", "wasn't swapped: training is paused."]])(
+    "refused (%s): why, and the exercise can be swapped again", async (code, said) => {
+      const s = await show(isOpen({}, opened("Goblet squat", 0, { next: PAINFUL })));
+      s.refuse = (c) => (c.path.endsWith("/exercises") ? [422, code] : null);
+      tap("Swap Goblet squat");
+      fireEvent.click(await screen.findByLabelText("Row"));
+      tap("Swap");
+      const box = await screen.findByRole("region", { name: "Needs attention" });
+      expect(box.textContent).toContain(said);
+      tap("Go back to the workout");
+      expect(read("u1").ops).toEqual([]);
+      expect(await screen.findByRole("button", { name: /^Swap/ })).toBeTruthy();
+    });
+});
+
+describe("pain told with a set", () => {
+  const hurt = (score: number, region: string) => {
+    tap("Something hurt?");
+    fireEvent.click(screen.getByLabelText(String(score)));
+    type("Where does it hurt?", region);
+  };
+  async function logHurt(score: number, region: string) {
+    tap("Log a set of Goblet squat");
+    type("Weight (kg)", "20");
+    type("Reps", "8");
+    hurt(score, region);
+    tap("Save set");
+  }
+  const stopped = () => screen.findByRole("alert", { name: "Stop" });
+
+  test("nothing is chosen for the user, and a side is asked only where there is one", async () => {
+    const s = await show(isOpen({}, opened("Goblet squat", 0)));
+    tap("Log a set of Goblet squat");
+    type("Weight (kg)", "20");
+    type("Reps", "8");
+    tap("Something hurt?");
+    const picked = () => screen.getAllByRole("radio").filter((r) => (r as HTMLInputElement).checked).map((r) => r.closest("label")!.textContent);
+    expect(picked()).toEqual(["kg"]);
+    expect(screen.queryByLabelText("0")).toBeNull();
+    tap("Save set");
+    expect(screen.getByRole("alert").textContent).toBe("Choose how bad the pain is.");
+    fireEvent.click(screen.getByLabelText("5"));
+    type("Where does it hurt?", "knee");
+    fireEvent.click(screen.getByLabelText("Left"));
+    type("Where does it hurt?", "low_back");
+    expect(screen.queryByLabelText("Left")).toBeNull();
+    type("Where does it hurt?", "knee");
+    expect(picked()).toEqual(["kg", "5"]);
+    fireEvent.click(screen.getByLabelText("Right"));
+    fireEvent.click(screen.getByLabelText("Sharp"));
+    tap("Save set");
+    await screen.findByText("Set 1: 20 kg, 8 reps, right knee pain 5 out of 10");
+    expect(screen.getByText(/^While it settles, says the server/)).toBeTruthy();
+    expect(button("Something hurt?")).toBeTruthy(); // the next set starts with none
+    await synced();
+    expect(s.changes()[0].body.pain).toEqual({ score: 5, region: "knee", side: "right", quality: "sharp" });
+  });
+  test("a small pain is only noted; taking it back sends none", async () => {
+    const s = await show(isOpen({}, opened("Goblet squat", 0)));
+    await logHurt(2, "knee");
+    await screen.findByText(/knee pain 2 out of 10/);
+    expect(text()).not.toContain("While it settles");
+    type("Weight (kg)", "20");
+    type("Reps", "8");
+    hurt(6, "knee");
+    tap("Nothing hurt");
+    tap("Save set");
+    await synced();
+    expect("pain" in s.changes()[1].body).toBe(false);
+  });
+  test("a red pain without signal stops the workout at once, on every page, and still after a reload", async () => {
+    const s = await show(isOpen());
+    s.offline = true;
+    await logHurt(9, "knee");
+    expect((await stopped()).textContent).toBe("Stop nowStop this workout now, says the server.Call 112");
+    expect(document.activeElement).toBe(await stopped()); // brought into view, wherever the form was
+    expect(screen.getByRole("link", { name: "Call 112" }).getAttribute("href")).toBe("tel:112");
+    expect(screen.getAllByRole("alert", { name: "Stop" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: /^(Log a set|Swap)/ })).toBeNull();
+    expect(text()).not.toContain("17.5 kg");
+    expect(button("Finish workout")).toBeTruthy();
+    cleanup();
+    stopSync();
+    render(<WorkoutPage />); // reloaded without signal: only what this device keeps
+    await stopped();
+    cleanup();
+    stopSync();
+    render(<TodayPage />);
+    await stopped();
+    cleanup();
+    stopSync();
+    s.offline = false;
+    render(<WorkoutPage />);
+    await screen.findByText("Training is paused");
+    await waitFor(() => expect(read("u1").ops).toEqual([]));
+    await stopped(); // the server's hold now, and the set says why
+    expect(s.changes()).toHaveLength(1);
+    expect(s.changes()[0].body).not.toHaveProperty("stop");
+    s.today = { ...s.today, blocked: null }; // lifted
+    seen();
+    await waitFor(() => expect(screen.queryByRole("alert", { name: "Stop" })).toBeNull());
+    expect(screen.getAllByRole("button", { name: /^Log a set/ })).toHaveLength(2);
+  });
+  test("deleting the set, without signal, does not take the stop away: the server hears of both", async () => {
+    const s = await show(isOpen({}, opened("Goblet squat", 0)));
+    s.offline = true;
+    await logHurt(1, "chest");
+    await stopped();
+    tap("Delete set 1 of Goblet squat");
+    expect(text()).toContain("The pause on your training stays until a doctor has checked you.");
+    tap("Yes, delete");
+    await stopped();
+    s.offline = false;
+    fireEvent(window, new Event("online"));
+    await screen.findByText("Training is paused");
+    expect(s.changes().map((c) => c.method)).toEqual(["PUT", "DELETE"]);
+  });
+  test("a stop on another page: Today is loaded again once the server knows", async () => {
+    const s = await show(isOpen());
+    s.offline = true;
+    await logHurt(10, "knee");
+    await stopped();
+    cleanup();
+    stopSync();
+    const boards = vi.fn(() => board());
+    let go = () => {};
+    const put = vi.fn(() => new Promise((r) => (go = () => r({}))));
+    server({ "GET /dashboard": boards, "PUT /workouts/s1/sets/": put });
+    render(<TodayPage />);
+    await waitFor(() => expect(put).toHaveBeenCalledOnce());
+    await stopped();
+    const n = boards.mock.calls.length;
+    go();
+    await waitFor(() => expect(screen.queryByRole("alert", { name: "Stop" })).toBeNull());
+    await waitFor(() => expect(boards.mock.calls.length).toBeGreaterThan(n));
+  });
+  test("a refused set with a red pain: kept until the user decides, who is told what is lost", async () => {
+    const s = await show(isOpen());
+    s.offline = true;
+    await logHurt(9, "knee");
+    tap("Delete set 2 of Goblet squat");
+    tap("Yes, delete");
+    s.refuse = (c) => (c.method === "PUT" ? [422, "bad_set"] : null);
+    s.offline = false;
+    fireEvent(window, new Event("online"));
+    const box = await screen.findByRole("region", { name: "Needs attention" });
+    await stopped();
+    tap("Remove");
+    expect(box.textContent).toContain("The strong pain you told with it will be lost too");
+    tap("Yes, remove");
+    await waitFor(() => expect(screen.queryByRole("alert", { name: "Stop" })).toBeNull());
+  });
+  test("with a red pain waiting for a workout closed elsewhere, no other can be started", async () => {
+    const s = await show(isOpen());
+    s.today = ready({ today_sessions: [{ id: "s1", status: "abandoned" }] });
+    await logHurt(9, "knee");
+    await screen.findByRole("region", { name: "Needs attention" });
+    await screen.findByText(/38 min/);
+    await stopped();
+    expect(screen.queryByRole("button", { name: "Start workout" })).toBeNull();
+  });
+  test("an edit that makes a pain red stops the workout, also without signal", async () => {
+    const s = await show(isOpen());
+    s.offline = true;
+    tap("Edit set 1 of Goblet squat");
+    hurt(9, "knee");
+    tap("Save change");
+    await stopped();
+  });
+  test("an edit can change the pain or take it away, and says a pause stays", async () => {
+    const s = await show(isOpen({}, { ...opened("Goblet squat", 0), sets: [logged("a", { pain: { score: 5, region: "left knee", quality: null } })] }));
+    tap("Edit set 1 of Goblet squat");
+    expect((screen.getByLabelText("5") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Left") as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByLabelText("9"));
+    tap("Save change");
+    await stopped();
+    await synced();
+    await screen.findByText("Training is paused");
+    tap("Edit set 1 of Goblet squat");
+    tap("Nothing hurt");
+    expect(text()).toContain("the pause stays until a doctor has checked you");
+    tap("Save change");
+    await synced();
+    expect(s.changes().map((c) => c.body.pain ?? null)).toEqual([{ score: 9, region: "knee", side: "left" }, null]);
+  });
+});
+
+test("without the server's pain rules nothing of the workout is shown", async () => {
+  const { pain_rules: _, ...without } = isOpen();
+  fakeApi(without as Workout);
+  render(<WorkoutPage />);
+  await screen.findByText(/can't read the answer/);
 });
 
 test("editing a set keeps the pain told with it; deleting says it goes too", async () => {

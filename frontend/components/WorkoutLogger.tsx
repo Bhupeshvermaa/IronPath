@@ -3,10 +3,12 @@
 import { useState } from "react";
 import { clock, localAt, longDay, momentOf } from "../lib/day";
 import { add, newOp, type Op, type Queue, sync, unsent } from "../lib/queue";
-import { isLoggable, isTimed, kept, lastUnit, MAX_SETS, nextIndex, painOf, setBody, type Shown, type ShownExercise, type ShownSet, setWords, typedFrom } from "../lib/sets";
+import { isLoggable, isTimed, kept, lastUnit, MAX_SETS, nextIndex, painLevel, setBody, stopFor, type Shown, type ShownExercise, type ShownSet, setWords, typedFrom, EMPTY } from "../lib/sets";
+import type { PainRules } from "../lib/types";
 import card from "./card.module.css";
 import { ExerciseList } from "./ExerciseList";
 import { SetForm } from "./SetForm";
+import { SwapPicker } from "./SwapPicker";
 
 const MARK = { synced: "Synced", device: "Saved on device", attention: "Needs attention" };
 const NOT_SAVED = "This device couldn't save that, so nothing changed. Your browser may be blocking storage, or it is full.";
@@ -14,8 +16,9 @@ const LONGEST_MS = 12 * 3_600_000; // the server takes no end time later than th
 type Open = { exercise: string; set: string | null; what: "form" | "delete" };
 
 /** targets: false when they may not be shown, such as on another day. blocked: no new sets; what was logged can still be changed. */
-export function WorkoutLogger({ user, view, queue, blocked, targets, tz }: {
-  user: string; view: Shown; queue: Queue; blocked: boolean; targets: boolean; tz: string;
+export function WorkoutLogger({ user, view, queue, rules, blocked, targets, tz, ended, load }: {
+  user: string; view: Shown; queue: Queue; rules: PainRules; blocked: boolean; targets: boolean; tz: string;
+  ended: (e: unknown, token: string) => boolean; load: () => Promise<void>;
 }) {
   const [open, setOpen] = useState<Open | null>(null); // one form at a time
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +37,8 @@ export function WorkoutLogger({ user, view, queue, blocked, targets, tz }: {
     return true;
   }
 
+  const takenBy = (e: ShownExercise) => session.exercises.find((x) => x.substituted_for_id && x.substituted_for_id === e.exercise.id);
+
   function setsOf(e: ShownExercise) {
     const lift = e.exercise;
     const loggable = isLoggable(lift);
@@ -47,15 +52,15 @@ export function WorkoutLogger({ user, view, queue, blocked, targets, tz }: {
           <p>{name}: {setWords(s, lift)}</p>
           <p className={card.mark}>{MARK[s.mark]}</p>
           {here?.what === "form" ? (
-            <SetForm lift={lift} start={typedFrom(s, lift)} name="Save change" cancel={() => setOpen(null)}
+            <SetForm lift={lift} rules={rules} start={typedFrom(s, lift)} name="Save change" cancel={() => setOpen(null)}
               save={(set) => {
-                const ok = save(newOp(session.id, { kind: "set", body: setBody(set, e.id, s.set_index, s.id, painOf(s)) }), `${name} changed.`);
+                const ok = save({ ...newOp(session.id, { kind: "set", body: setBody(set, e.id, s.set_index, s.id) }), stop: stopFor(set.pain, rules, s) }, `${name} changed.`);
                 if (ok) setOpen(null);
                 return ok;
               }} />
           ) : here ? (
             <div key="asking" className={card.does} role="group" aria-label={`Delete ${name.toLowerCase()} of ${lift.name}?`}>
-              <p>Delete this set?{s.pain && " The pain you told with it is deleted too."}</p>
+              <p>Delete this set?{s.pain && " The pain you told with it is deleted too."}{painLevel(s, rules) === "red" && " The pause on your training stays until a doctor has checked you."}</p>
               <button key="keep" className="quiet" onClick={() => setOpen(null)}>Keep it</button>
               <button key="yes" onClick={() => save(newOp(session.id, { kind: "delete", set_id: s.id }), `${name} deleted.`) && setOpen(null)}>Yes, delete</button>
             </div>
@@ -70,14 +75,27 @@ export function WorkoutLogger({ user, view, queue, blocked, targets, tz }: {
     };
     const index = nextIndex(e.sets);
     const swap = e.next?.decision === "swap";
+    const taken = takenBy(e);
+    const going = queue.ops.find((o) => o.kind === "swap" && o.body.replaces === e.id && o.state !== "refused");
+    const hurt = e.sets.filter((s) => s.pain).at(-1);
     return (
       <div className={card.sets}>
         {e.sets.length === 0 ? <p>No sets logged</p> : <ul aria-label={`Sets of ${lift.name}`}>{e.sets.map(row)}</ul>}
         {!loggable && <p className={card.note}>Update needed: this version of the app can&apos;t log this exercise.</p>}
-        {!blocked && swap && <p className={card.note}>You can&apos;t swap exercises in the app yet, so leave this one out today.</p>}
+        {!blocked && hurt && painLevel(hurt, rules) === "swap" && (
+          <p role="status">{rules.relief_text}{hurt.mark === "device" && " Which exercises to leave out is checked once this set is sent."}</p>
+        )}
+        {!blocked && swap && (taken ? <p className={card.note}>Swapped for {taken.exercise.name}.</p>
+          : going?.kind === "swap" ? <p role="status" className={card.note}>Swapping to {going.name}. You can log it once the swap is sent.</p>
+            : still ? null
+              : view.starting ? <p className={card.note}>Leave this one out for now. It can be swapped once this workout is sent.</p>
+                : <SwapPicker session={session.id} exercise={e.id} name={lift.name} ended={ended} refused={() => void load()} swap={(o) => {
+                  const body = { id: crypto.randomUUID(), exercise_id: o.exercise_id, replaces: e.id, reason: "pain" as const };
+                  return save(newOp(session.id, { kind: "swap", name: o.name, body }), `Swap saved: ${lift.name} for ${o.name}.`);
+                }} />)}
         {!still && !blocked && !swap && loggable && index <= MAX_SETS && (mine?.set === null ? (
-          <SetForm lift={lift} start={{ weight: "", unit: lastUnit(e), count: "", rir: "", warmup: false }} name="Save set" cancel={() => setOpen(null)}
-            save={(set) => save(newOp(session.id, { kind: "set", body: setBody(set, e.id, index) }), `${isTimed(lift) ? "Hold" : "Set"} saved: ${lift.name}.`)} />
+          <SetForm lift={lift} rules={rules} start={{ ...EMPTY, unit: lastUnit(e) }} name="Save set" cancel={() => setOpen(null)}
+            save={(set) => save({ ...newOp(session.id, { kind: "set", body: setBody(set, e.id, index) }), stop: stopFor(set.pain, rules) }, `${isTimed(lift) ? "Hold" : "Set"} saved: ${lift.name}.`)} />
         ) : (
           <div><button aria-label={`Log a set of ${lift.name}`} onClick={() => setOpen({ exercise: e.id, set: null, what: "form" })}>Log a set</button></div>
         ))}
@@ -98,7 +116,7 @@ export function WorkoutLogger({ user, view, queue, blocked, targets, tz }: {
       )}
       {error && <p role="alert">{error}</p>}
       <ExerciseList rows={session.exercises.map((e) => ({
-        id: e.id, name: e.exercise.name, next: show ? e.next : null, rest: e.target?.rest_seconds ?? null,
+        id: e.id, name: e.exercise.name, next: show && !takenBy(e) ? e.next : null, rest: e.target?.rest_seconds ?? null,
         last: show ? (e.last_time?.text ?? null) : null, sets: setsOf(e),
       }))} />
       {closing ? (

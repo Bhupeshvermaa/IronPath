@@ -198,7 +198,8 @@ async def _session_view(conn, user: UUID, session_id: UUID, tz: str, cipher: Any
                            "substitution_reason": e["substitution_reason"],
                            "target": _target(e) if e["plan_exercise_id"] else None,
                            "next": await targets.next_target(conn, user, ctx, e, planned, ws["plan_session_id"], day, tz,
-                                                             before=ws["id"]) if ctx and e["plan_exercise_id"] else None,
+                                                             before=ws["id"]) if ctx and e["plan_exercise_id"]
+                           else targets.ruled_out(ctx, e["exercise_id"]) if ctx else None,
                            "sets": [_set_view(s) for s in sets.get(e["id"], [])],
                            "last_time": await _last_time(conn, user, e, planned, ws["plan_session_id"], day, tz,
                                                          before=ws["id"])}
@@ -216,7 +217,8 @@ async def today(user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> 
         if t is None:
             raise HTTPException(404)
         out: dict[str, Any] = {"local_date": t.day.isoformat(), "state": t.state, "notes": t.notes, "blocked": t.blocked,
-                               "pain_rules": PAIN_RULES, "planned": None, "open_session": None,
+                               "pain_rules": {**PAIN_RULES, "stop_text": STOP_TEXT, "relief_text": compose.PAIN_RELIEF_TEXT,
+                                              "emergency_number": d.emergency_number}, "planned": None, "open_session": None,
                                "today_sessions": [{"id": str(r["id"]), "status": r["status"]} for r in t.sessions]}
         if t.opened:
             out["open_session"] = await _session_view(conn, user, t.opened["id"], t.tz, d.cipher)
@@ -467,9 +469,10 @@ async def _open_exercise(conn, user: UUID, session_id: UUID, session_exercise_id
     return ex
 
 
-async def _record_pain(conn, user: UUID, set_id: UUID, row: dict[str, Any], ex: Any, d: Deps) -> None:
+async def _record_pain(conn, user: UUID, set_id: UUID, row: dict[str, Any], ex: Any, d: Deps, old: Any = None) -> None:
     """The set's pain as a pain report chat reads, and its hold when it is red. The movement it came on in is the
-    exercise's pattern (spec §1B "reproduced by a movement"), except where pain is never a swap."""
+    exercise's pattern (spec §1B "reproduced by a movement"), except where pain is never a swap. old: the set this one
+    replaces. The same pain sent again with an edit adds no second hold, also when a doctor's check has lifted the first."""
     if row["pain_score"] is None:
         return
     where = health.canonical_region(row["pain_region"])
@@ -479,7 +482,8 @@ async def _record_pain(conn, user: UUID, set_id: UUID, row: dict[str, Any], ex: 
         "capture_method, source_set_id) VALUES ($1, now(), $2, 'pain', $3, $4, $5, 'form', $6)",
         user, row["pain_region"], row["pain_score"], row["pain_quality"], moves, set_id)
     reason = red_reason(row["pain_score"], row["pain_region"])
-    if reason:
+    told = old is not None and all(old[k] == row[k] for k in ("pain_score", "pain_region", "pain_quality"))
+    if reason and not told:
         await conn.fetchval("SELECT workout_safety_event($1, $2, $3, NULL, $4, $5)", user, set_id, reason,
                             d.settings.engine_version, d.settings.rules_version)
 
@@ -558,7 +562,7 @@ async def put_set(session_id: UUID, set_id: UUID, body: SetIn, user: UUID = Depe
                 raise _refuse("id_conflict", "This set id or key was already used for a different set.")
             return await _set_answer(conn, user, session_id, stored)
         ex = await _open_exercise(conn, user, session_id, body.session_exercise_id)
-        row = _row(body, ex)
+        row, old = _row(body, ex), None
         if body.replaces_set_id is not None:
             old = await conn.fetchrow("SELECT * FROM exercise_sets WHERE id = $1 AND user_id = $2", body.replaces_set_id, user)
             if old is None or old["session_exercise_id"] != body.session_exercise_id:
@@ -583,7 +587,7 @@ async def put_set(session_id: UUID, set_id: UUID, body: SetIn, user: UUID = Depe
                     body.idempotency_key, body.replaces_set_id)
         except asyncpg.UniqueViolationError:            # an id someone else's row has
             raise _refuse("id_conflict", "This set id or key was already used for a different set.")
-        await _record_pain(conn, user, set_id, row, ex, d)
+        await _record_pain(conn, user, set_id, row, ex, d, old)
         return await _set_answer(conn, user, session_id, await conn.fetchrow("SELECT * FROM exercise_sets WHERE id = $1", set_id))
 
 

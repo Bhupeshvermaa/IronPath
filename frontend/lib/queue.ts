@@ -15,10 +15,14 @@ type What =
   | { kind: "start"; body: { id: string; idempotency_key: string; plan_session_id: string; started_at: string; exercises: { id: string; plan_exercise_id: string }[] } }
   | { kind: "set"; body: SetBody } // the op's id is the set's
   | { kind: "delete"; set_id: string }
+  | { kind: "swap"; body: { id: string; exercise_id: string; replaces: string; reason: "pain" }; name: string } // name: the new exercise's
   | { kind: "finish"; body: { finished_at: string } }
   | { kind: "abandon"; body: { abandoned_at?: string } };
-/** sid: its workout. sent: the server has it, but no page has loaded it yet. code: why the server refused it. */
-export type Op = { id: string; sid: string; state: "waiting" | "sent" | "refused"; code: string } & What;
+/** The server's own words for a pain that stops the workout, kept with the set that told it, so they are there without signal. */
+export type Stop = { text: string; number: string };
+/** sid: its workout. sent: the server has it, but no page has loaded it yet. code: why the server refused it. stop: it tells of a pain
+ *  that stops the workout; never sent, because the server judges the pain itself. */
+export type Op = { id: string; sid: string; state: "waiting" | "sent" | "refused"; code: string; stop?: Stop } & What;
 export type SetOp = Extract<Op, { kind: "set" }>;
 /** session: the workout these changes belong to, so they can be named even when the server no longer shows it. finished: the last one finished here, for its summary. */
 export type Queue = { session: LocalSession | null; ops: Op[]; finished: { id: string; at: string } | null };
@@ -81,7 +85,8 @@ export function add(user: string, op: Op, session?: LocalSession): boolean {
   const at = q.ops.findIndex((o) => o.kind === "start" && o.state === "refused" && o.sid !== op.sid);
   const ops = at < 0 ? [...q.ops, op] : [...q.ops.slice(0, at), op, { ...q.ops[at], state: "waiting" as const, code: "" }, ...q.ops.slice(at + 1)];
   const held = q.session !== null && q.ops.some((o) => o.sid === q.session!.id); // one with changes left keeps its names
-  return write(user, { ...q, session: held ? q.session : (session ?? q.session), ops });
+  const more = held && session?.id === q.session!.id ? session.exercises.filter((e) => !q.session!.exercises.some((x) => x.id === e.id)) : []; // one swapped in since
+  return write(user, { ...q, session: held ? { ...q.session!, exercises: [...q.session!.exercises, ...more] } : (session ?? q.session), ops });
 }
 
 /** A refused set and what was done to it here since: its edits, and whether it was deleted in the end. */
@@ -107,12 +112,12 @@ export function drop(user: string, op: Op, whole = op.kind === "start"): boolean
 }
 
 /** Puts a corrected set where the refused one was, under a new id. */
-export function fix(user: string, op: SetOp, body: SetBody): boolean {
+export function fix(user: string, op: SetOp, body: SetBody, stop?: Stop): boolean {
   const q = read(user);
   const mine = q.ops.find((o) => o.id === op.id);
   if (!mine) return false;
   const { ids } = chain(q.ops, mine);
-  return write(user, { ...q, ops: q.ops.flatMap((o) => (o === mine ? [newOp(op.sid, { kind: "set", body })] : ids.has(o.id) ? [] : [o])) });
+  return write(user, { ...q, ops: q.ops.flatMap((o) => (o === mine ? [{ ...newOp(op.sid, { kind: "set", body }), stop }] : ids.has(o.id) ? [] : [o])) });
 }
 
 /** The refused change goes again, exactly as it is. */
@@ -143,7 +148,7 @@ export async function owner(token: string): Promise<string> {
 export const remember = (token: string, user: string) => void owners.set(token, user);
 
 /** Changes not sent yet: the signed-in user's or, while the server has not said who that is, anyone's on this device. */
-export function countUnsent(): { n: number; refused: boolean } {
+export function countUnsent(): { n: number; refused: boolean; stop: Stop | null } {
   let ops: Op[] = [];
   try {
     const mine = owners.get(readSession()?.token ?? "");
@@ -152,7 +157,7 @@ export function countUnsent(): { n: number; refused: boolean } {
   } catch {
     // blocked storage: nothing is stored
   }
-  return { n: ops.length, refused: ops.some((o) => o.state === "refused") };
+  return { n: ops.length, refused: ops.some((o) => o.state === "refused"), stop: ops.find((o) => o.stop)?.stop ?? null };
 }
 
 let silent = false; // the last try got no answer
@@ -167,6 +172,7 @@ function post(token: string, op: Op): Promise<unknown> {
   switch (op.kind) {
     case "start": return sendOp(token, "POST", "", op.body);
     case "set": return sendOp(token, "PUT", `/${op.sid}/sets/${op.id}`, op.body);
+    case "swap": return sendOp(token, "POST", `/${op.sid}/exercises`, op.body);
     case "delete": return sendOp(token, "DELETE", `/${op.sid}/sets/${op.set_id}`);
     default: return sendOp(token, "POST", `/${op.sid}/${op.kind}`, op.body);
   }
@@ -183,7 +189,8 @@ function refuse(user: string, op: Op, code: string): boolean {
   const mine = q.ops.find((o) => o.id === op.id);
   if (!mine) return true;
   const { ids, deleted } = chain(q.ops, mine);
-  if (mine.kind === "set" && deleted && code !== "session_closed" && code !== "session_unknown") {
+  const red = q.ops.some((o) => ids.has(o.id) && o.stop); // a pain that stops the workout is never dropped unseen
+  if (mine.kind === "set" && deleted && !red && code !== "session_closed" && code !== "session_unknown") {
     // The user has deleted it since, so there is nothing to ask. A set it was to replace is the one to delete.
     const old = code.startsWith("replaces_") ? undefined : mine.body.replaces_set_id;
     return write(user, { ...q, ops: q.ops.flatMap((o) => (o === mine && old ? [newOp(op.sid, { kind: "delete", set_id: old })] : ids.has(o.id) ? [] : [o])) });

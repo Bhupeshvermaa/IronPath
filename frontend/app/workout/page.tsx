@@ -4,13 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { Attention } from "../../components/Attention";
 import { ExerciseList } from "../../components/ExerciseList";
 import { Shell } from "../../components/Shell";
+import { StopBox } from "../../components/StopBox";
 import { isKnown, TodayCard } from "../../components/TodayCard";
 import { WorkoutLogger } from "../../components/WorkoutLogger";
 import { WorkoutSummary } from "../../components/WorkoutSummary";
 import { finished, me, workout } from "../../lib/api";
 import { clock, localAt } from "../../lib/day";
 import { add, forget, forgetFinished, type LocalSession, newKey, newOp, type Queue, read as readQueue, remember, sync } from "../../lib/queue";
-import { liftOf, shown } from "../../lib/sets";
+import { liftOf, painLevel, shown } from "../../lib/sets";
 import type { Finished, Workout } from "../../lib/types";
 import { useQueue } from "../../lib/useQueue";
 import { useServer } from "../../lib/useServer";
@@ -39,12 +40,12 @@ export default function WorkoutPage() {
   const { data, checked, problem } = page;
   return (
     <Shell title="Workout" day={data?.today.local_date} here="/workout" page={page}>
-      {data && <Day key={data.user} data={data} unchecked={problem === null ? null : checked} load={page.load} />}
+      {data && <Day key={data.user} data={data} unchecked={problem === null ? null : checked} load={page.load} ended={page.ended} />}
     </Shell>
   );
 }
 
-function Day({ data, unchecked, load }: { data: Page; unchecked: Date | null; load: () => Promise<void> }) {
+function Day({ data, unchecked, load, ended }: { data: Page; unchecked: Date | null; load: () => Promise<void>; ended: (e: unknown, token: string) => boolean }) {
   const { user, tz, today, summary, sent } = data;
   const all = useQueue(user);
   const queue: Queue = { ...all, ops: all.ops.filter((o) => !sent.includes(o.id)) };
@@ -68,6 +69,10 @@ function Day({ data, unchecked, load }: { data: Page; unchecked: Date | null; lo
   const old = unchecked !== null && !isToday(); // yesterday's plan is never shown as today's
   const view = shown(today, queue);
   const { state, blocked, planned } = today;
+  const rules = today.pain_rules;
+  // A pain that stops the workout counts from the moment it is saved here; later the server's hold does.
+  const told = queue.ops.find((o) => o.stop);
+  const paused = told !== undefined || (blocked === "on_hold" && view?.session.exercises.some((e) => e.sets.some((s) => painLevel(s, rules) === "red")));
   const known = isKnown({ state, blocked, planned });
 
   function start() {
@@ -93,14 +98,15 @@ function Day({ data, unchecked, load }: { data: Page; unchecked: Date | null; lo
   const top = view ? { ...today, state: known ? "in_progress" : state, planned: null } : {
     ...today, planned: planned && { ref: "", name: planned.name, est_minutes: planned.est_minutes, exercise_count: planned.exercises.length },
   };
-  const ready = known && !view && !old && state === "ready";
+  const ready = known && !told && !view && !old && state === "ready";
   return (
     <div className={css.cards}>
       {unchecked && <p role="status">No signal: not checked since {clock(unchecked.toISOString(), tz)}. {view && "You can go on logging. "}Reloading this page needs a signal.</p>}
-      <Attention user={user} queue={queue} view={view} />
+      {paused && !queue.ops.some((o) => o.stop && o.state !== "sent") && <StopBox stop={{ text: rules.stop_text, number: rules.emergency_number }} />}
+      <Attention user={user} queue={queue} rules={rules} view={view} />
       {(view || !old) && <TodayCard today={top} />}
       {error && <p role="alert">{error}</p>}
-      {known && view && <WorkoutLogger key={view.session.id} user={user} view={view} queue={queue} blocked={blocked !== null} targets={!old} tz={tz} />}
+      {known && view && <WorkoutLogger key={view.session.id} user={user} view={view} queue={queue} rules={rules} blocked={blocked !== null || told !== undefined} targets={!old} tz={tz} ended={ended} load={load} />}
       {ready && planned && (
         <>
           <button onClick={start}>Start workout</button>

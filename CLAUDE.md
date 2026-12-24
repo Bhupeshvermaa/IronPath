@@ -323,6 +323,10 @@ guarantees.
   It leaves the queue only when a page has loaded what the server stored, or the user removes it. A refusal holds back all after it and is shown (`Attention`); a 401 or signing out keeps everything, and only the same person's sign-in sends it. No answer is never a refusal. Any signed-in page sends (`Shell`, `useSync`).
 - **Set forms start empty, and a blocked day takes no new set** (decided 24 Dec; `SetForm`, `WorkoutLogger`, `lib/sets.ts`). The coach's target is above the form, never in it. Two dumbbells are typed per hand and stored as the total; a stack's marking is asked. Editing, deleting, finishing and stopping still work while blocked. An edit resends the set's `pain`, or the server would void its report.
   Without signal an open page keeps its targets for the same day only (`useServer` `keep`), and says when it was last checked; a workout may start so, and its hold check comes when it is sent. An end time over 12 hours after the start is asked, never guessed. A row in `frontend/tests/queue.test.ts`, `sets.test.ts` or `logger.test.tsx` for every change.
+- **A red pain stops the workout on the device at once** (decided 24 Dec; `StopBox`, `Op.stop`, slice 4c). `GET /workouts/today` sends the rules and the fixed texts in `pain_rules`; the app keeps none of its own and shows nothing without them. The set that tells it carries the server's words (never sent), so every signed-in page
+  shows them until it is sent, also after a reload with no signal; then the server's hold does. No new set, swap or start meanwhile. It is never dropped unseen: a refused one asks first. Scores start at 1, because a 0 would end an older pain. The same pain sent again with an edit adds no second hold (`_record_pain`, rules 1.56.0).
+- **Only the server says what may replace an exercise** (decided 24 Dec; `SwapPicker`, queue kind `swap`). Offered only where `next.decision` is `swap`, with reason `pain`; the list is asked for each time and needs a signal. The new exercise is logged once the server's copy is loaded. A swapped-in exercise with no plan target gets `next` only when
+  pain rules it out (`workout_targets.ruled_out`). Pain on a set takes out its whole movement and a swap keeps the movement, so that exercise never has a swap: it is left out. A row in `sets.test.ts`, `queue.test.ts` or `logger.test.tsx` for every change.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -356,7 +360,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 3403 passing when both are set. From midnight to about 1 am in India four workout tests fail (their session began yesterday): run them later.
+  Expect 3407 passing when both are set. From midnight to about 1 am in India four workout tests fail (their session began yesterday): run them later.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -379,7 +383,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 433), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 467), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)
@@ -428,7 +432,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (pain and swaps, cardio and notes in the workout, opening it with no signal, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (cardio and notes in the workout, opening it with no signal, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until

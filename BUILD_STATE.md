@@ -1,19 +1,19 @@
 # Iron Path — build state
 
-Last checked: 24 Dec 2026, 6:25 pm, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
+Last checked: 24 Dec 2026, 7:50 pm, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
 Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 ## Resume here (updated 24 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for slice 4c (pain on a set, and swaps) and wait for my "Build it" before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for slice 4d (cardio, notes and the 1 to 10 effort in the workout) and wait for my "Build it" before writing any code.
 
-**Where we stopped.** Slice 4b is built: start a workout, log, edit and delete sets, finish or stop it, and the summary. Every change is saved on the device first and sent in order (no model, no package, no migration, no backend change). 3403 backend and 433 frontend tests; lint, types and build are clean.
-Checked live in the browser with made-up users. Dev database on migration 0031, prompt 1.26, rules 1.55.0. Slice 4c has no plan yet.
+**Where we stopped.** Slice 4c is built: pain on a set, a red pain that stops the workout at once (also without signal), and swaps for exercises the pain rules out. Three small backend additions (no model, no package, no migration). 3407 backend and 467 frontend tests; lint, types and build are clean.
+Checked live in the browser with made-up users. Dev database on migration 0031, prompt 1.26, rules 1.56.0. Slice 4d has no plan yet.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes: none.** Slice 4b is committed on local `main`, not pushed yet; everything up to slice 4a is on GitHub. Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
+**Uncommitted changes: none.** Slices 4b and 4c are committed on local `main`; you push them yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
 on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still gives older frontend counts, so take `main`'s when it is merged.
 
 **Files of the Today cards**
@@ -22,7 +22,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
 - `/Users/bhupesh/Downloads/ironpath/backend/app/api/routes.py`: `GET /dashboard`, `_readiness_card`, `_coach_note`. The note's words: `/Users/bhupesh/Downloads/ironpath/backend/app/domain/coach_note.py`. Tests: `/Users/bhupesh/Downloads/ironpath/backend/tests/test_coach_note.py`.
 
 **Files of the workout page**
-- `/Users/bhupesh/Downloads/ironpath/frontend/app/workout/page.tsx`: what may be shown, Start. `/Users/bhupesh/Downloads/ironpath/frontend/components/`: `ExerciseList`, `WorkoutLogger` (sets, finish, stop), `SetForm`, `Attention` (a refused change), `WorkoutSummary`.
+- `/Users/bhupesh/Downloads/ironpath/frontend/app/workout/page.tsx`: what may be shown, Start. `/Users/bhupesh/Downloads/ironpath/frontend/components/`: `ExerciseList`, `WorkoutLogger` (sets, finish, stop), `SetForm`, `PainFields` (the pain questions), `StopBox` (the stop message), `SwapPicker`, `Attention` (a refused change), `WorkoutSummary`.
 - `/Users/bhupesh/Downloads/ironpath/frontend/lib/queue.ts`: the changes saved on the device and their sending. `lib/useQueue.ts`: when they are sent. `lib/sets.ts`: what is typed, said and shown. `lib/useServer.ts` (`keep`), `lib/api.ts` (`me`, `workout`, `finished`, `sendOp`).
 - Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/queue.test.ts`, `sets.test.ts`, `logger.test.tsx`, `workout.test.tsx`; `fakeApi.ts` is a small stand-in for the workout API.
 - The sentences: `effort` and `last_time` in `/Users/bhupesh/Downloads/ironpath/backend/app/domain/coach_note.py`, `reason_words` in `/Users/bhupesh/Downloads/ironpath/backend/app/api/workout_targets.py`.
@@ -61,15 +61,17 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Frontend (not running when we stopped), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
   First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
-- Frontend checks, from `frontend/`: `npm test` (expect 433), `npm run typecheck`, `npm run build`.
+- Frontend checks, from `frontend/`: `npm test` (expect 467), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3403) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3407) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
-- **A swap is advised but can't be done in the browser yet**: such an exercise has no set form and says to leave it out today, until slice 4c.
+- **Pain logged on a set never has a swap** (found 24 Dec, needs your decision and the physiotherapist's): the set's pain takes out the exercise's whole movement, and a swap keeps the movement (spec §1A), so the page says to leave it out (0 of 85 exercises and levels have one).
+  Swaps do work for pain told by body part (chat, cardio): then 1 to 12 exercises per region have one. Offering another movement would be a rule change.
+- **A pause can't be lifted in the browser**: the confirm card is in chat, so until the chat slice it needs the dev chat page. Chat must be in the browser before real testers.
 - **The workout page can't be opened or reloaded without signal** (slice 4e). A page already open keeps working, and unsent sets survive a reload.
-- **Editing a set with 9/10 pain adds a second hold** (backend, found 24 Dec): the edit resends the pain, so `workout_safety_event()` adds one more, and lifting both takes two cards. Safe side; settle it before 4c.
+- **Changing a red pain to another red one (9 to 10, or the other side) adds a second hold**: lifting both takes two cards. Safe side. The same pain sent again adds none (fixed 24 Dec).
 - **Unsent sets stay on the device after signing out**, readable by anyone using that browser. They are sent only for the same person.
 - **The review can say "about 1 reps left"** (backend wording, found 24 Dec): the summary leaves that sentence out.
 - **Spec Screen 3 still says a set is prefilled from the target**: you decided on empty forms (24 Dec). It needs a spec revision.
@@ -438,6 +440,8 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
 - Slice 3g, the coach note card (24 Dec; you approved the three defaults). The note's lines as sent, then a closed "Next time (5 exercises)" row. Each target is one line from the server (`coach_note.target`): total and per hand for two dumbbells, lb with kg,
   "slab 7", "on each side". The plank's wrong reason is fixed, and so are its siblings: a bodyweight, band or timed exercise was told "the weight goes up". Checked: 28 new backend and 16 new frontend tests; 40 deliberate breaks, all caught (one needed a new check);
   live in the browser at phone width: a session with kg, two dumbbells, lb, a slab and a plank, opened by keyboard, and no targets on a tired day. No chat message was sent.
+- Slice 4c, pain on a set and swaps (24 Dec; you approved: scores from 1, swaps for pain only, a swap needs a signal, neutral style for the pain questions). Checked: 34 new frontend and 4 new backend tests; 49 deliberate breaks, all caught in the end (3 needed stronger tests, 1 was a needless argument, removed);
+  live at phone width with a made-up user: a swap, 9/10 pain with the signal cut, the stop message on both pages, the hold after reconnecting, and an edit with still one hold. No chat message. Not done live: a refused swap, and 4 to 8 pain on a set. Found on the way: the stop message was above the screen, so it now takes the focus.
 - Slice 4b, logging a workout (24 Dec; you approved: dumbbells typed per hand, starting without signal from an open page, targets kept the same day, no new sets while blocked). Checked: 93 new frontend tests; 65 deliberate breaks, all caught in the end (2 needed stronger tests);
   live at phone width with made-up users: a dumbbell, a slab, an lb and a bodyweight set, the signal cut in the middle, an edit offline, a reload, all sent once and in order, a delete, finish and summary, and a held workout. Not done live: a carry or plank, a refused start, two tabs. No chat message was sent.
   Found on the way: an edit would have dropped the set's pain report, so it is now sent again.
@@ -620,7 +624,8 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
 9. **The workout logger in the browser**, one slice each:
    - **Slice 4a, today's workout to read:** built 24 Dec (Built & Working).
    - **Slice 4b, start, log, finish:** built 24 Dec (Built & Working).
-   - **Slice 4c (next):** pain on a set, and swaps. **Slice 4d:** cardio, notes and the 1 to 10 effort. **Slice 4e:** opening the page with no signal (architecture change: ask first).
+   - **Slice 4c, pain on a set, and swaps:** built 24 Dec (Built & Working).
+   - **Slice 4d (next):** cardio, notes and the 1 to 10 effort. **Slice 4e:** opening the page with no signal (architecture change: ask first). Later: swaps for equipment or preference, adding and removing exercises.
    - **Slice 4e:** opening the page with no signal at all: an architecture change, so ask first.
    **After that:** onboarding with sign-up, and chat.
    The Week card with the weekly review and same-day Undo come later.
