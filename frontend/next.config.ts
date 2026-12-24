@@ -14,6 +14,8 @@ const config: NextConfig = {
         { key: "Referrer-Policy", value: "no-referrer" },
       ],
     },
+    // A newer service worker, or its off switch, must be seen at once.
+    { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }] },
   ],
 };
 

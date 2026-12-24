@@ -7,9 +7,10 @@ import { ExerciseList } from "../../components/ExerciseList";
 import { Shell } from "../../components/Shell";
 import { StopBox } from "../../components/StopBox";
 import { isKnown, TodayCard } from "../../components/TodayCard";
+import { Unchecked } from "../../components/Unchecked";
 import { WorkoutLogger } from "../../components/WorkoutLogger";
 import { WorkoutSummary } from "../../components/WorkoutSummary";
-import { localAt, unchecked as since } from "../../lib/day";
+import { localAt } from "../../lib/day";
 import { add, ALONE, forgetFinished, type LocalSession, newKey, newOp, read as readQueue, sync } from "../../lib/queue";
 import { liftOf, painLevel, shown } from "../../lib/sets";
 import { usePageQueue } from "../../lib/useQueue";
@@ -23,15 +24,15 @@ const OFFLINE = { saved: savedDay }; // the page works without signal
 /** Today's workout: start it, log its sets, finish it. Every change is saved on this device first (lib/queue.ts). */
 export default function WorkoutPage() {
   const page = useServer(readDay, OFFLINE);
-  const { data, checked, problem } = page;
+  const { data, unchecked, waiting } = page;
   return (
-    <Shell title="Workout" day={data && (problem === null || localAt(new Date(), data.tz).day === data.today.local_date) ? data.today.local_date : undefined} here="/workout" page={page}>
-      {data && <Day key={data.user} data={data} unchecked={problem === null ? null : checked} load={page.load} ended={page.ended} />}
+    <Shell title="Workout" day={data && (unchecked === null || localAt(new Date(), data.tz).day === data.today.local_date) ? data.today.local_date : undefined} here="/workout" page={page}>
+      {data && <Day key={data.user} data={data} unchecked={unchecked} waiting={waiting} load={page.load} ended={page.ended} />}
     </Shell>
   );
 }
 
-function Day({ data, unchecked, load, ended }: { data: WorkoutDay; unchecked: Date | null; load: () => Promise<void>; ended: (e: unknown, token: string) => boolean }) {
+function Day({ data, unchecked, waiting, load, ended }: { data: WorkoutDay; unchecked: Date | null; waiting: boolean; load: () => Promise<void>; ended: (e: unknown, token: string) => boolean }) {
   const { user, tz, today, summary, sent } = data;
   const queue = usePageQueue(user, sent, load, (sid) => sid !== ALONE);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +78,7 @@ function Day({ data, unchecked, load, ended }: { data: WorkoutDay; unchecked: Da
   const ready = known && !told && !view && !old && state === "ready";
   return (
     <div className={css.cards}>
-      {unchecked && <p role="status">{since(unchecked, tz)} {view && !told && blocked === null && "You can go on logging. "}Reloading this page needs a signal.</p>}
+      {unchecked && <Unchecked at={unchecked} tz={tz} waiting={waiting} goOn={view !== null && !told && blocked === null} />}
       {paused && !queue.ops.some((o) => o.stop && o.state !== "sent") && <StopBox stop={{ text: rules.stop_text, number: rules.emergency_number }} />}
       <Attention user={user} queue={queue} rules={rules} view={view} tz={tz} />
       {(view || !old) && <TodayCard today={top} />}

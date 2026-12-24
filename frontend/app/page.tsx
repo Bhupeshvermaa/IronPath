@@ -14,7 +14,7 @@ import { heardOfPause } from "../lib/copy";
 import { readSession } from "../lib/session";
 import { useNews } from "../lib/useQueue";
 import { useServer } from "../lib/useServer";
-import { readDay } from "../lib/workoutDay";
+import { readDay, savedDay } from "../lib/workoutDay";
 import css from "./page.module.css";
 
 export default function TodayPage() {
@@ -29,7 +29,8 @@ export default function TodayPage() {
     if (token) readDay(token).catch(() => {}); // saves today's workout, so it opens later without signal
   }, [data]);
   return (
-    <Shell title="Today" day={data?.local_date} here="/" page={page}>
+    <Shell title="Today" day={data?.local_date} here="/" page={page}
+      top={page.problem && savedDay() && <Link className={css.log} href="/workout">Open workout</Link>}>
       {data && (
         <div className={css.cards}>
           {data.cards.safety && <SafetyBanner safety={data.cards.safety} />}

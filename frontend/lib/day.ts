@@ -46,7 +46,7 @@ export const dayHref = (page: string, day: string, today: string) => (day === to
 export const foodHref = (day: string, today: string) => dayHref("/food", day, today);
 
 /** Said above what this device kept, with the day when that is not today. */
-export function unchecked(at: Date, tz: string): string {
+export function unchecked(at: Date, tz: string, waiting: boolean): string {
   const { day } = localAt(at, tz);
-  return `No signal: not checked since ${day === localAt(new Date(), tz).day ? "" : `${longDay(day)}, `}${clock(at.toISOString(), tz)}.`;
+  return `${waiting ? "No answer yet" : "No signal"}: not checked since ${day === localAt(new Date(), tz).day ? "" : `${longDay(day)}, `}${clock(at.toISOString(), tz)}.`;
 }

@@ -8,9 +8,12 @@ import { clearSession, leaveNotice, onSessionChange, readSession } from "./sessi
 const NO_ANSWER = "We couldn't reach Iron Path. Check your connection and try again.";
 const UNREADABLE = "This version of the app can't read the answer. Reload the page to get the newest one.";
 
+const SLOW_MS = 4000; // decided 25 Dec 2026: no answer by then, and what this device kept is shown meanwhile
+
 /** What a signed-in page shows from the server: loaded at once, again on coming back to the tab (unless once: a form keeps
  *  what is being written), and gone when a load fails or the sign-in ends. saved: the copy this
- *  device keeps. With it, no answer leaves what was read last on screen, or shows the copy, with problem set and checked saying when that was.
+ *  device keeps. With it, no answer leaves what was read last on screen, or shows the copy (after SLOW_MS also while still waiting);
+ *  unchecked then says when that was read, else it is null.
  *  read and saved must stay the same functions. */
 export function useServer<T>(read: (token: string) => Promise<T>, { once = false, saved }: { once?: boolean; saved?: () => { data: T; at: Date } | null } = {}) {
   const keep = saved !== undefined;
@@ -18,6 +21,7 @@ export function useServer<T>(read: (token: string) => Promise<T>, { once = false
   const [data, setData] = useState<T | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [checked, setChecked] = useState<Date | null>(null);
+  const [waiting, setWaiting] = useState(false); // the copy is on screen, and the answer may still come
   const [leaving, setLeaving] = useState(false);
   const shown = useRef(false); // something is on screen
   shown.current = data !== null;
@@ -40,6 +44,16 @@ export function useServer<T>(read: (token: string) => Promise<T>, { once = false
       router.replace("/signin");
       return;
     }
+    const showCopy = () => {
+      const copy = shown.current ? null : saved?.();
+      if (!copy) return false;
+      setData(copy.data);
+      setChecked(copy.at);
+      return true;
+    };
+    const slow = setTimeout(() => {
+      if (mine === latest.current && showCopy()) setWaiting(true);
+    }, SLOW_MS);
     try {
       const got = await read(session.token);
       if (mine !== latest.current) return;
@@ -50,12 +64,11 @@ export function useServer<T>(read: (token: string) => Promise<T>, { once = false
       if (mine !== latest.current) return;
       const silent = e instanceof ApiError && (e.status === 0 || e.status >= 500);
       if (!saved || !silent) setData(null); // old figures are never left on screen as if they were today's
-      else if (!shown.current) {
-        const copy = saved();
-        setData(copy?.data ?? null);
-        setChecked(copy?.at ?? null);
-      }
+      else showCopy();
       if (!ended(e, session.token)) setProblem(e instanceof UnreadableAnswer ? UNREADABLE : NO_ANSWER);
+    } finally {
+      clearTimeout(slow);
+      if (mine === latest.current) setWaiting(false);
     }
   }, [read, router, ended, saved]);
 
@@ -106,5 +119,6 @@ export function useServer<T>(read: (token: string) => Promise<T>, { once = false
     setData(null);
     setProblem(null);
   };
-  return { data, problem, checked, clear, load: () => newest.current(), retry, ended, signOut, leaving };
+  const unchecked = problem !== null || waiting ? checked : null;
+  return { data, problem, unchecked, waiting, clear, load: () => newest.current(), retry, ended, signOut, leaving };
 }

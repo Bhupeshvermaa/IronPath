@@ -185,7 +185,8 @@ describe("while training is paused", () => {
     reload();
     await screen.findByText("Training is paused, says the server.");
     tap("OK");
-    expect(text()).not.toContain("says the server");
+    await waitFor(() => expect(text()).not.toContain("says the server")); // on a busy machine the page may hear of it a moment later
+    expect(read("u1").said).toEqual([]);
     expect(text()).toContain("Training is paused");
   });
   test("a block this version doesn't know is a pause too", async () => {

@@ -1,5 +1,5 @@
 // Slice 4e-1: today's workout, kept on this device for when there is no signal.
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import TodayPage from "../app/page";
 import CardioPage from "../app/workout/cardio/page";
@@ -144,6 +144,99 @@ describe("opening it without signal", () => {
     render(<TodayPage />);
     await screen.findByRole("alert");
     expect(text()).not.toMatch(/Full body B|kcal/);
+  });
+});
+
+describe("a slow answer, and a page that is kept", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  /** The server answers only when told to. */
+  function slow(w: Workout) {
+    let go = () => {};
+    const wait = new Promise<void>((r) => (go = r));
+    server({ "GET /me": async () => { await wait; return { user_id: "u1", timezone: "Asia/Kolkata" }; }, "GET /workouts/today": w });
+    return () => go();
+  }
+  const after = async (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date("2026-12-24T02:10:00Z") });
+  });
+  test("after 4 seconds the copy, said to be unchecked; then the answer takes its place", async () => {
+    await gone();
+    const go = slow(paused());
+    render(<WorkoutPage />);
+    await after(3900);
+    expect(text()).toContain("Loading");
+    await after(200);
+    expect(text()).toContain("No answer yet: not checked since 7:40 am.");
+    expect(text()).toContain("17.5 kg, 3 sets of 8 to 12 reps");
+    go();
+    await after(10);
+    expect(text()).toContain("Training is paused");
+    expect(text()).not.toMatch(/No answer yet|17\.5 kg/);
+  });
+  test("still no answer in the end: no signal, and the copy stays", async () => {
+    await gone();
+    vi.stubGlobal("fetch", vi.fn(() => new Promise((_, fail) => setTimeout(() => fail(new Error("timeout")), 15_000))));
+    render(<WorkoutPage />);
+    await after(4100);
+    expect(text()).toContain("No answer yet");
+    await after(11_000);
+    expect(text()).toContain("No signal: not checked since 7:40 am.");
+    expect(text()).not.toContain("No answer yet");
+    expect(start()).toBeTruthy();
+  });
+  test("a quick answer: the copy never shows, also later", async () => {
+    await gone();
+    const go = slow(paused());
+    render(<WorkoutPage />);
+    go();
+    await after(5000);
+    expect(text()).toContain("Training is paused");
+    expect(text()).not.toContain("No answer yet");
+  });
+  test("no copy: it goes on loading", async () => {
+    slow(ready());
+    render(<WorkoutPage />);
+    await after(5000);
+    expect(text()).toContain("Loading");
+  });
+  test("a page already showing the server's answer isn't called unchecked while it is asked again", async () => {
+    fakeApi(ready());
+    render(<WorkoutPage />);
+    await after(10);
+    slow(ready());
+    fireEvent(document, new Event("visibilitychange"));
+    await after(5000);
+    expect(text()).not.toContain("No answer yet");
+    expect(start()).toBeTruthy();
+  });
+  test.each([[true, false], [false, true]])("pages kept: %s; a reload needs a signal: %s", async (kept, said) => {
+    await gone();
+    vi.stubGlobal("caches", { match: async () => (kept ? new Response("ok") : undefined) });
+    Object.defineProperty(navigator, "serviceWorker", { value: { controller: {} }, configurable: true });
+    render(<WorkoutPage />);
+    await after(10);
+    Reflect.deleteProperty(navigator, "serviceWorker");
+    expect(text()).toContain("No signal");
+    expect(text().includes("Reloading this page needs a signal")).toBe(said);
+  });
+  test("Today without signal links to the workout only when one is saved, and never beside figures", async () => {
+    const link = () => screen.queryByRole("link", { name: "Open workout" });
+    const s = fakeApi(ready());
+    s.offline = true;
+    render(<TodayPage />);
+    await after(10);
+    expect(link()).toBeNull();
+    cleanup();
+    await gone();
+    render(<TodayPage />);
+    await after(10);
+    expect(link()!.getAttribute("href")).toBe("/workout");
+    cleanup();
+    server({ "GET /dashboard": board(), "GET /workouts/today": ready() });
+    render(<TodayPage />);
+    await after(10);
+    expect(link()).toBeNull();
   });
 });
 

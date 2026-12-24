@@ -1,19 +1,19 @@
 # Iron Path — build state
 
-Last checked: 25 Dec 2026, 1:50 am, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
+Last checked: 25 Dec 2026, 2:20 am, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
 Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 ## Resume here (updated 25 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then show the plan for slice 4e-2 (a small service worker of our own that keeps the Today, Workout, Cardio and Sign in pages on the device; details under Next Up) and wait for my "Build it" before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then ask me which comes next, onboarding with sign-up or chat in the browser (both are needed before real testers), write the plan for its smallest slice, and wait for my "Build it" before writing any code.
 
-**Where we stopped.** Slice 4e-1 is built: today's workout is kept on the device. Frontend only. 607 frontend tests; types and build are clean. The backend is unchanged since its last full run (3408 tests, 24 Dec).
-Checked live with a made-up user. Dev database on migration 0031, prompt 1.26, rules 1.57.0. Slice 4e-2 (a service worker that keeps the pages) is planned and approved in outline, not built.
+**Where we stopped.** Slice 4e-2 is built: Today, Workout, Cardio and Sign in reload with no signal. Frontend only. 654 frontend tests; types and build are clean. The backend is unchanged since its last full run (3408 tests, 24 Dec).
+Checked live in Chrome with a made-up user, not in Safari. Dev database on migration 0031, prompt 1.26, rules 1.57.0. The workout logger (slices 4a to 4e) is complete in the browser; onboarding with sign-up, and chat, have no plan yet.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes: none.** Slices 4b, 4c, 4d, 4d-2 and 4e-1 are committed on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
+**Uncommitted changes: none.** Slices 4b, 4c, 4d, 4d-2, 4e-1 and 4e-2 are committed on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
 on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still gives older frontend counts, so take `main`'s when it is merged.
 
 **Files of the Today cards**
@@ -24,8 +24,8 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
 **Files of the workout page**
 - `/Users/bhupesh/Downloads/ironpath/frontend/app/workout/page.tsx`: what may be shown, Start. `/Users/bhupesh/Downloads/ironpath/frontend/components/`: `ExerciseList`, `WorkoutLogger` (sets, finish, stop), `SetForm`, `PainFields` (the pain questions), `StopBox` (the stop message), `SwapPicker`, `Attention` (a refused change), `WorkoutSummary`, `CardioForm`, `CardioList`, `NoteCard`, `Messages` (what the server said to a note, on every page).
 - `/Users/bhupesh/Downloads/ironpath/frontend/app/workout/cardio/page.tsx`: cardio outside a workout. Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/cardioPage.test.tsx`.
-- `/Users/bhupesh/Downloads/ironpath/frontend/lib/queue.ts`: the changes saved on the device and their sending. `lib/useQueue.ts`: when they are sent. `lib/sets.ts`: what is typed, said and shown. `lib/cardio.ts`: the same for cardio. `lib/copy.ts` and `lib/workoutDay.ts`: the copy of today's workout for when there is no signal. `lib/useServer.ts` (`saved`), `lib/api.ts` (`me`, `workout`, `finished`, `sendOp`).
-- Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/queue.test.ts`, `sets.test.ts`, `logger.test.tsx`, `workout.test.tsx`, `cardio.test.ts`, `notes.test.tsx`, `savedDay.test.tsx`; `fakeApi.ts` is a small stand-in for the workout API.
+- `/Users/bhupesh/Downloads/ironpath/frontend/lib/queue.ts`: the changes saved on the device and their sending. `lib/useQueue.ts`: when they are sent. `lib/sets.ts`: what is typed, said and shown. `lib/cardio.ts`: the same for cardio. `lib/copy.ts` and `lib/workoutDay.ts`: the copy of today's workout for when there is no signal. `public/sw.js`, `public/sw-off.js`, `lib/keepPages.ts`: the pages kept on the device, and the off switch. `lib/useServer.ts` (`saved`), `lib/api.ts` (`me`, `workout`, `finished`, `sendOp`).
+- Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/queue.test.ts`, `sets.test.ts`, `logger.test.tsx`, `workout.test.tsx`, `cardio.test.ts`, `notes.test.tsx`, `savedDay.test.tsx`, `sw.test.ts`; `fakeApi.ts` is a small stand-in for the workout API.
 - The sentences: `effort` and `last_time` in `/Users/bhupesh/Downloads/ironpath/backend/app/domain/coach_note.py`, `reason_words` in `/Users/bhupesh/Downloads/ironpath/backend/app/api/workout_targets.py`.
 
 **Files of the browser Meal Logger**
@@ -62,7 +62,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Frontend (not running when we stopped), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
   First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
-- Frontend checks, from `frontend/`: `npm test` (expect 607), `npm run typecheck`, `npm run build`.
+- Frontend checks, from `frontend/`: `npm test` (expect 654), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
   TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3408) and `.venv/bin/python -m pyflakes app tests`.
@@ -71,8 +71,10 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
 - **Pain logged on a set never has a swap** (found 24 Dec, needs your decision and the physiotherapist's): the set's pain takes out the exercise's whole movement, and a swap keeps the movement (spec §1A), so the page says to leave it out (0 of 85 exercises and levels have one).
   Swaps do work for pain told by body part (chat, cardio): then 1 to 12 exercises per region have one. Offering another movement would be a rule change.
 - **A pause can't be lifted in the browser**: the confirm card is in chat, so until the chat slice it needs the dev chat page. Chat must be in the browser before real testers.
-- **A page can't be reloaded without signal** (slice 4e-2), and a link opens only a page Next.js preloaded, which it keeps for 5 minutes: any other link gives the browser's own error page. What was logged is safe and shows again with signal.
-- **With a weak signal that never answers, the saved workout shows only after up to 15 seconds** (the request's time limit). To settle in 4e-2.
+- **Without signal only Today, Workout, Cardio and Sign in open.** Food, Sleep and the rest give the browser's own error page; so does everything before the app was opened once with signal.
+- **With a weak signal that never answers, a reload shows the saved workout after about 7 seconds** (3 for the page, 4 for the data).
+- **Offline opening is not tested in Safari or on an iPhone.** Safari can also delete saved data, unsent sets included, after about 7 days of use without a visit.
+- **Switching the offline pages off** (if they ever serve something wrong): `cd /Users/bhupesh/Downloads/ironpath/frontend && cp public/sw-off.js public/sw.js`, then publish. Each browser drops them the next time it opens the app with signal. `git checkout public/sw.js` undoes it.
 - **Changing a red pain to another red one (9 to 10, or the other side) adds a second hold**: lifting both takes two cards. Safe side. The same pain sent again adds none (fixed 24 Dec).
 - **Unsent changes stay on the device after signing out**, readable by anyone using that browser: sets, cardio, the words of an unsent note, and the server's answer to a note until OK. They are sent and shown only for the same person.
 - **Effort written in a note beside a body part pauses training** ("shoulder day, 9/10 effort"): the 9-or-10 rule reads it as pain. The note's hint points to the effort field.
@@ -449,6 +451,10 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
   live in the browser at phone width: a session with kg, two dumbbells, lb, a slab and a plank, opened by keyboard, and no targets on a tired day. No chat message was sent.
 - Slice 4c, pain on a set and swaps (24 Dec; you approved: scores from 1, swaps for pain only, a swap needs a signal, neutral style for the pain questions). Checked: 34 new frontend and 4 new backend tests; 49 deliberate breaks, all caught in the end (3 needed stronger tests, 1 was a needless argument, removed);
   live at phone width with a made-up user: a swap, 9/10 pain with the signal cut, the stop message on both pages, the hold after reconnecting, and an edit with still one hold. No chat message. Not done live: a refused swap, and 4 to 8 pain on a set. Found on the way: the stop message was above the screen, so it now takes the focus.
+- Slice 4e-2, pages that reload with no signal (25 Dec; you approved: 3 seconds before a kept page, 4 before the saved workout, a new version from the next page load). Our own service worker, no package, frontend only.
+  654 frontend tests; 57 deliberate breaks, all caught in the end but one that changes nothing the user can see (a guard for a page already closed). Checked live on the built app in Google Chrome with a throwaway profile (the built-in browser blocks service workers): both servers off, Workout opened in 0.1 s, was started, a set logged,
+  reloaded, on to Cardio and back; Today linked to the workout and showed no figures; with signal the set was stored once; servers that hang: the saved workout after 7 seconds (3 for the page, 4 for the data); a new version took over whole; the off switch removed it in under 3 seconds. No chat message.
+  **Not checked in Safari**: no iPhone Simulator on this Mac (needs Xcode).
 - Slice 4e-1, today's workout kept on the device (25 Dec; you approved: our own small service worker later, saving also when Today opens, notes kept in the copy, Food and Sleep not included). Frontend only, no new package.
   607 frontend tests; 44 deliberate breaks, all caught in the end (8 needed new tests). Checked live on the built app at phone width with one made-up user: only Today opened, then both servers off: the workout opened with its targets, was started and got a set; once the signal was back both were sent once;
   a chest-pain note on the cardio page, then no signal: the workout page showed the pause and no targets, and Today showed the warning. Signing out removed the copy. No chat message and no model call. Not done live: the next day, a full device, two tabs.
@@ -647,7 +653,7 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
    - **Slice 4d, cardio, notes and the 1 to 10 effort:** built 24 Dec (Built & Working).
    - **Slice 4d-2, cardio outside a workout:** built 25 Dec (Built & Working).
    - **Slice 4e-1, today's workout kept on the device:** built 25 Dec (Built & Working).
-   - **Slice 4e-2 (next):** a service worker of our own (no package) that keeps four empty pages and their code: Today, Workout, Cardio, Sign in. Network first, the kept page after about 3 seconds; a page and its code as one set, so versions never mix; it never touches API answers; a tested "off switch" version; only in the built app. Today without signal links to the workout. A home-screen icon is a later slice (needs approved artwork). Later: swaps for equipment or preference, adding and removing exercises.
+   - **Slice 4e-2, pages that reload with no signal:** built 25 Dec (Built & Working). A home-screen icon is a later slice (needs approved artwork). Later: swaps for equipment or preference, adding and removing exercises.
    **After that:** onboarding with sign-up, and chat.
    The Week card with the weekly review and same-day Undo come later.
 

@@ -337,7 +337,10 @@ guarantees.
   The support message is said for each entry, never counted as a workout's one time. `weekly_load` is not shown: a walk told in chat and logged here counts twice. A row in `cardioPage.test.tsx` for every change.
 - **Today's workout is kept on the device in one copy** (decided 25 Dec; `lib/copy.ts`, `lib/workoutDay.ts`, `localStorage` key `ironpath.workout`, slice 4e-1). Today, `/workout` and `/workout/cardio` save it through `readDay()`; the last two show it through `useServer`'s `saved`, only when the server gives no answer, with the time it was checked. Same day only for the plan, targets and Start.
   A pause always wins: a red note, a `notice`, a refusal with a blocked code, a blocked dashboard or an unreadable answer drops the copy, and an answer asked for before that is never saved again (`heardOfPause`, the mark with `page: null`). A change leaves the queue only after the copy is saved. Signing in, signing out or an ended sign-in removes it; the queue stays.
-  It holds the user's notes (an edit without its note would lose it), never a token. It is checked like an answer when read (`isWorkout`, `isWeek`, `isFinished`). A page the browser has not loaded, or a reload, still needs a signal until slice 4e-2. A row in `savedDay.test.tsx` for every change.
+  It holds the user's notes (an edit without its note would lose it), never a token. It is checked like an answer when read (`isWorkout`, `isWeek`, `isFinished`). After 4 seconds with no answer it is shown meanwhile ("No answer yet", `SLOW_MS`). A row in `savedDay.test.tsx` for every change.
+- **A service worker of our own keeps four pages** (decided 25 Dec; `frontend/public/sw.js`, `lib/keepPages.ts`, slice 4e-2, no package): Today, Workout, Cardio and Sign in with their code, so they reload without signal. It must never touch or keep an API answer or any other page. Network first, the kept page after 3 seconds.
+  A set is kept only whole (its `ironpath-pages-done` mark) and only when it is our page, never a Wi-Fi login page; a new version is shown from the next page load; two sets stay. It runs only in the built app; `npm run dev` removes it. Off switch: publish `sw-off.js` under the name `sw.js`. A page added to `PAGES` must hold no user data in its HTML.
+  The built-in browser blocks service workers: check them in Chrome. A row in `sw.test.ts` for every change.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -394,7 +397,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 607), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 654), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)
@@ -443,7 +446,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (loading the pages themselves with no signal, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until
