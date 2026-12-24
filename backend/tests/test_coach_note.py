@@ -90,6 +90,37 @@ def test_a_next_target_as_one_line(t, hands, per_side, line):
     assert cn.target(t, hands=hands, per_side=per_side) == line
 
 
+def one(n=10, kg=None, **kw):
+    return {"load": kg, "load_unit": "kg" if kg else None, "stack_slab": None, "reps": n, "duration_seconds": None, "completed": True, **kw}
+
+
+def held(n, kg=None):
+    return one(None, kg, duration_seconds=n)
+
+
+@pytest.mark.parametrize("sets, hands, per_side, said", [
+    ([one(15, 40.0)] * 3, 2, False, "40 kg in total, 20 kg in each hand for 15, 15 and 15 reps"),
+    ([one(12, 60.0), one(10, 60.0), one(8, 62.5)], 1, False, "60 kg for 12 and 10 reps; 62.5 kg for 8 reps"),
+    ([one(12, 60.0), one(8, 62.5), one(10, 60.0)], 1, False, "60 kg for 12 reps; 62.5 kg for 8 reps; 60 kg for 10 reps"),
+    ([one(12, 100.0, load_unit="lb")], 1, False, "100 lb (45.4 kg) for 12 reps"),
+    ([one(12, load_unit="slab", stack_slab=6), one(9, load_unit="slab", stack_slab=7)], 1, False, "slab 6 for 12 reps; slab 7 for 9 reps"),
+    ([one(9), one(1)], 1, False, "9 and 1 rep"), ([one(12), one(11)], 1, True, "12 and 11 reps on each side"),
+    ([held(40), held(35)], 1, False, "40 and 35 seconds"), ([held(40, 32.0)], 2, False, "32 kg in total, 16 kg in each hand for 40 seconds"),
+    ([one(12, 60.0), one(0, 60.0, completed=False)], 1, False, "60 kg for 12 reps")])
+def test_last_time_in_one_line(sets, hands, per_side, said):
+    assert cn.last_time(date(2026, 12, 21), sets, hands=hands, per_side=per_side) == f"Last time, Monday 21 December: {said}."
+
+
+def test_no_completed_set_says_nothing_about_last_time():
+    assert cn.last_time(date(2026, 12, 21), [one(3, completed=False)], hands=1, per_side=False) is None
+
+
+def test_how_hard_a_set_may_be():
+    assert cn.effort(aim()) == "Stop each set with about 2 reps left in you."
+    assert cn.effort(aim(target_rir=1)) == "Stop each set with about 1 rep left in you."
+    assert cn.effort(aim(target_seconds=20)) is None and cn.effort(aim(target_rir=None)) is None
+
+
 # ---------- which note is sent ----------
 async def note(u):
     return (await u.get("/api/v1/dashboard"))["cards"]["coach_note"]

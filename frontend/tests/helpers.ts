@@ -1,6 +1,6 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
-import type { Coach, CountedDay, CountedFood, Dashboard, DayFood, FoodSearch, LogItem, LogMeal, Progress, Readiness, Today } from "../lib/types";
+import type { Coach, CountedDay, CountedFood, Dashboard, DayFood, FoodSearch, LogItem, LogMeal, Progress, Next, OpenExercise, PlannedExercise, Readiness, Today, Workout } from "../lib/types";
 
 export const SESSION = { token: "tok-1", expires_at: "2999-01-01T00:00:00Z" };
 export const router = { replace: vi.fn(), push: vi.fn() };
@@ -63,6 +63,24 @@ export const coach = (over: Partial<NonNullable<Coach["note"]>> = {}): Coach => 
 
 export const board = (cards: Partial<Dashboard["cards"]> = {}): Dashboard => ({
   local_date: "2026-12-23", cards: { safety: null, readiness: ready({ sleep_hours: 7.5 }), today: today(), coach_note: { state: "empty", note: null }, food: food(), progress: { weight: weight(), waist: WAIST }, ...cards },
+});
+
+// ---------- today's workout ----------
+export const next = (over: Partial<Next> = {}): Next => ({
+  decision: "progress", text: "17.5 kg, 3 sets of 8 to 12 reps", words: ["You reached the top of the range, so the weight goes up a step."],
+  effort: "Stop each set with about 2 reps left in you.", ...over,
+});
+export const planned = (name: string, over: Partial<PlannedExercise> = {}): PlannedExercise => ({
+  plan_exercise_id: name, name, rest_seconds: 90, next: next(), last_time: { text: "Last time, Monday 21 December: 16 kg for 12, 12 and 12 reps." }, ...over,
+});
+export const opened = (name: string, sets: number, over: Partial<OpenExercise> = {}): OpenExercise => {
+  const p = planned(name);
+  return { id: name, exercise: { name }, target: { rest_seconds: 90 }, next: p.next, last_time: p.last_time, sets: Array(sets).fill({}), ...over };
+};
+export const workout = (over: Partial<Workout> = {}): Workout => ({
+  local_date: "2026-12-23", state: "ready", blocked: null, notes: [], open_session: null,
+  planned: { name: "Full body B", est_minutes: 38, exercises: [planned("Goblet squat"), planned("Plank", {
+    next: next({ text: "2 sets of 20 seconds", words: [], effort: null }), last_time: null, rest_seconds: 60 })] }, ...over,
 });
 
 // ---------- meals ----------

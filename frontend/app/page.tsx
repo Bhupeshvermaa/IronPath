@@ -21,7 +21,7 @@ export default function TodayPage() {
         <div className={css.cards}>
           {data.cards.safety && <SafetyBanner safety={data.cards.safety} />}
           <ReadinessCard readiness={data.cards.readiness} />
-          <TodayCard today={data.cards.today} />
+          <TodayCard today={data.cards.today} href="/workout" />
           <CoachNoteCard coach={data.cards.coach_note} />
           <FoodCard food={data.cards.food} href="/food" />
           <ProgressCard progress={data.cards.progress} today={data.local_date} />

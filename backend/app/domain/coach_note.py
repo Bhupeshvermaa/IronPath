@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
+from itertools import groupby
 from typing import Any
 
 from .training import KG_PER_LB
@@ -83,3 +84,27 @@ def target(t: dict[str, Any], *, hands: int, per_side: bool) -> str:
     else:
         each = _count(high, "rep") if low == high else f"{low} to {high} reps"
     return ", ".join([*parts, f"{_count(t['sets'], 'set')} of {each}{' on each side' if per_side else ''}"])
+
+
+def effort(t: dict[str, Any]) -> str | None:
+    """How hard a set may be. Nothing for an exercise held for time: it has no reps to leave."""
+    if t["target_seconds"] is not None or t["target_rir"] is None:
+        return None
+    return f"Stop each set with about {_count(t['target_rir'], 'rep')} left in you."
+
+
+def last_time(day: date, sets: list[dict[str, Any]], *, hands: int, per_side: bool) -> str | None:
+    """The completed sets of the last comparable session (workout_routes._set_view) in one line; sets with the same weight
+    are said together. None when no set was completed."""
+    done = [s for s in sets if s["completed"]]
+    parts = []
+    for (unit, load, slab), same in groupby(done, key=lambda s: (s["load_unit"], s["load"], s["stack_slab"])):
+        group = list(same)
+        timed = group[0]["duration_seconds"] is not None
+        n = [s["duration_seconds"] if timed else s["reps"] for s in group]
+        said = " and ".join(x for x in (", ".join(f"{i}" for i in n[:-1]), _count(n[-1], "second" if timed else "rep")) if x)
+        weight = _weight(slab if unit == "slab" else load, unit, hands) if unit else None
+        parts.append((f"{weight} for " if weight else "") + said)
+    if not parts:
+        return None
+    return f"Last time, {day:%A} {day.day} {day:%B}: {'; '.join(parts)}{' on each side' if per_side else ''}."

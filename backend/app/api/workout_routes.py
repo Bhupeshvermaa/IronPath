@@ -28,7 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..db import user_tx
-from ..domain import eating, health, library, safety, training
+from ..domain import coach_note, eating, health, library, safety, training
 from ..domain import plan as planner
 from ..pipeline import compose
 from ..pipeline.orchestrator import Deps
@@ -130,15 +130,15 @@ def _set_view(s: Any) -> dict[str, Any]:
             "duration_seconds": s["duration_seconds"], "rir": s["rir"], "completed": s["completed"], "pain": pain}
 
 
-async def _last_time(conn, user: UUID, exercise_id: UUID, planned: set[UUID], plan_session_id: UUID | None, day: date,
+async def _last_time(conn, user: UUID, e: Any, planned: set[UUID], plan_session_id: UUID | None, day: date,
                      tz: str, before: UUID | None = None) -> dict[str, Any] | None:
     """The newest completed session with this exercise that is comparable (training.is_comparable). Abandoned ones never
-    count."""
+    count. e: the exercise, a row with library_key and implement_count."""
     rows = await conn.fetch(
         "SELECT ws.id, ws.plan_session_id, (ws.started_at AT TIME ZONE $4)::date AS day, se.id AS se_id FROM workout_sessions ws "
         "JOIN session_exercises se ON se.session_id = ws.id AND se.voided_at IS NULL AND se.exercise_id = $2 "
         "WHERE ws.user_id = $1 AND ws.status = 'completed' AND ws.voided_at IS NULL AND ws.id IS DISTINCT FROM $3 "
-        "ORDER BY ws.started_at DESC LIMIT 20", user, exercise_id, before, tz)
+        "ORDER BY ws.started_at DESC LIMIT 20", user, e["exercise_id"], before, tz)
     for r in rows:
         others = {x["exercise_id"] for x in await conn.fetch(
             "SELECT exercise_id FROM session_exercises WHERE session_id = $1 AND voided_at IS NULL", r["id"])}
@@ -148,7 +148,10 @@ async def _last_time(conn, user: UUID, exercise_id: UUID, planned: set[UUID], pl
         sets = await conn.fetch("SELECT * FROM exercise_sets WHERE session_exercise_id = $1 AND voided_at IS NULL "
                                 "AND NOT is_warmup ORDER BY set_index", r["se_id"])
         if sets:
-            return {"session_id": str(r["id"]), "date": r["day"].isoformat(), "sets": [_set_view(s) for s in sets]}
+            shown = [_set_view(s) for s in sets]
+            return {"session_id": str(r["id"]), "date": r["day"].isoformat(), "sets": shown,
+                    "text": coach_note.last_time(r["day"], shown, hands=e["implement_count"] or 1,
+                                                 per_side=e["library_key"] in planner.PER_SIDE)}
     return None
 
 
@@ -197,7 +200,7 @@ async def _session_view(conn, user: UUID, session_id: UUID, tz: str, cipher: Any
                            "next": await targets.next_target(conn, user, ctx, e, planned, ws["plan_session_id"], day, tz,
                                                              before=ws["id"]) if ctx and e["plan_exercise_id"] else None,
                            "sets": [_set_view(s) for s in sets.get(e["id"], [])],
-                           "last_time": await _last_time(conn, user, e["exercise_id"], planned, ws["plan_session_id"], day, tz,
+                           "last_time": await _last_time(conn, user, e, planned, ws["plan_session_id"], day, tz,
                                                          before=ws["id"])}
                           for e in exercises]}
 
@@ -225,7 +228,7 @@ async def today(user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> 
             out["planned"] = {
                 "plan_session_id": ps["id"], "name": ps["name"], "est_minutes": ps["est_minutes"],
                 "exercises": [{**_target(i), "last_time": await _last_time(
-                    conn, user, i["exercise_id"], planned, UUID(ps["id"]), t.day, t.tz),
+                    conn, user, i, planned, UUID(ps["id"]), t.day, t.tz),
                                "next": await targets.next_target(conn, user, ctx, i, planned, UUID(ps["id"]), t.day, t.tz)}
                               for i in items]}
         return out

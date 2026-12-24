@@ -51,14 +51,20 @@ TIME_WORDS = _NOTHING_UP | {
     "RIR_NOT_LOGGED": "You reached the full time in every set twice, so the time goes up.",
     "ADD_ONE_REP_WEAKEST_SET": "Same time: aim for all of it in every set.",
 }
+TOPPED = "You reached the top of the range: aim for the same again."
 AT_CEILING = "You reached the most this exercise asks for, so the target stays."
 
 
-def reason_words(codes: tuple[str, ...], load_type: str, weighted: bool) -> list[str]:
-    """The reasons in words that are true for this kind of exercise. A code with no words says nothing."""
+def reason_words(codes: tuple[str, ...], load_type: str, weighted: bool, tired: bool = False, topped: bool = False) -> list[str]:
+    """The reasons in words that are true for this kind of exercise. A code with no words says nothing. tired: on a day that is
+    not green nobody is asked for one more rep, nor is anyone who reached the top in every set (topped)."""
+    if tired:
+        codes = tuple("READINESS_NOT_GREEN" if c == "ADD_ONE_REP_WEAKEST_SET" else c for c in codes)
     if "NEXT_VARIATION" in codes:
         return [AT_CEILING]
     words = REASON_WORDS
+    if topped and "ADD_ONE_REP_WEAKEST_SET" in codes:
+        return [TOPPED]
     if load_type != "external":
         words = TIME_WORDS if load_type == "timed" else REP_WORDS
         if "NO_HISTORY" not in words:
@@ -155,7 +161,7 @@ async def next_target(conn, user: UUID, ctx: Context, item: Any, planned: set[UU
     if item["exercise_id"] not in ctx.allowed:
         return {"kind": "REC", "decision": "swap", "reasons": ["PAIN_SWAP"], "words": [
             "This exercise doesn't suit your pain right now: swap it."],
-            "text": "doesn't suit your pain right now, so swap it", "based_on": []}
+            "text": "doesn't suit your pain right now, so swap it", "effort": None, "based_on": []}
     history, based_on, unit = await _history(conn, user, item["exercise_id"], planned, plan_session_id, day, tz, before)
     plan = training.Target(
         load_type=item["load_type"], sets=item["sets"], rep_low=item["rep_low"], rep_high=item["rep_high"],
@@ -169,10 +175,12 @@ async def next_target(conn, user: UUID, ctx: Context, item: Any, planned: set[UU
     if t.set_loads is not None:
         shown_sets = [round(x / training.KG_PER_LB, 1) if t.load_unit == "lb" else x for x in t.set_loads]
     out = {"kind": "REC", "decision": p.decision.value, "reasons": list(p.reason_codes),
-           "words": reason_words(p.reason_codes, t.load_type, t.load_mode is not None),
+           "words": reason_words(p.reason_codes, t.load_type, t.load_mode is not None, ctx.readiness is not Readiness.GREEN,
+                                 bool(history) and training.topped(t, history[-1])),
            "sets": t.sets, "rep_low": t.rep_low, "rep_high": t.rep_high, "target_seconds": t.target_seconds,
            "target_rir": t.target_rir, **_shown(t), "set_loads": shown_sets, "based_on": [str(i) for i in based_on]}
-    return {**out, "text": coach_note.target(out, hands=t.implements, per_side=item["library_key"] in planner.PER_SIDE)}
+    return {**out, "text": coach_note.target(out, hands=t.implements, per_side=item["library_key"] in planner.PER_SIDE),
+            "effort": coach_note.effort(out)}
 
 
 # ---------- the review of a finished session ----------

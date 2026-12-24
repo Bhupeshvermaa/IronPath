@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Today } from "../lib/types";
 import css from "./card.module.css";
 import { UpdateNeeded } from "./UpdateNeeded";
@@ -16,10 +17,16 @@ const BLOCKED: Record<string, string> = {
   no_safe_exercises: "No safe exercises to suggest",
 };
 
-export function TodayCard({ today }: { today: Today }) {
-  const { state, blocked, planned, notes } = today;
+/** False for a day this version does not know: then nothing of it is shown. */
+export function isKnown({ state, blocked, planned }: Pick<Today, "state" | "blocked"> & { planned: unknown }): boolean {
   const known = state === "ready" ? planned !== null && blocked === null : Object.hasOwn(HEADLINE, state) || state === blocked;
-  if (!known || (blocked !== null && !Object.hasOwn(BLOCKED, blocked))) return <UpdateNeeded title={TITLE} />;
+  return known && (blocked === null || Object.hasOwn(BLOCKED, blocked));
+}
+
+/** href: the page with the exercises, linked only while there is a session to show. */
+export function TodayCard({ today, href }: { today: Pick<Today, "state" | "blocked" | "planned" | "notes">; href?: string }) {
+  const { state, blocked, planned, notes } = today;
+  if (!isKnown(today)) return <UpdateNeeded title={TITLE} />;
   const session = blocked === null ? planned : null; // a blocked day never shows a session, whatever came with it
   const size = session && [
     session.est_minutes !== null && `${session.est_minutes} min`,
@@ -34,6 +41,7 @@ export function TodayCard({ today }: { today: Today }) {
       {notes.map((n) => (
         <p key={n} className={css.note}>{n}</p>
       ))}
+      {href && (state === "ready" || state === "in_progress") && <Link className={css.open} href={href}>See the exercises</Link>}
     </section>
   );
 }

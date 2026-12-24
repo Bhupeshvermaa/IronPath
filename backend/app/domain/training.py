@@ -137,6 +137,12 @@ def _hit_top(target: Target, s: SessionLog, need_rir: bool) -> bool:
     return ok_reps and all(x.rir is not None and x.rir >= target.target_rir for x in w[: target.sets])
 
 
+def topped(target: Target, s: SessionLog) -> bool:
+    """Every set reached the top of the range at the target's weight. For the wording only: whether that earns a step is
+    next_targets' decision (some levels need it twice)."""
+    return target.load_type != "timed" and _hit_top(target, s, need_rir=False) and _at_target_load(target, s.working[: target.sets])
+
+
 def next_targets(target: Target, history: list[SessionLog], experience: str,
                  readiness: Readiness, in_deficit: bool) -> Progression:
     """`history` is comparable sessions for this exercise, newest first."""

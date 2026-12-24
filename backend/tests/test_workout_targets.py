@@ -2,7 +2,7 @@
 review stored at finish, and what today's state does to both. No model is called."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timedelta
 from uuid import UUID
 
 import asyncpg
@@ -156,6 +156,35 @@ def test_the_reason_is_true_for_the_kind_of_exercise(kind, sessions, words):
     assert wt.reason_words(p.reason_codes, p.next_target.load_type, p.next_target.load_mode is not None) == words
 
 
+def test_a_tired_day_never_asks_for_one_more_rep():
+    codes = ("ADD_ONE_REP_WEAKEST_SET",)
+    assert wt.reason_words(codes, "external", True, tired=True) == ["You're not fully recovered today, so the weight stays."]
+    for kind in ("bodyweight", "timed"):
+        assert wt.reason_words(codes, kind, False, tired=True) == ["You're not fully recovered today, so nothing goes up."]
+    assert wt.reason_words(("PAIN_FLAG",), "external", True, tired=True) == [wt.REASON_WORDS["PAIN_FLAG"]]
+
+
+@pytest.mark.parametrize("t, sets, topped", [
+    (plan(load_kg=60), [reps(12, 60)] * 3, True), (plan(load_kg=60), [reps(12, 60)] * 2 + [reps(11, 60)], False),
+    (plan(load_kg=60), [reps(12, 60)] * 2, False), (plan(load_kg=60), [reps(12, 55)] * 3, False),        # two sets of three; under the weight
+    (plan("bodyweight"), [reps(12)] * 3, True), (plan("plank"), [secs(40)] * 3, False)])
+def test_who_reached_the_top_is_not_asked_for_one_more_rep(t, sets, topped):
+    assert training.topped(t, sess(1, *sets)) is topped
+    codes = ("ADD_ONE_REP_WEAKEST_SET",)
+    assert wt.reason_words(codes, "external", True, topped=True) == [wt.TOPPED]
+    assert wt.reason_words(codes, "external", True, tired=True, topped=True) == [wt.REASON_WORDS["READINESS_NOT_GREEN"]]
+    assert wt.reason_words(("TOP_OF_RANGE",), "external", True, topped=True) == [wt.REASON_WORDS["TOP_OF_RANGE"]]
+
+
+@needs_db
+async def test_the_top_reached_once_when_it_takes_two_aims_for_the_same(user, db):
+    u = await user()
+    n = await names(db)
+    await finished(u, n, {"goblet_squat": dict(load=16, load_unit="kg", reps=12)}, 1)     # no reps left logged: the step needs two sessions
+    x = nexts(await u.get(f"{W}/today"))[n["goblet_squat"]]
+    assert (x["decision"], x["load_kg"], x["words"]) == ("maintain", 16, [wt.TOPPED])
+
+
 def test_an_exercise_at_its_ceiling_is_not_said_to_go_up():
     for t, s in ((plan("bodyweight", rep_high=20), [reps(20)] * 3), (plan("plank", target_seconds=90), [secs(90)] * 3)):
         p = run(t, sess(1, *s), sess(3, *s))
@@ -215,6 +244,10 @@ async def test_each_kind_gets_its_next_target_from_the_finished_session(user, db
     assert got[n["goblet_squat"]]["based_on"] == s.set_ids["goblet_squat"]
     assert got[n["goblet_squat"]]["words"] == [wt.REASON_WORDS["TOP_OF_RANGE"]]
     assert pick("plank", "words", "text") == (["Same time: aim for all of it in every set."], "3 sets of 40 seconds")
+    assert pick("plank", "effort") == (None,) and pick("goblet_squat", "effort") == ("Stop each set with about 2 reps left in you.",)
+    day = datetime.now(tl.TZ).date() - timedelta(days=3)
+    last = {e["name"]: e["last_time"]["text"] for e in (await u.get(f"{W}/today"))["planned"]["exercises"]}
+    assert last[n["farmers_carry"]] == f"Last time, {day:%A} {day.day} {day:%B}: 32 kg in total, 16 kg in each hand for 40, 40 and 40 seconds."
 
     items = await u.get(f"/api/v1/memory/items?ids={','.join(s.set_ids['goblet_squat'])}")     # "based on" resolves
     assert [(i["kind"], i["src_table"], i["values"]["reps"]) for i in items["items"]] == [("FACT", "exercise_sets", 12)] * 3
@@ -266,6 +299,10 @@ async def test_todays_state_only_holds_or_lowers(user, db):
                         "($1, (now() AT TIME ZONE 'Asia/Kolkata')::date, 5, 'form')", u.uid)
     x = nexts(await u.get(f"{W}/today"))[n["goblet_squat"]]
     assert (x["decision"], x["reasons"], x["load_kg"], x["target_rir"], x["sets"]) == ("maintain", ["READINESS_NOT_GREEN"], 16, 3, 2)
+    assert x["effort"] == "Stop each set with about 3 reps left in you."
+    await finished(u, n, {"goblet_squat": dict(load=17.5, load_unit="kg", reps=9, rir=2)}, 1)
+    x = nexts(await u.get(f"{W}/today"))[n["goblet_squat"]]
+    assert (x["reasons"], x["words"]) == (["ADD_ONE_REP_WEAKEST_SET"], [wt.REASON_WORDS["READINESS_NOT_GREEN"]])
     async with user_tx(u.db.api, u.uid) as c:
         await c.execute("UPDATE recovery_logs SET voided_at = now()")
 

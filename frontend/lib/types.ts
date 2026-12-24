@@ -63,6 +63,18 @@ export type Dashboard = {
   cards: { safety: Safety | null; readiness?: Readiness; today: Today; coach_note?: Coach; food: Food; progress?: Progress };
 };
 
+// ---------- today's workout (backend/app/api/workout_routes.py) ----------
+/** The coach's next target. text, words and effort are finished sentences; decision "swap" has words only. */
+export type Next = { decision: string; text: string; words: string[]; effort: string | null };
+type Last = { text: string | null } | null;
+export type PlannedExercise = { plan_exercise_id: string; name: string; rest_seconds: number; next: Next | null; last_time: Last };
+export type OpenExercise = { id: string; exercise: { name: string }; target: { rest_seconds: number } | null; next: Next | null; sets: unknown[]; last_time: Last };
+export type Workout = {
+  local_date: string; state: string; blocked: string | null; notes: string[];
+  planned: { name: string; est_minutes: number | null; exercises: PlannedExercise[] } | null;
+  open_session: { exercises: OpenExercise[] } | null;
+};
+
 // ---------- sleep and weight (backend/app/api/body_routes.py) ----------
 /** told_with: what was told in the same entry, which goes with it when it is removed. */
 export type Night = { id: string; hours: number; date: string; told_with: string[] };

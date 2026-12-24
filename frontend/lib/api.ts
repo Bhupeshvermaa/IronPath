@@ -1,6 +1,6 @@
 // The only file that talks to the API. The browser calls it directly, so health data never passes the Next.js server.
 import type { Session } from "./session";
-import type { Answers, BodyDay, BodyRequest, CopiedMeal, CopyRequest, Dashboard, Day, Existing, FoodSearch, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest } from "./types";
+import type { Answers, BodyDay, BodyRequest, CopiedMeal, CopyRequest, Dashboard, Day, Existing, FoodSearch, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest, Workout } from "./types";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "") + "/api/v1";
 const TIMEOUT_MS = 15_000;
@@ -56,6 +56,21 @@ export async function dashboard(token: string): Promise<Dashboard> {
   // A missing safety card must never look like "no safety hold".
   if (typeof got?.local_date !== "string" || !c || !("safety" in c) || !c.today || !c.food) throw new UnreadableAnswer();
   return got as Dashboard;
+}
+
+const isExercise = (e: { next?: unknown; last_time?: unknown } | null) => {
+  const next = e?.next as { text?: unknown; words?: unknown } | null | undefined;
+  return next === null || (typeof next?.text === "string" && Array.isArray(next.words));
+};
+
+/** Today's workout: what is planned, or the session that is open, from any day. */
+export async function workout(token: string): Promise<Workout> {
+  const got = (await call("GET", "/workouts/today", { token })) as Partial<Workout> | null;
+  // A missing "blocked" must never look like "training is fine".
+  if (typeof got?.local_date !== "string" || typeof got.state !== "string" || got.blocked === undefined || !Array.isArray(got.notes)
+    || got.planned === undefined || got.open_session === undefined
+    || ![got.planned, got.open_session].every((s) => s === null || (Array.isArray(s.exercises) && s.exercises.every(isExercise)))) throw new UnreadableAnswer();
+  return got as Workout;
 }
 
 const FIGURES = ["estimated", "uncounted", "target_state", "remaining", "notes"];
