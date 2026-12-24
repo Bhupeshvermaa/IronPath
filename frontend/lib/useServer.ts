@@ -9,14 +9,18 @@ const NO_ANSWER = "We couldn't reach Iron Path. Check your connection and try ag
 const UNREADABLE = "This version of the app can't read the answer. Reload the page to get the newest one.";
 
 /** What a signed-in page shows from the server: loaded at once, again on coming back to the tab (unless once: a form keeps
- *  what is being written), and gone when a load fails or the sign-in ends. keep: when there is no
- *  answer, what was read last stays, with problem set and checked saying when that was. read must stay the same function. */
-export function useServer<T>(read: (token: string) => Promise<T>, { once = false, keep = false } = {}) {
+ *  what is being written), and gone when a load fails or the sign-in ends. saved: the copy this
+ *  device keeps. With it, no answer leaves what was read last on screen, or shows the copy, with problem set and checked saying when that was.
+ *  read and saved must stay the same functions. */
+export function useServer<T>(read: (token: string) => Promise<T>, { once = false, saved }: { once?: boolean; saved?: () => { data: T; at: Date } | null } = {}) {
+  const keep = saved !== undefined;
   const router = useRouter();
   const [data, setData] = useState<T | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [checked, setChecked] = useState<Date | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const shown = useRef(false); // something is on screen
+  shown.current = data !== null;
   const latest = useRef(0); // only the newest load may change the page
 
   /** True when e says the sign-in ended: then the user is on the way to sign in again. */
@@ -45,10 +49,15 @@ export function useServer<T>(read: (token: string) => Promise<T>, { once = false
     } catch (e) {
       if (mine !== latest.current) return;
       const silent = e instanceof ApiError && (e.status === 0 || e.status >= 500);
-      if (!keep || !silent) setData(null); // old figures are never left on screen as if they were today's
+      if (!saved || !silent) setData(null); // old figures are never left on screen as if they were today's
+      else if (!shown.current) {
+        const copy = saved();
+        setData(copy?.data ?? null);
+        setChecked(copy?.at ?? null);
+      }
       if (!ended(e, session.token)) setProblem(e instanceof UnreadableAnswer ? UNREADABLE : NO_ANSWER);
     }
-  }, [read, router, ended, keep]);
+  }, [read, router, ended, saved]);
 
   const newest = useRef(load); // a delete begun on one day and answered on another loads the day now on screen
   useEffect(() => {

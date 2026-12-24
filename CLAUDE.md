@@ -322,7 +322,7 @@ guarantees.
 - **A workout change is saved on the device first, then sent in order** (decided 24 Dec; `frontend/lib/queue.ts`, `localStorage`, one entry per `user_id`, slice 4b). One request at a time, one tab at a time; what is stored under an id never changes: a retry sends the same content, an edit is a new id.
   It leaves the queue only when a page has loaded what the server stored, or the user removes it. A refusal holds back all after it and is shown (`Attention`); a 401 or signing out keeps everything, and only the same person's sign-in sends it. No answer is never a refusal. Any signed-in page sends (`Shell`, `useSync`).
 - **Set forms start empty, and a blocked day takes no new set** (decided 24 Dec; `SetForm`, `WorkoutLogger`, `lib/sets.ts`). The coach's target is above the form, never in it. Two dumbbells are typed per hand and stored as the total; a stack's marking is asked. Editing, deleting, finishing and stopping still work while blocked. An edit resends the set's `pain`, or the server would void its report.
-  Without signal an open page keeps its targets for the same day only (`useServer` `keep`), and says when it was last checked; a workout may start so, and its hold check comes when it is sent. An end time over 12 hours after the start is asked, never guessed. A row in `frontend/tests/queue.test.ts`, `sets.test.ts` or `logger.test.tsx` for every change.
+  Without signal an open page keeps its targets for the same day only (`useServer` `saved`), and says when it was last checked; a workout may start so, and its hold check comes when it is sent. An end time over 12 hours after the start is asked, never guessed. A row in `frontend/tests/queue.test.ts`, `sets.test.ts` or `logger.test.tsx` for every change.
 - **A red pain stops the workout on the device at once** (decided 24 Dec; `StopBox`, `Op.stop`, slice 4c). `GET /workouts/today` sends the rules and the fixed texts in `pain_rules`; the app keeps none of its own and shows nothing without them. The set that tells it carries the server's words (never sent), so every signed-in page
   shows them until it is sent, also after a reload with no signal; then the server's hold does. No new set, swap or start meanwhile. It is never dropped unseen: a refused one asks first. Scores start at 1, because a 0 would end an older pain. The same pain sent again with an edit adds no second hold (`_record_pain`, rules 1.56.0).
 - **Only the server says what may replace an exercise** (decided 24 Dec; `SwapPicker`, queue kind `swap`). Offered only where `next.decision` is `swap`, with reason `pain`; the list is asked for each time and needs a signal. The new exercise is logged once the server's copy is loaded. A swapped-in exercise with no plan target gets `next` only when
@@ -335,6 +335,9 @@ guarantees.
 - **Cardio outside a workout has its own page and the same queue** (decided 25 Dec; `/workout/cardio`, `ALONE`, `usePageQueue`, slice 4d-2). It is linked from `/workout` in every state, never from Today itself; Today's card always links to `/workout`. The last 7 days by day, chat's entries too (marked, can be changed); an entry of a workout is read only.
   Starts up to 7 × 24 hours back, checked in the form so an old date never blocks the queue. A pause is said and cardio already done is still taken; `no_safe_exercises` is no pause for cardio. The stop message stays for today's entry only. A page forgets only the sent changes it shows itself, but counts none of the others as waiting.
   The support message is said for each entry, never counted as a workout's one time. `weekly_load` is not shown: a walk told in chat and logged here counts twice. A row in `cardioPage.test.tsx` for every change.
+- **Today's workout is kept on the device in one copy** (decided 25 Dec; `lib/copy.ts`, `lib/workoutDay.ts`, `localStorage` key `ironpath.workout`, slice 4e-1). Today, `/workout` and `/workout/cardio` save it through `readDay()`; the last two show it through `useServer`'s `saved`, only when the server gives no answer, with the time it was checked. Same day only for the plan, targets and Start.
+  A pause always wins: a red note, a `notice`, a refusal with a blocked code, a blocked dashboard or an unreadable answer drops the copy, and an answer asked for before that is never saved again (`heardOfPause`, the mark with `page: null`). A change leaves the queue only after the copy is saved. Signing in, signing out or an ended sign-in removes it; the queue stays.
+  It holds the user's notes (an edit without its note would lose it), never a token. It is checked like an answer when read (`isWorkout`, `isWeek`, `isFinished`). A page the browser has not loaded, or a reload, still needs a signal until slice 4e-2. A row in `savedDay.test.tsx` for every change.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -391,7 +394,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 557), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 607), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)
@@ -440,7 +443,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (opening the workout with no signal, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (loading the pages themselves with no signal, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until

@@ -1,22 +1,30 @@
 // The sign-in kept on this device. Decided 23 Dec 2026: localStorage, so reopening the app needs no new code. Any script
 // on the page could read it, so the app loads no third-party scripts. Review before real testers join.
 const KEY = "ironpath.session";
+/** Today's workout, saved for this sign-in only (lib/copy.ts). */
+export const COPY_KEY = "ironpath.workout";
 export type Session = { token: string; expires_at: string };
 
 export function readSession(): Session | null {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? "null");
     if (typeof s?.token === "string" && s.token && Date.parse(s.expires_at) > Date.now()) return s;
-    localStorage.removeItem(KEY);
+    end();
   } catch {
     // unreadable or blocked storage: signed out
   }
   return null;
 }
 
+function end(): void {
+  localStorage.removeItem(COPY_KEY);
+  localStorage.removeItem(KEY);
+}
+
 /** False when the browser refuses to store it (private mode, blocked site data). */
 export function saveSession({ token, expires_at }: Session): boolean {
   try {
+    localStorage.removeItem(COPY_KEY); // it may be someone else's
     localStorage.setItem(KEY, JSON.stringify({ token, expires_at }));
     return true;
   } catch {
@@ -28,7 +36,7 @@ export function saveSession({ token, expires_at }: Session): boolean {
 export function clearSession(token?: string): void {
   if (token && readSession()?.token !== token) return;
   try {
-    localStorage.removeItem(KEY);
+    end();
   } catch {
     // nothing is stored then
   }

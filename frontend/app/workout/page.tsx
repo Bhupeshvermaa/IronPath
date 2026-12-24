@@ -9,44 +9,29 @@ import { StopBox } from "../../components/StopBox";
 import { isKnown, TodayCard } from "../../components/TodayCard";
 import { WorkoutLogger } from "../../components/WorkoutLogger";
 import { WorkoutSummary } from "../../components/WorkoutSummary";
-import { finished, me, workout } from "../../lib/api";
-import { clock, localAt } from "../../lib/day";
-import { add, ALONE, forgetFinished, type LocalSession, newKey, newOp, read as readQueue, remember, sync } from "../../lib/queue";
+import { localAt, unchecked as since } from "../../lib/day";
+import { add, ALONE, forgetFinished, type LocalSession, newKey, newOp, read as readQueue, sync } from "../../lib/queue";
 import { liftOf, painLevel, shown } from "../../lib/sets";
-import type { Finished, Workout } from "../../lib/types";
 import { usePageQueue } from "../../lib/useQueue";
 import { useServer } from "../../lib/useServer";
+import { readDay, savedDay, type WorkoutDay } from "../../lib/workoutDay";
 import card from "../../components/card.module.css";
 import css from "../page.module.css";
 
-/** sent: the changes the server already had when this was read, so this device needs them no longer. */
-type Page = { user: string; tz: string; today: Workout; summary: Finished | null; sent: string[] };
-
-async function readPage(token: string): Promise<Page> {
-  const { user_id: user, timezone: tz } = await me(token);
-  remember(token, user);
-  const sent = readQueue(user).ops.filter((o) => o.state === "sent").map((o) => o.id);
-  const today = await workout(token);
-  // The last one finished here today, also when it was started yesterday; else the last one started and finished today.
-  const here = readQueue(user).finished;
-  const id = here && localAt(new Date(here.at), tz).day === today.local_date ? here.id : today.today_sessions.filter((s) => s.status === "completed").at(-1)?.id;
-  return { user, tz, today, sent, summary: id ? await finished(token, id) : null };
-}
-
-const OFFLINE = { once: false, keep: true }; // an open page keeps working without signal
+const OFFLINE = { saved: savedDay }; // the page works without signal
 
 /** Today's workout: start it, log its sets, finish it. Every change is saved on this device first (lib/queue.ts). */
 export default function WorkoutPage() {
-  const page = useServer(readPage, OFFLINE);
+  const page = useServer(readDay, OFFLINE);
   const { data, checked, problem } = page;
   return (
-    <Shell title="Workout" day={data?.today.local_date} here="/workout" page={page}>
+    <Shell title="Workout" day={data && (problem === null || localAt(new Date(), data.tz).day === data.today.local_date) ? data.today.local_date : undefined} here="/workout" page={page}>
       {data && <Day key={data.user} data={data} unchecked={problem === null ? null : checked} load={page.load} ended={page.ended} />}
     </Shell>
   );
 }
 
-function Day({ data, unchecked, load, ended }: { data: Page; unchecked: Date | null; load: () => Promise<void>; ended: (e: unknown, token: string) => boolean }) {
+function Day({ data, unchecked, load, ended }: { data: WorkoutDay; unchecked: Date | null; load: () => Promise<void>; ended: (e: unknown, token: string) => boolean }) {
   const { user, tz, today, summary, sent } = data;
   const queue = usePageQueue(user, sent, load, (sid) => sid !== ALONE);
   const [error, setError] = useState<string | null>(null);
@@ -92,7 +77,7 @@ function Day({ data, unchecked, load, ended }: { data: Page; unchecked: Date | n
   const ready = known && !told && !view && !old && state === "ready";
   return (
     <div className={css.cards}>
-      {unchecked && <p role="status">No signal: not checked since {clock(unchecked.toISOString(), tz)}. {view && "You can go on logging. "}Reloading this page needs a signal.</p>}
+      {unchecked && <p role="status">{since(unchecked, tz)} {view && !told && blocked === null && "You can go on logging. "}Reloading this page needs a signal.</p>}
       {paused && !queue.ops.some((o) => o.stop && o.state !== "sent") && <StopBox stop={{ text: rules.stop_text, number: rules.emergency_number }} />}
       <Attention user={user} queue={queue} rules={rules} view={view} tz={tz} />
       {(view || !old) && <TodayCard today={top} />}

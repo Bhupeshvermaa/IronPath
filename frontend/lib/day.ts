@@ -44,3 +44,9 @@ export const clock = (iso: string, tz: string) => new Date(iso).toLocaleTimeStri
 /** Today has no day in its address, so a tab left open overnight shows the new day. */
 export const dayHref = (page: string, day: string, today: string) => (day === today ? page : `${page}?day=${day}`);
 export const foodHref = (day: string, today: string) => dayHref("/food", day, today);
+
+/** Said above what this device kept, with the day when that is not today. */
+export function unchecked(at: Date, tz: string): string {
+  const { day } = localAt(at, tz);
+  return `No signal: not checked since ${day === localAt(new Date(), tz).day ? "" : `${longDay(day)}, `}${clock(at.toISOString(), tz)}.`;
+}

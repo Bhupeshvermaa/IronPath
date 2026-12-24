@@ -5,6 +5,7 @@ import WorkoutPage from "../app/workout/page";
 import { localAt } from "../lib/day";
 import { countUnsent, read, stopSync } from "../lib/queue";
 import { saveSession } from "../lib/session";
+import { savedDay } from "../lib/workoutDay";
 import type { Workout } from "../lib/types";
 import { fakeApi } from "./fakeApi";
 import { board, fresh, lift, logged, next, opened, planned, router, server, session, walked, SESSION, workout } from "./helpers";
@@ -656,11 +657,12 @@ test("another page sends what is waiting", async () => {
   await waitFor(() => expect(put).toHaveBeenCalledOnce());
 });
 
-test("with nothing waiting, another page asks for nothing more", async () => {
-  const spy = server({ "GET /dashboard": board() });
+test("with nothing waiting, another page only saves today's workout for later", async () => {
+  const spy = server({ "GET /dashboard": board(), "GET /workouts/today": ready() });
   render(<TodayPage />);
   await screen.findByRole("region", { name: "Today's session" });
-  expect(spy).toHaveBeenCalledOnce();
+  await waitFor(() => expect(savedDay()?.data.today.planned?.name).toBe("Full body B"));
+  expect(spy.mock.calls.map(([url, init]) => `${init.method} ${url.split("/api/v1")[1]}`)).toEqual(["GET /dashboard", "GET /me", "GET /workouts/today", "GET /workouts/cardio?days=7"]);
 });
 
 test("the summary: targets hidden by the server stay hidden, slabs are not in the total, a finish here after midnight counts", async () => {

@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 import TodayPage from "../app/page";
 import SignInPage from "../app/signin/page";
 import { readSession, saveSession } from "../lib/session";
-import { api, board, fresh, router, SESSION, weight } from "./helpers";
+import { api, board, fresh, router, server, SESSION, weight, workout } from "./helpers";
 
 vi.mock("next/navigation", async () => {
   const { router } = await import("./helpers");
@@ -167,12 +167,14 @@ describe("Today", () => {
   });
   test("signing out ends it on the server and here", async () => {
     saveSession(SESSION);
-    const spy = api([200, board()], [204]);
+    const spy = server({ "GET /dashboard": board(), "GET /workouts/today": workout(), "POST /auth/logout": [204] });
     render(<TodayPage />);
     await screen.findByText("Full body B");
+    await waitFor(() => expect(localStorage.getItem("ironpath.workout")).toContain("Full body B"));
     press("Sign out");
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/signin"));
-    expect(spy.mock.calls[1]).toMatchObject(["http://127.0.0.1:8000/api/v1/auth/logout", { method: "POST", headers: { Authorization: "Bearer tok-1" } }]);
+    expect(localStorage.getItem("ironpath.workout")).toBeNull();
+    expect(spy.mock.calls.at(-1)).toMatchObject(["http://127.0.0.1:8000/api/v1/auth/logout", { method: "POST", headers: { Authorization: "Bearer tok-1" } }]);
     expect(readSession()).toBeNull();
     expect(text()).not.toContain("Full body B");
   });

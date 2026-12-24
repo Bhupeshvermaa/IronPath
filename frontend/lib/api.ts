@@ -1,4 +1,5 @@
 // The only file that talks to the API. The browser calls it directly, so health data never passes the Next.js server.
+import { heardOfPause } from "./copy";
 import type { Session } from "./session";
 import type { Answers, BodyDay, BodyRequest, CopiedMeal, CopyRequest, Dashboard, Day, Existing, Finished, FoodSearch, LoggedCardio, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest, SwapOption, Workout } from "./types";
 
@@ -13,6 +14,13 @@ export class ApiError extends Error {
     readonly copiedFrom: string | null = null, readonly texts: string[] = [], readonly existing: Existing | null = null) {
     super(`API ${status}`);
   }
+}
+
+const PAUSES = ["on_hold", "clearance_pending", "pregnancy", "no_safe_exercises"];
+/** A note that is a warning sign, or cardio logged during a pause: training is paused, whichever page sent it. */
+function saysPaused(answer: unknown): boolean {
+  const a = answer as { level?: unknown; notice?: unknown; note_effect?: { level?: unknown } | null } | null;
+  return a?.level === "red" || a?.note_effect?.level === "red" || (typeof a?.notice === "string" && a.notice !== "");
 }
 
 async function call(method: string, path: string, { token, body }: { token?: string; body?: unknown } = {}): Promise<unknown> {
@@ -36,10 +44,12 @@ async function call(method: string, path: string, { token, body }: { token?: str
   if (!res.ok) {
     const detail = (data as { detail?: unknown } | undefined)?.detail;
     const { code, copied_from_date: from, texts, existing } = (detail ?? {}) as { code?: unknown; copied_from_date?: unknown; texts?: unknown; existing?: Existing };
+    if (typeof code === "string" && PAUSES.includes(code)) heardOfPause(code);
     throw new ApiError(res.status, typeof detail === "string" ? detail : "", typeof code === "string" ? code : "",
       isDay(from) ? from : null, Array.isArray(texts) ? texts.filter((t) => typeof t === "string") : [], typeof existing?.id === "string" ? existing : null);
   }
   if (data === undefined) throw new ApiError(0);
+  if (saysPaused(data)) heardOfPause();
   return data;
 }
 
@@ -71,38 +81,48 @@ const isPainRules = (r: Partial<Workout["pain_rules"]> | undefined) => Boolean(r
 const isCardio = (list: unknown) => list === undefined || (Array.isArray(list) && list.every((c) => typeof c?.id === "string" && typeof c.modality === "string"
   && Number.isFinite(c.duration_min) && typeof c.started_at === "string"));
 
+export function isWorkout(x: unknown): x is Workout {
+  const got = x as Partial<Workout> | null | undefined;
+  // A missing "blocked" must never look like "training is fine".
+  return typeof got?.local_date === "string" && typeof got.state === "string" && got.blocked !== undefined && Array.isArray(got.notes)
+    && got.planned !== undefined && got.open_session !== undefined && Array.isArray(got.today_sessions) && isPainRules(got.pain_rules)
+    && isCardio(got.open_session?.cardio)
+    && [got.planned, got.open_session].every((s) => s === null || (Array.isArray(s.exercises) && s.exercises.every(isExercise)));
+}
+/** Without its workout, an entry of a closed one would look free to change. */
+export const isWeek = (x: unknown): x is LoggedCardio[] => Array.isArray(x) && isCardio(x) && x.every((c) => c.workout_session_id !== undefined && typeof c.capture_method === "string");
+export function isFinished(x: unknown): x is Finished {
+  const got = x as Partial<Finished> | null | undefined;
+  const r = got?.review?.value;
+  return typeof got?.status === "string" && isCardio(got.cardio) && got.review !== undefined && Array.isArray(got.exercises) && got.exercises.every((e) => Array.isArray(e?.sets))
+    && (!r || (Array.isArray(r.words) && Array.isArray(r.exercises) && r.exercises.every(isExercise)));
+}
+
 /** Today's workout: what is planned, or the session that is open, from any day. */
 export async function workout(token: string): Promise<Workout> {
-  const got = (await call("GET", "/workouts/today", { token })) as Partial<Workout> | null;
-  // A missing "blocked" must never look like "training is fine".
-  if (typeof got?.local_date !== "string" || typeof got.state !== "string" || got.blocked === undefined || !Array.isArray(got.notes)
-    || got.planned === undefined || got.open_session === undefined || !Array.isArray(got.today_sessions) || !isPainRules(got.pain_rules)
-    || !isCardio(got.open_session?.cardio)
-    || ![got.planned, got.open_session].every((s) => s === null || (Array.isArray(s.exercises) && s.exercises.every(isExercise)))) throw new UnreadableAnswer();
-  return got as Workout;
+  const got = await call("GET", "/workouts/today", { token });
+  if (!isWorkout(got)) throw new UnreadableAnswer();
+  return got;
 }
 
 /** The cardio of the last 7 days, told in chat or logged here. The server also adds up the week, which is not read: a walk told in both counts twice there. */
 export async function cardioWeek(token: string): Promise<LoggedCardio[]> {
   const got = (await call("GET", "/workouts/cardio?days=7", { token })) as { entries?: LoggedCardio[] } | null;
-  // Without its workout, an entry of a closed one would look free to change.
-  if (!Array.isArray(got?.entries) || !isCardio(got.entries) || !got.entries.every((c) => c.workout_session_id !== undefined && typeof c.capture_method === "string")) throw new UnreadableAnswer();
+  if (!isWeek(got?.entries)) throw new UnreadableAnswer();
   return got.entries;
 }
 
 /** A finished session with its review; null when it is not there or not finished. */
 export async function finished(token: string, id: string): Promise<Finished | null> {
-  let got: Partial<Finished> | null;
+  let got: unknown;
   try {
-    got = (await call("GET", `/workouts/${id}`, { token })) as Partial<Finished> | null;
+    got = await call("GET", `/workouts/${id}`, { token });
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return null;
     throw e;
   }
-  const r = got?.review?.value;
-  if (typeof got?.status !== "string" || !isCardio(got.cardio) || got.review === undefined || !Array.isArray(got.exercises) || !got.exercises.every((e) => Array.isArray(e?.sets))
-    || (r && (!Array.isArray(r.words) || !Array.isArray(r.exercises) || !r.exercises.every(isExercise)))) throw new UnreadableAnswer();
-  return got.status === "completed" ? (got as Finished) : null;
+  if (!isFinished(got)) throw new UnreadableAnswer();
+  return got.status === "completed" ? got : null;
 }
 
 /** What may replace an exercise now; only the server decides that. Empty: nothing is safe. */

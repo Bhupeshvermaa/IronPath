@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
 import { CoachNoteCard } from "../components/CoachNoteCard";
 import { FoodCard } from "../components/FoodCard";
 import { ProgressCard } from "../components/ProgressCard";
@@ -9,14 +10,24 @@ import { SafetyBanner } from "../components/SafetyBanner";
 import { Shell } from "../components/Shell";
 import { TodayCard } from "../components/TodayCard";
 import { dashboard } from "../lib/api";
+import { heardOfPause } from "../lib/copy";
+import { readSession } from "../lib/session";
 import { useNews } from "../lib/useQueue";
 import { useServer } from "../lib/useServer";
+import { readDay } from "../lib/workoutDay";
 import css from "./page.module.css";
 
 export default function TodayPage() {
   const page = useServer(dashboard);
   const { data } = page;
   useNews(page);
+  useEffect(() => {
+    if (!data) return;
+    const { blocked } = data.cards.today;
+    if (blocked) heardOfPause(blocked); // at once: the request below may get no answer
+    const token = readSession()?.token;
+    if (token) readDay(token).catch(() => {}); // saves today's workout, so it opens later without signal
+  }, [data]);
   return (
     <Shell title="Today" day={data?.local_date} here="/" page={page}>
       {data && (

@@ -305,14 +305,14 @@ describe("the workout's note", () => {
   });
   test("still there on Today after a reload, with nothing left to send", async () => {
     saveSession({ ...SESSION, token: "a new sign-in" }); // the server has not said yet whose it is
-    let who = () => {};
+    const asked: (() => void)[] = []; // sending asks who it is, and so does saving today's workout
     const m = { id: "n", sid: "s1", level: "support", text: "Thank you.", support: null, number: "112" };
     localStorage.setItem("ironpath.queue.u1", JSON.stringify({ session: null, ops: [], finished: null, said: [m], once: "s1" }));
-    server({ "GET /dashboard": () => board(), "GET /me": () => new Promise((r) => (who = () => r({ user_id: "u1", timezone: "Asia/Kolkata" }))) });
+    server({ "GET /dashboard": () => board(), "GET /me": () => new Promise((r) => asked.push(() => r({ user_id: "u1", timezone: "Asia/Kolkata" }))) });
     render(<TodayPage />);
     await box("Today's session");
     expect(screen.queryByRole("status", { name: "Support" })).toBeNull();
-    who();
+    asked.forEach((who) => who());
     expect((await screen.findByRole("status", { name: "Support" })).textContent).toBe("Thank you.OK");
   });
   test("refused for another reason: it can be tried again as it is", async () => {

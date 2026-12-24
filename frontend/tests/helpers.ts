@@ -124,7 +124,7 @@ export const counted = (meals: CountedDay["meals"] = [], over: Partial<CountedDa
 
 /** Answers by path, for pages that ask several things at once. A function answers each call in turn. Returns the fetch spy. */
 export function server(given: Record<string, unknown>) {
-  const answers: Record<string, unknown> = { "GET /me": { user_id: "u1", timezone: "Asia/Kolkata" }, ...given };
+  const answers: Record<string, unknown> = { "GET /me": { user_id: "u1", timezone: "Asia/Kolkata" }, "GET /workouts/cardio": { entries: [] }, ...given };
   const spy = vi.fn(async (url: string, init: RequestInit) => {
     const path = decodeURIComponent(url.split("/api/v1")[1]);
     const key = Object.keys(answers).filter((k) => `${init.method} ${path}`.startsWith(k)).sort((a, b) => b.length - a.length)[0];

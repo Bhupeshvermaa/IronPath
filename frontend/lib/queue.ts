@@ -2,6 +2,7 @@
 // What is stored under an id is never changed: a retry sends the same content, and an edit is a new id. A change leaves the
 // queue only when a page has loaded what the server stored, or when the user removes it. Decided 24 Dec 2026: localStorage.
 import { ApiError, me, sendOp } from "./api";
+import { copyUser } from "./copy";
 import { readSession } from "./session";
 import type { Lift, NoteEffect } from "./types";
 
@@ -165,6 +166,8 @@ export function dismiss(user: string, id: string): void {
 
 // ---------- sending ----------
 const owners = new Map<string, string>(); // whose a sign-in is; it never changes
+/** The signed-in user, also without signal when the workout is saved here; undefined when nobody has said yet. */
+const signedIn = () => owners.get(readSession()?.token ?? "") ?? (copyUser() || undefined);
 export async function owner(token: string): Promise<string> {
   const known = owners.get(token);
   if (known) return known;
@@ -172,13 +175,17 @@ export async function owner(token: string): Promise<string> {
   owners.set(token, user_id);
   return user_id;
 }
-export const remember = (token: string, user: string) => void owners.set(token, user);
+export function remember(token: string, user: string): void {
+  if (owners.get(token) === user) return;
+  owners.set(token, user);
+  tell(); // now it is known whose messages may be shown
+}
 
 /** Changes not sent yet: the signed-in user's or, while the server has not said who that is, anyone's on this device. */
 export function countUnsent(): { n: number; refused: boolean; stop: Stop | null } {
   let ops: Op[] = [];
   try {
-    const mine = owners.get(readSession()?.token ?? "");
+    const mine = signedIn();
     const keys = mine ? [PREFIX + mine] : Object.keys(localStorage).filter((k) => k.startsWith(PREFIX));
     ops = keys.flatMap((k) => unsent(parse(localStorage.getItem(k) ?? "")));
   } catch {
@@ -189,7 +196,7 @@ export function countUnsent(): { n: number; refused: boolean; stop: Stop | null 
 
 /** What the server said to a note of the signed-in user, for any page. Another person's on this device is never shown. */
 export function messages(): { user: string; said: Said[] } {
-  const user = owners.get(readSession()?.token ?? "");
+  const user = signedIn();
   return user ? { user, said: read(user).said.filter((m) => m.level !== "notice") } : { user: "", said: [] };
 }
 /** Something said is kept here, but the server has not told yet who is signed in. */
