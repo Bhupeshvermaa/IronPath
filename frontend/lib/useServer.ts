@@ -9,11 +9,13 @@ const NO_ANSWER = "We couldn't reach Iron Path. Check your connection and try ag
 const UNREADABLE = "This version of the app can't read the answer. Reload the page to get the newest one.";
 
 /** What a signed-in page shows from the server: loaded at once, again on coming back to the tab (unless once: a form keeps
- *  what is being written), and gone when a load fails or the sign-in ends. read must stay the same function. */
-export function useServer<T>(read: (token: string) => Promise<T>, { once = false } = {}) {
+ *  what is being written), and gone when a load fails or the sign-in ends. keep: when there is no
+ *  answer, what was read last stays, with problem set and checked saying when that was. read must stay the same function. */
+export function useServer<T>(read: (token: string) => Promise<T>, { once = false, keep = false } = {}) {
   const router = useRouter();
   const [data, setData] = useState<T | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [checked, setChecked] = useState<Date | null>(null);
   const [leaving, setLeaving] = useState(false);
   const latest = useRef(0); // only the newest load may change the page
 
@@ -38,13 +40,15 @@ export function useServer<T>(read: (token: string) => Promise<T>, { once = false
       const got = await read(session.token);
       if (mine !== latest.current) return;
       setData(got);
+      setChecked(new Date());
       setProblem(null);
     } catch (e) {
       if (mine !== latest.current) return;
-      setData(null); // old figures are never left on screen as if they were today's
+      const silent = e instanceof ApiError && (e.status === 0 || e.status >= 500);
+      if (!keep || !silent) setData(null); // old figures are never left on screen as if they were today's
       if (!ended(e, session.token)) setProblem(e instanceof UnreadableAnswer ? UNREADABLE : NO_ANSWER);
     }
-  }, [read, router, ended]);
+  }, [read, router, ended, keep]);
 
   const newest = useRef(load); // a delete begun on one day and answered on another loads the day now on screen
   useEffect(() => {
@@ -56,6 +60,7 @@ export function useServer<T>(read: (token: string) => Promise<T>, { once = false
       if (!once && document.visibilityState === "visible") void load();
     };
     document.addEventListener("visibilitychange", seen); // coming back later, or on another day
+    if (keep) window.addEventListener("online", seen);
     const stop = onSessionChange(() => {
       setData(null); // another tab signed out, or someone else in
       void load();
@@ -63,9 +68,10 @@ export function useServer<T>(read: (token: string) => Promise<T>, { once = false
     return () => {
       latest.current++;
       document.removeEventListener("visibilitychange", seen);
+      window.removeEventListener("online", seen);
       stop();
     };
-  }, [load, once]);
+  }, [load, once, keep]);
 
   async function signOut() {
     setLeaving(true);
@@ -91,5 +97,5 @@ export function useServer<T>(read: (token: string) => Promise<T>, { once = false
     setData(null);
     setProblem(null);
   };
-  return { data, problem, clear, load: () => newest.current(), retry, ended, signOut, leaving };
+  return { data, problem, checked, clear, load: () => newest.current(), retry, ended, signOut, leaving };
 }

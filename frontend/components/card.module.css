@@ -13,3 +13,10 @@
 .safety ul { margin: 8px 0 0 20px; }
 .call { display: inline-flex; align-items: center; min-height: 48px; margin-top: 14px; padding: 0 20px; border-radius: 10px; background: var(--stop); color: var(--on-stop); font-weight: 650; text-decoration: none; }
 .open { display: inline-flex; align-items: center; min-height: 44px; margin-top: 8px; font-weight: 600; color: var(--ink); }
+.sets { display: grid; gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.sets ul { list-style: none; display: grid; gap: 12px; }
+.sets li { display: grid; gap: 6px; }
+.does { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.mark { color: var(--muted); font-size: 0.95rem; }
+.ask { display: grid; gap: 14px; }
+.ask > button { justify-self: start; }

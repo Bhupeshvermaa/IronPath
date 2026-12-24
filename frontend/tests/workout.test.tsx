@@ -3,14 +3,14 @@ import { describe, expect, test, vi } from "vitest";
 import TodayPage from "../app/page";
 import WorkoutPage from "../app/workout/page";
 import { saveSession } from "../lib/session";
-import { api, board, fresh, next, opened, planned, router, SESSION, today, workout } from "./helpers";
+import { api, board, fresh, next, opened, planned, router, server, session, SESSION, today, workout } from "./helpers";
 
 vi.mock("next/navigation", () => ({ useRouter: () => router, useSearchParams: () => new URLSearchParams() }));
 fresh();
 const text = () => document.body.textContent ?? "";
 async function show(answer: unknown) {
   saveSession(SESSION);
-  const spy = api([200, answer]);
+  const spy = server({ "GET /workouts/today": answer });
   render(<WorkoutPage />);
   await screen.findByRole("region").catch(() => null);
   return spy;
@@ -21,7 +21,7 @@ const LAST = "Last time, Monday 21 December: 16 kg for 12, 12 and 12 reps.";
 
 test("ready: each exercise in order, in the server's words", async () => {
   const spy = await show(workout());
-  expect(spy.mock.calls[0][0]).toBe("http://127.0.0.1:8000/api/v1/workouts/today");
+  expect(spy.mock.calls[1][0]).toBe("http://127.0.0.1:8000/api/v1/workouts/today");
   expect(text()).toContain("Full body B38 min, 2 exercises");
   expect(names()).toEqual(["Goblet squat", "Plank"]);
   expect(block("Goblet squat")).toBe("Goblet squat17.5 kg, 3 sets of 8 to 12 repsStop each set with about 2 reps left in you. Rest 90 seconds between sets."
@@ -30,32 +30,32 @@ test("ready: each exercise in order, in the server's words", async () => {
 });
 
 test("a slab number starts its line like a sentence", async () => {
-  await show(workout({ planned: { name: "A", est_minutes: 30, exercises: [planned("Leg curl", { next: next({ text: "slab 6, 2 sets of 10 to 15 reps" }) })] } }));
+  await show(workout({ planned: { plan_session_id: "ps", name: "A", est_minutes: 30, exercises: [planned("Leg curl", { next: next({ text: "slab 6, 2 sets of 10 to 15 reps" }) })] } }));
   expect(block("Leg curl")).toContain("Leg curlSlab 6, 2 sets");
 });
 
-test("nothing can be started or logged here yet", async () => {
+test("it can be started, and nothing can be logged before that", async () => {
   await show(workout());
-  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Sign out"]);
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Sign out", "Start workout"]);
 });
 
 test("an exercise the pain rules out: swap it, and no target", async () => {
   const words = ["This exercise doesn't suit your pain right now: swap it."];
-  await show(workout({ planned: { name: "A", est_minutes: 30, exercises: [planned("Goblet squat", {
+  await show(workout({ planned: { plan_session_id: "ps", name: "A", est_minutes: 30, exercises: [planned("Goblet squat", {
     next: next({ decision: "swap", text: "doesn't suit your pain right now, so swap it", words, effort: null }), last_time: null })] } }));
   expect(block("Goblet squat")).toBe(`Goblet squat${words[0]}`);
 });
 
-const open = { exercises: [opened("Goblet squat", 2), opened("Plank", 1), opened("Band row", 0, { target: null, next: null, last_time: null })] };
+const open = session(opened("Goblet squat", 2), opened("Plank", 1), opened("Band row", 0, { target: null, next: null, last_time: null }));
 
 test("an open session: its own exercises with the sets logged, not today's plan", async () => {
   await show(workout({ state: "in_progress", open_session: open }));
   expect(text()).toContain("Workout in progress");
   expect(text()).not.toContain("Full body B");
   expect(names()).toEqual(["Goblet squat", "Plank", "Band row"]);
-  expect(block("Goblet squat")).toContain("2 sets logged17.5 kg");
-  expect(block("Plank")).toContain("1 set logged");
-  expect(block("Band row")).toBe("Band rowNo sets logged"); // one the user added has no target
+  expect(block("Goblet squat")).toMatch(/^Goblet squat17.5 kg.*Set 1: 16 kg, 12 repsSynced.*Set 2: 16 kg/);
+  expect(block("Plank")).toContain("Set 1: ");
+  expect(block("Band row")).toBe("Band rowNo sets loggedLog a set"); // one the user added has no target
 });
 
 describe("while training is blocked", () => {
@@ -70,7 +70,7 @@ describe("while training is blocked", () => {
   test("an open session keeps its names and logged sets only, whatever came with it", async () => {
     await show(workout({ state: "in_progress", blocked: "on_hold", open_session: open }));
     expect(text()).toContain("Training is paused");
-    expect(block("Goblet squat")).toBe("Goblet squat2 sets logged");
+    expect(block("Goblet squat")).toBe("Goblet squatSet 1: 16 kg, 12 repsSyncedEditDeleteSet 2: 16 kg, 12 repsSyncedEditDelete");
   });
 });
 
@@ -90,8 +90,8 @@ test.each([workout({ state: "deload" }), workout({ blocked: "on_hold" }), workou
 
 test.each([
   { ...workout(), blocked: undefined }, { ...workout(), notes: undefined }, { ...workout(), open_session: undefined },
-  workout({ planned: { name: "A", est_minutes: 1, exercises: [planned("Goblet squat", { next: { decision: "progress" } as never })] } }),
-  workout({ planned: { name: "A", est_minutes: 1, exercises: [planned("Goblet squat", { next: undefined as never })] } }),
+  workout({ planned: { plan_session_id: "ps", name: "A", est_minutes: 1, exercises: [planned("Goblet squat", { next: { decision: "progress" } as never })] } }),
+  workout({ planned: { plan_session_id: "ps", name: "A", est_minutes: 1, exercises: [planned("Goblet squat", { next: undefined as never })] } }),
 ])("an answer it can't read shows nothing of it (%#)", async (w) => {
   await show(w);
   expect(await screen.findByRole("alert")).toBeTruthy();

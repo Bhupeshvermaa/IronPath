@@ -1,6 +1,6 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
-import type { Coach, CountedDay, CountedFood, Dashboard, DayFood, FoodSearch, LogItem, LogMeal, Progress, Next, OpenExercise, PlannedExercise, Readiness, Today, Workout } from "../lib/types";
+import type { Coach, CountedDay, CountedFood, Dashboard, DayFood, FoodSearch, LogItem, LogMeal, Progress, Lift, LoggedSet, Next, OpenExercise, OpenSession, PlannedExercise, Readiness, Today, Workout } from "../lib/types";
 
 export const SESSION = { token: "tok-1", expires_at: "2999-01-01T00:00:00Z" };
 export const router = { replace: vi.fn(), push: vi.fn() };
@@ -70,16 +70,21 @@ export const next = (over: Partial<Next> = {}): Next => ({
   decision: "progress", text: "17.5 kg, 3 sets of 8 to 12 reps", words: ["You reached the top of the range, so the weight goes up a step."],
   effort: "Stop each set with about 2 reps left in you.", ...over,
 });
+export const lift = (name: string, over: Partial<Lift> = {}): Lift =>
+  ({ name, load_type: "external", load_mode: "dumbbell", implement_count: 1, per_side: false, ...over });
+export const logged = (id: string, over: Partial<LoggedSet> = {}): LoggedSet => ({
+  id, set_index: 1, is_warmup: false, load: 16, load_unit: "kg", stack_slab: null, load_kg: 16, reps: 12, duration_seconds: null, rir: null, ...over });
 export const planned = (name: string, over: Partial<PlannedExercise> = {}): PlannedExercise => ({
-  plan_exercise_id: name, name, rest_seconds: 90, next: next(), last_time: { text: "Last time, Monday 21 December: 16 kg for 12, 12 and 12 reps." }, ...over,
+  ...lift(name), plan_exercise_id: name, rest_seconds: 90, next: next(), last_time: { text: "Last time, Monday 21 December: 16 kg for 12, 12 and 12 reps." }, ...over,
 });
 export const opened = (name: string, sets: number, over: Partial<OpenExercise> = {}): OpenExercise => {
   const p = planned(name);
-  return { id: name, exercise: { name }, target: { rest_seconds: 90 }, next: p.next, last_time: p.last_time, sets: Array(sets).fill({}), ...over };
+  return { id: name, exercise: lift(name), target: { rest_seconds: 90 }, next: p.next, last_time: p.last_time, sets: Array.from({ length: sets }, (_, i) => logged(`${name}-${i + 1}`, { set_index: i + 1 })), ...over };
 };
+export const session = (...exercises: OpenExercise[]): OpenSession => ({ id: "s1", started_at: new Date(Date.now() - 600_000).toISOString(), exercises });
 export const workout = (over: Partial<Workout> = {}): Workout => ({
-  local_date: "2026-12-23", state: "ready", blocked: null, notes: [], open_session: null,
-  planned: { name: "Full body B", est_minutes: 38, exercises: [planned("Goblet squat"), planned("Plank", {
+  local_date: "2026-12-23", state: "ready", blocked: null, notes: [], open_session: null, today_sessions: [],
+  planned: { plan_session_id: "ps", name: "Full body B", est_minutes: 38, exercises: [planned("Goblet squat"), planned("Plank", {
     next: next({ text: "2 sets of 20 seconds", words: [], effort: null }), last_time: null, rest_seconds: 60 })] }, ...over,
 });
 
@@ -112,7 +117,7 @@ export const counted = (meals: CountedDay["meals"] = [], over: Partial<CountedDa
 
 /** Answers by path, for pages that ask several things at once. A function answers each call in turn. Returns the fetch spy. */
 export function server(given: Record<string, unknown>) {
-  const answers: Record<string, unknown> = { "GET /me": { timezone: "Asia/Kolkata" }, ...given };
+  const answers: Record<string, unknown> = { "GET /me": { user_id: "u1", timezone: "Asia/Kolkata" }, ...given };
   const spy = vi.fn(async (url: string, init: RequestInit) => {
     const path = decodeURIComponent(url.split("/api/v1")[1]);
     const key = Object.keys(answers).filter((k) => `${init.method} ${path}`.startsWith(k)).sort((a, b) => b.length - a.length)[0];

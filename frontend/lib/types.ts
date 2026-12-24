@@ -67,12 +67,33 @@ export type Dashboard = {
 /** The coach's next target. text, words and effort are finished sentences; decision "swap" has words only. */
 export type Next = { decision: string; text: string; words: string[]; effort: string | null };
 type Last = { text: string | null } | null;
-export type PlannedExercise = { plan_exercise_id: string; name: string; rest_seconds: number; next: Next | null; last_time: Last };
-export type OpenExercise = { id: string; exercise: { name: string }; target: { rest_seconds: number } | null; next: Next | null; sets: unknown[]; last_time: Last };
+/** How an exercise is counted. implement_count: the dumbbells held. */
+export type Lift = { name: string; load_type: string; load_mode: string | null; implement_count: number | null; per_side: boolean };
+export type PlannedExercise = Lift & { plan_exercise_id: string; rest_seconds: number; next: Next | null; last_time: LastTime };
+/** load is as marked, in load_unit; load_kg is null for a slab, whose weight is unknown. */
+export type LoggedSet = {
+  id: string; set_index: number; is_warmup: boolean; load: number | null; load_unit: string | null; stack_slab: number | null; load_kg: number | null;
+  reps: number | null; duration_seconds: number | null; rir: number | null;
+  pain?: { score: number; region: string; quality: string | null } | null; // region as words, such as "left knee"
+};
+type LastTime = { text: string | null; sets?: Pick<LoggedSet, "load_unit">[] } | null;
+export type OpenExercise = {
+  id: string; plan_exercise_id?: string; exercise: Lift; target: { rest_seconds: number } | null; next: Next | null; sets: LoggedSet[]; last_time: LastTime;
+};
+export type OpenSession = { id: string; started_at: string; exercises: OpenExercise[]; cardio?: unknown[] };
 export type Workout = {
   local_date: string; state: string; blocked: string | null; notes: string[];
-  planned: { name: string; est_minutes: number | null; exercises: PlannedExercise[] } | null;
-  open_session: { exercises: OpenExercise[] } | null;
+  planned: { plan_session_id: string; name: string; est_minutes: number | null; exercises: PlannedExercise[] } | null;
+  open_session: OpenSession | null;
+  today_sessions: { id: string; status: string }[];
+};
+/** A finished session. review: the coach's, stored when it was finished; its targets are null while training is blocked. */
+export type Finished = {
+  id: string; status: string; exercises: { id: string; exercise: { name: string }; sets: LoggedSet[] }[];
+  review: { value: {
+    sets: number; volume_kg: number; cardio_minutes: number; words: string[];
+    exercises: { name: string; sets_done: number; sets_planned: number | null; slab_sets: number; next: Next | null }[];
+  } } | null;
 };
 
 // ---------- sleep and weight (backend/app/api/body_routes.py) ----------

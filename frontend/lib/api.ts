@@ -1,6 +1,6 @@
 // The only file that talks to the API. The browser calls it directly, so health data never passes the Next.js server.
 import type { Session } from "./session";
-import type { Answers, BodyDay, BodyRequest, CopiedMeal, CopyRequest, Dashboard, Day, Existing, FoodSearch, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest, Workout } from "./types";
+import type { Answers, BodyDay, BodyRequest, CopiedMeal, CopyRequest, Dashboard, Day, Existing, Finished, FoodSearch, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest, Workout } from "./types";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "") + "/api/v1";
 const TIMEOUT_MS = 15_000;
@@ -68,10 +68,28 @@ export async function workout(token: string): Promise<Workout> {
   const got = (await call("GET", "/workouts/today", { token })) as Partial<Workout> | null;
   // A missing "blocked" must never look like "training is fine".
   if (typeof got?.local_date !== "string" || typeof got.state !== "string" || got.blocked === undefined || !Array.isArray(got.notes)
-    || got.planned === undefined || got.open_session === undefined
+    || got.planned === undefined || got.open_session === undefined || !Array.isArray(got.today_sessions)
     || ![got.planned, got.open_session].every((s) => s === null || (Array.isArray(s.exercises) && s.exercises.every(isExercise)))) throw new UnreadableAnswer();
   return got as Workout;
 }
+
+/** A finished session with its review; null when it is not there or not finished. */
+export async function finished(token: string, id: string): Promise<Finished | null> {
+  let got: Partial<Finished> | null;
+  try {
+    got = (await call("GET", `/workouts/${id}`, { token })) as Partial<Finished> | null;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
+  const r = got?.review?.value;
+  if (typeof got?.status !== "string" || got.review === undefined || !Array.isArray(got.exercises) || !got.exercises.every((e) => Array.isArray(e?.sets))
+    || (r && (!Array.isArray(r.words) || !Array.isArray(r.exercises) || !r.exercises.every(isExercise)))) throw new UnreadableAnswer();
+  return got.status === "completed" ? (got as Finished) : null;
+}
+
+/** Sends one change waiting on this device, exactly as it was stored. */
+export const sendOp = (token: string, method: "POST" | "PUT" | "DELETE", path: string, body?: unknown) => call(method, `/workouts${path}`, { token, body });
 
 const FIGURES = ["estimated", "uncounted", "target_state", "remaining", "notes"];
 
@@ -104,6 +122,13 @@ export const removeBody = (token: string, what: "sleep" | "weight", id: string) 
   call("DELETE", `/facts/${what === "sleep" ? "recovery_logs" : "measurements"}/${id}`, { token });
 /** Takes one answer out of its day. id: the entry it was seen in; what else that entry holds stays. */
 export const removeAnswer = (token: string, id: string, name: keyof Answers) => call("DELETE", `/log/feeling/${id}/${name}`, { token });
+
+/** Who is signed in. Changes waiting on this device belong to a user, never to a sign-in. */
+export async function me(token: string): Promise<{ user_id: string; timezone: string }> {
+  const got = (await call("GET", "/me", { token })) as { user_id?: unknown; timezone?: unknown } | null;
+  if (typeof got?.user_id !== "string" || !got.user_id || !isZone(got.timezone)) throw new UnreadableAnswer();
+  return { user_id: got.user_id, timezone: got.timezone };
+}
 
 /** The profile's timezone: which day a meal belongs to is decided there. */
 export async function timezone(token: string): Promise<string> {

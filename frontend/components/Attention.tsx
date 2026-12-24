@@ -1,0 +1,89 @@
+"use client";
+
+import { useState } from "react";
+import { again, chain, drop, fix, type Op, type Queue, refusedOp, sync } from "../lib/queue";
+import { asLogged, nextIndex, setBody, type Shown, setWords, typedFrom } from "../lib/sets";
+import card from "./card.module.css";
+import { SetForm } from "./SetForm";
+import { BLOCKED } from "./TodayCard";
+
+const GONE = ["session_closed", "session_unknown"];
+
+function why({ kind, code }: Op): string {
+  if (code === "session_closed") return "This workout was already closed somewhere else, so these changes couldn't be added to it.";
+  if (code === "session_unknown") return "This workout is no longer there, so these changes couldn't be added to it.";
+  if (kind === "start") {
+    if (code === "session_open") return "This workout can't be added while another one is open. Finish or stop the open one first.";
+    if (Object.hasOwn(BLOCKED, code)) return `This workout couldn't be started: ${BLOCKED[code].charAt(0).toLowerCase()}${BLOCKED[code].slice(1)}.`;
+    if (["not_started", "not_in_plan", "exercises_differ"].includes(code)) return "Your plan has changed, so this workout couldn't be started.";
+    if (code === "bad_time") return "This workout couldn't be started, because its time looks wrong. Check your device's clock.";
+    return "This workout couldn't be started.";
+  }
+  if (kind === "set") {
+    if (code === "set_number_taken") return "Another set was logged in its place, maybe on another device. Send this one as an extra set, or remove it.";
+    if (code.startsWith("replaces_")) return "The set you edited was changed or removed somewhere else, so your edit couldn't be saved.";
+    return "This set couldn't be saved. Check it and send it again, or remove it.";
+  }
+  if (kind === "delete") return "This set couldn't be deleted.";
+  if (code === "no_sets") return "There are no sets in this workout, so it can't be finished. You can stop without finishing instead.";
+  if (code === "bad_time") return "This workout couldn't be closed, because the time looks wrong. Check your device's clock, then go back and close it again.";
+  return "This workout couldn't be closed.";
+}
+
+/** The first change the server refused. Everything after it waits until the user fixes or removes it: nothing is dropped unseen. */
+export function Attention({ user, queue, view }: { user: string; queue: Queue; view: Shown | null }) {
+  const [open, setOpen] = useState<"edit" | "remove" | null>(null);
+  const [failed, setFailed] = useState(false);
+  const op = refusedOp(queue);
+  if (!op) return null;
+  const whole = op.kind === "start" || GONE.includes(op.code);
+  const { ids, last } = chain(queue.ops, op);
+  const names = new Map((queue.session?.id === op.sid ? queue.session.exercises : []).map((e) => [e.id, e]));
+  const replaced = new Set(queue.ops.flatMap((o) => (o.kind === "set" && o.body.replaces_set_id ? [o.body.replaces_set_id] : o.kind === "delete" ? [o.set_id] : [])));
+  const sets = queue.ops.flatMap((o) => (o.kind === "set" && o.state !== "sent" && (whole ? o.sid === op.sid && !replaced.has(o.id) : o === last) ? [o] : []));
+  const lift = last.kind === "set" ? names.get(last.body.session_exercise_id) : undefined;
+  const editable = op.kind === "set" && last.kind === "set" && !whole && !op.code.startsWith("replaces_") && lift;
+
+  function done(ok: boolean) {
+    setFailed(!ok);
+    if (!ok) return false;
+    setOpen(null);
+    void sync();
+    return true;
+  }
+  const inPlace = view?.session.exercises.find((e) => last.kind === "set" && e.id === last.body.session_exercise_id)?.sets ?? [];
+  return (
+    <section className={`${card.card} ${card.ask}`} aria-label="Needs attention">
+      <h2>Needs attention</h2>
+      <p role="alert">{why(op)}</p>
+      {sets.length > 0 && (
+        <ul className={card.list}>
+          {sets.map((o) => {
+            const e = names.get(o.body.session_exercise_id);
+            return <li key={o.id}>{e ? `${e.name}: ${setWords(asLogged(o), e)}` : "A set"}</li>;
+          })}
+        </ul>
+      )}
+      {failed && <p role="alert">This device couldn&apos;t save that. Please try again.</p>}
+      {open === "edit" && editable ? (
+        <SetForm key={op.id} lift={lift} start={typedFrom(asLogged(last), lift)} name="Send again" cancel={() => setOpen(null)}
+          save={(set) => done(fix(user, op, setBody(set, op.body.session_exercise_id,
+            op.code === "set_number_taken" ? nextIndex(inPlace) : op.body.set_index, op.body.replaces_set_id, last.kind === "set" ? last.body.pain : undefined)))} />
+      ) : open === "remove" ? (
+        <div key="ask" className={card.does} role="group" aria-label="Remove from this device?">
+          <p>{whole ? `Remove this workout's changes from this device?${sets.length ? " The sets listed here will be lost." : ""}` : "Remove this set from this device? It will be lost."}</p>
+          <button key="keep" className="quiet" onClick={() => setOpen(null)}>Keep it</button>
+          <button key="yes" onClick={() => done(drop(user, op, whole))}>Yes, remove</button>
+        </div>
+      ) : (
+        <div key="does" className={card.does}>
+          {editable && <button onClick={() => setOpen("edit")}>Check and send again</button>}
+          {(op.kind === "start" || op.kind === "delete") && !GONE.includes(op.code) && <button onClick={() => done(again(user, op))}>Try again</button>}
+          {op.kind === "set" || whole ? <button className="quiet" onClick={() => setOpen("remove")}>Remove</button>
+            : <button className="quiet" onClick={() => done(drop(user, op))}>{op.kind === "delete" ? "Keep the set" : "Go back to the workout"}</button>}
+        </div>
+      )}
+      {ids.size < queue.ops.filter((o) => o.state !== "sent").length && !whole && <p className={card.note}>Your later changes wait on this device until this is settled.</p>}
+    </section>
+  );
+}

@@ -1,14 +1,22 @@
+"use client";
+
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { longDay } from "../lib/day";
+import { sync } from "../lib/queue";
+import { useSync } from "../lib/useQueue";
 import css from "./Shell.module.css";
 
-type Page = { problem: string | null; retry: () => void; signOut: () => void; leaving: boolean };
+type Page = { problem: string | null; retry: () => void; signOut: () => void; leaving: boolean; ended: (e: unknown, token: string) => boolean };
+const changes = (n: number) => (n === 1 ? "1 workout change is" : `${n} workout changes are`);
 
-/** The frame of a signed-in page: title, sign out, the Today and Food switch, top (it stays while the page loads), then the page, a problem or "loading". */
+/** The frame of a signed-in page: title, sign out, the Today and Food switch, top (it stays while the page loads), then the page, a problem or "loading".
+ *  It also sends the workout changes waiting on this device, and says when they can't be sent. */
 export function Shell({ title, day, lead = "", here, page, top, children }: {
-  title: string; day?: string; lead?: string; here: "/" | "/food"; page: Page; top?: ReactNode; children: ReactNode;
+  title: string; day?: string; lead?: string; here: "/" | "/food" | "/workout"; page: Page; top?: ReactNode; children: ReactNode;
 }) {
+  const { n, refused, silent } = useSync(page.ended);
+  const [asking, setAsking] = useState(false);
   return (
     <main>
       <header className={css.head}>
@@ -16,12 +24,28 @@ export function Shell({ title, day, lead = "", here, page, top, children }: {
           <h1>{title}</h1>
           {day && <p>{lead}{longDay(day)}</p>}
         </div>
-        <button className="quiet" onClick={page.signOut} disabled={page.leaving}>Sign out</button>
+        <button className="quiet" onClick={() => (n ? setAsking(true) : page.signOut())} disabled={page.leaving || asking}>Sign out</button>
       </header>
+      {asking && (
+        <div className={css.waiting} role="group" aria-label="Sign out with changes waiting?">
+          <p>{changes(n)} not sent yet. {n === 1 ? "It stays" : "They stay"} on this device, and {n === 1 ? "is" : "are"} sent after you sign in here again.</p>
+          <div>
+            <button key="stay" className="quiet" onClick={() => setAsking(false)}>Stay signed in</button>
+            <button key="go" onClick={page.signOut} disabled={page.leaving}>Sign out anyway</button>
+          </div>
+        </div>
+      )}
       <nav className={css.nav} aria-label="Pages">
-        <Link href="/" aria-current={here === "/" ? "page" : undefined}>Today</Link>
+        <Link href="/" aria-current={here !== "/food" ? "page" : undefined}>Today</Link>
         <Link href="/food" aria-current={here === "/food" ? "page" : undefined}>Food</Link>
       </nav>
+      {n > 0 && (refused || silent) && (
+        <div className={css.waiting} role="status">
+          <p>{changes(n)} saved on this device, not sent yet.</p>
+          {refused ? here !== "/workout" && <Link href="/workout">See what needs attention</Link>
+            : <button className="quiet" onClick={() => void sync()}>Try now</button>}
+        </div>
+      )}
       {top}
       {children || (page.problem ? (
         <div className={css.problem} role="alert">

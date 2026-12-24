@@ -5,3 +5,6 @@
 .nav a { display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 9px; font-weight: 600; color: var(--ink); text-decoration: none; }
 .nav a[aria-current] { background: var(--ink); color: var(--page); }
 .problem { display: grid; gap: 14px; justify-items: start; padding-top: 24px; }
+.waiting { display: grid; gap: 12px; justify-items: start; padding: 14px 16px; margin-bottom: 20px; border: 1px solid var(--control); border-radius: 12px; background: var(--surface); }
+.waiting div { display: flex; flex-wrap: wrap; gap: 12px; }
+.waiting a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--ink); }

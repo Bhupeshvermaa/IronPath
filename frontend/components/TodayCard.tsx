@@ -10,7 +10,7 @@ const HEADLINE: Record<string, string> = {
   rest_day: "Rest day",
   not_started: "No plan started yet",
 };
-const BLOCKED: Record<string, string> = {
+export const BLOCKED: Record<string, string> = {
   on_hold: "Training is paused",
   clearance_pending: "Waiting for a doctor's OK",
   pregnancy: "No training plan right now",
@@ -42,6 +42,7 @@ export function TodayCard({ today, href }: { today: Pick<Today, "state" | "block
         <p key={n} className={css.note}>{n}</p>
       ))}
       {href && (state === "ready" || state === "in_progress") && <Link className={css.open} href={href}>See the exercises</Link>}
+      {href && state === "done" && <Link className={css.open} href={href}>See the summary</Link>}
     </section>
   );
 }

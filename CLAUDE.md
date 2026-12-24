@@ -317,8 +317,12 @@ guarantees.
   blocked: a referral or the session's facts only. No next targets when today is not green: they are today's lighter ones. A row in `tests/test_coach_note.py` for every change.
 - **A next target's line is written by the server** (decided 24 Dec; `coach_note.target`, `next.text`, the note's `line`; `CoachNoteCard`). The browser shows it as sent and works out nothing: two dumbbells as the total and per hand, lb with kg,
   a slab never as kg, "on each side" for `plan.PER_SIDE`. The reasons go through `workout_targets.reason_words`: "the weight goes up" is only for exercises with a weight that grows. An unknown note `type` is "Update needed". A row in `tests/test_coach_note.py` and `frontend/tests/coach.test.tsx` for every change.
-- **The workout page only reads** (decided 24 Dec; `frontend/app/workout`, `ExerciseList`, slice 4a). It shows `GET /workouts/today` in the server's sentences: `next.text`, `next.effort` (reps left; never for a timed exercise), `next.words`, `last_time.text` (completed sets only).
+- **The workout page says what the server says** (decided 24 Dec; `frontend/app/workout`, `ExerciseList`, slice 4a). It shows `GET /workouts/today` in the server's sentences: `next.text`, `next.effort` (reps left; never for a timed exercise), `next.words`, `last_time.text` (completed sets only).
   While training is blocked an open session keeps its names and logged sets, no target. Nobody is asked for one more rep on a tired day or after reaching the top in every set (`reason_words`: wording only, the codes stay). A row in `frontend/tests/workout.test.tsx` for every change.
+- **A workout change is saved on the device first, then sent in order** (decided 24 Dec; `frontend/lib/queue.ts`, `localStorage`, one entry per `user_id`, slice 4b). One request at a time, one tab at a time; what is stored under an id never changes: a retry sends the same content, an edit is a new id.
+  It leaves the queue only when a page has loaded what the server stored, or the user removes it. A refusal holds back all after it and is shown (`Attention`); a 401 or signing out keeps everything, and only the same person's sign-in sends it. No answer is never a refusal. Any signed-in page sends (`Shell`, `useSync`).
+- **Set forms start empty, and a blocked day takes no new set** (decided 24 Dec; `SetForm`, `WorkoutLogger`, `lib/sets.ts`). The coach's target is above the form, never in it. Two dumbbells are typed per hand and stored as the total; a stack's marking is asked. Editing, deleting, finishing and stopping still work while blocked. An edit resends the set's `pain`, or the server would void its report.
+  Without signal an open page keeps its targets for the same day only (`useServer` `keep`), and says when it was last checked; a workout may start so, and its hold check comes when it is sent. An end time over 12 hours after the start is asked, never guessed. A row in `frontend/tests/queue.test.ts`, `sets.test.ts` or `logger.test.tsx` for every change.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -375,7 +379,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 340), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 433), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)
@@ -424,7 +428,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (starting a workout and logging sets, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (pain and swaps, cardio and notes in the workout, opening it with no signal, onboarding and sign-up, chat), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until
