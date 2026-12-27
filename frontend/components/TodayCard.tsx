@@ -40,8 +40,8 @@ export function TodayCard({ today, href, here = false }: { today: Pick<Today, "s
       <p className={css.main}>{state === "ready" ? session!.name : (HEADLINE[state] ?? BLOCKED[state])}</p>
       {session && <p className={css.line}>{state === "ready" ? size : `${session.name}: ${size}`}</p>}
       {blocked !== null && state !== blocked && <p className={css.line}>{BLOCKED[blocked]}</p>}
-      {/* The server's note says to start a plan, which can't be done here before the onboarding slices. */}
-      {(state === "not_started" ? ["Setting up your plan isn't in the app yet."] : notes).map((n) => (
+      {/* The server's note says to start a plan: here that is a link. */}
+      {state === "not_started" ? <div><Link className={css.open} href="/setup">Set up your plan</Link></div> : notes.map((n) => (
         <p key={n} className={css.note}>{n}</p>
       ))}
       {!here && blocked !== null && DOCTOR_ENDS.includes(blocked) && !(href && blocked === "on_hold") && <div><DoctorLink /></div>}

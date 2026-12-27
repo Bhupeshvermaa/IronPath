@@ -15,7 +15,7 @@ const changes = (n: number) => (n === 1 ? "1 workout change is" : `${n} workout 
 /** The frame of a signed-in page: title, sign out, the Today, Food and Coach switch, top (it stays while the page loads), then the page, a problem or "loading".
  *  It also sends the workout changes waiting on this device, and says when they can't be sent. */
 export function Shell({ title, day, lead = "", here, page, top, children }: {
-  title: string; day?: string; lead?: string; here: "/" | "/food" | "/coach" | "/workout" | "/workout/cardio"; page: Page; top?: ReactNode; children: ReactNode;
+  title: string; day?: string; lead?: string; here: "/" | "/food" | "/coach" | "/workout" | "/workout/cardio" | "/setup"; page: Page; top?: ReactNode; children: ReactNode;
 }) {
   const { n, refused, stop, silent } = useSync(page.ended);
   const [asking, setAsking] = useState(false);

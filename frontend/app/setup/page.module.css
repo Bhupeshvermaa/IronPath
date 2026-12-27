@@ -1,0 +1,2 @@
+.step { display: grid; gap: 20px; }
+.step > h2 { font-size: 1.15rem; }

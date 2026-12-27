@@ -1,6 +1,7 @@
 // The only file that talks to the API. The browser calls it directly, so health data never passes the Next.js server.
 import { heardOfPause } from "./copy";
 import type { Session } from "./session";
+import type { Goal, Profile } from "./setup";
 import type { Answers, BodyDay, BodyRequest, Card, CopiedMeal, CopyRequest, Dashboard, Day, Existing, Finished, FoodSearch, LoggedCardio, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest, SwapOption, Workout } from "./types";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "") + "/api/v1";
@@ -200,6 +201,19 @@ export async function me(token: string): Promise<{ user_id: string; timezone: st
   if (typeof got?.user_id !== "string" || !got.user_id || !isZone(got.timezone)) throw new UnreadableAnswer();
   return { user_id: got.user_id, timezone: got.timezone };
 }
+
+const isDate = (x: unknown) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x);
+function readProfile(x: unknown): Profile {
+  const got = x as Partial<Profile> | null;
+  const g = got?.goal;
+  if (!Number.isInteger(got?.onboarding_stage) || !Number.isInteger(got?.onboarding_stages) || g === undefined) throw new UnreadableAnswer();
+  if (g !== null && !(typeof g.primary_goal === "string" && words(g.secondary_goals) && words(g.success) && (g.target_date === null || isDate(g.target_date)))) throw new UnreadableAnswer();
+  return got as Profile;
+}
+/** What onboarding has saved so far. */
+export const profile = async (token: string) => readProfile(await call("GET", "/profile", { token }));
+/** Saves stage 1 as a whole: an answer left out is taken back. The same answers again write nothing. */
+export const saveGoal = async (token: string, goal: Goal) => readProfile(await call("PATCH", "/profile", { token, body: { stage: "goal", ...goal } }));
 
 /** The profile's timezone: which day a meal belongs to is decided there. */
 export async function timezone(token: string): Promise<string> {

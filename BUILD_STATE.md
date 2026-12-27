@@ -3,23 +3,26 @@
 Last checked: 25 Dec 2026, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
 Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
-## Resume here (updated 25 Dec 2026)
+## Resume here (updated 27 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for the next onboarding slice (stage 1, the goal, in the browser; the backend is built) and wait for my "Build it" before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for the next onboarding slice (stage 2, the body, in the browser; the backend is built) and wait for my "Build it" before writing any code.
 
-**Where we stopped.** Sign-up slice 1 is built: with an invite code a person creates an account on the sign-in page and lands on Today. Frontend only. 741 frontend tests; types and build are clean. The backend is unchanged since its last full run (3408 tests, 24 Dec).
-Checked live in Chrome with a made-up person. Dev database on migration 0031, prompt 1.26, rules 1.57.0. A new account can't answer the onboarding questions or start a plan in the app yet.
+**Where we stopped.** Onboarding stage 1 is built in the browser: "Set up your plan" on Today opens `/setup`, where the goal is saved, shown again and changed. Frontend only. 773 frontend tests; types, lint and build are clean. The backend is unchanged since its last full run (3408 tests, 24 Dec).
+Checked live in Chrome with made-up people. Dev database on migration 0031, prompt 1.26, rules 1.57.0. Stages 2 to 5, targets and starting a plan are not in the app yet.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes: none.** Slices 4b, 4c, 4d, 4d-2, 4e-1, 4e-2, Coach slice 1 and sign-up slice 1 are committed on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
+**Uncommitted changes: none.** Slices 4b, 4c, 4d, 4d-2, 4e-1, 4e-2, Coach slice 1, sign-up slice 1 and onboarding stage 1 are committed on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
 on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still gives older frontend counts, so take `main`'s when it is merged.
 
 **Files of the Today cards**
 - `/Users/bhupesh/Downloads/ironpath/frontend/app/page.tsx`: the page and the order of the cards.
 - `/Users/bhupesh/Downloads/ironpath/frontend/components/ReadinessCard.tsx`, `TodayCard.tsx`, `CoachNoteCard.tsx`, `FoodCard.tsx`, `ProgressCard.tsx`, `SafetyBanner.tsx`. Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/readiness.test.tsx`, `coach.test.tsx`, `progress.test.tsx`, `pages.test.tsx`.
 - `/Users/bhupesh/Downloads/ironpath/backend/app/api/routes.py`: `GET /dashboard`, `_readiness_card`, `_coach_note`. The note's words: `/Users/bhupesh/Downloads/ironpath/backend/app/domain/coach_note.py`. Tests: `/Users/bhupesh/Downloads/ironpath/backend/tests/test_coach_note.py`.
+
+**Files of setting up the plan**
+- `/Users/bhupesh/Downloads/ironpath/frontend/app/setup/page.tsx`: the page and saving. `/Users/bhupesh/Downloads/ironpath/frontend/components/GoalForm.tsx`: the form. `/Users/bhupesh/Downloads/ironpath/frontend/lib/setup.ts`: the words. Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/setup.test.tsx`.
 
 **Files of sign-up**
 - `/Users/bhupesh/Downloads/ironpath/frontend/app/signin/page.tsx`: email, code, and what follows. `/Users/bhupesh/Downloads/ironpath/frontend/components/SignUpForm.tsx`. Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/signup.test.tsx`.
@@ -68,7 +71,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Frontend (not running when we stopped), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
   First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
-- Frontend checks, from `frontend/`: `npm test` (expect 741), `npm run typecheck`, `npm run build`.
+- Frontend checks, from `frontend/`: `npm test` (expect 773), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
   TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3408) and `.venv/bin/python -m pyflakes app tests`.
@@ -461,6 +464,9 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
   live in the browser at phone width: a session with kg, two dumbbells, lb, a slab and a plank, opened by keyboard, and no targets on a tired day. No chat message was sent.
 - Slice 4c, pain on a set and swaps (24 Dec; you approved: scores from 1, swaps for pain only, a swap needs a signal, neutral style for the pain questions). Checked: 34 new frontend and 4 new backend tests; 49 deliberate breaks, all caught in the end (3 needed stronger tests, 1 was a needless argument, removed);
   live at phone width with a made-up user: a swap, 9/10 pain with the signal cut, the stop message on both pages, the hold after reconnecting, and an edit with still one hold. No chat message. Not done live: a refused swap, and 4 to 8 pain on a set. Found on the way: the stop message was above the screen, so it now takes the focus.
+- Onboarding stage 1, the goal, in the browser (27 Dec; you approved: the labels, neutral styling, supportive mode's goal wording left as it is and put on the † list; the server alone checks the date). Frontend only, no package.
+  `/setup`: main goal, up to 3 others, success choices, an optional date; resume, change, all five stages finished. 32 tests in `setup.test.tsx`; 44 deliberate breaks, all caught (two after adding tests). Live on the built app in a throwaway Chrome with three made-up accounts: save, reload, today's date refused by the server, the same answers again (no new rows),
+  another main goal (only the new one current, the old ones kept as history and linked to it), no chat messages. Not done live: a lost answer, finished onboarding, an unknown goal, Safari.
 - Sign-up slice 1 (25 Dec; you approved: consent wording for testing only, India time by default, "Setting up your plan isn't in the app yet" on Today). Frontend only, no package.
   26 new tests in `signup.test.tsx`; 33 deliberate breaks, all caught in the end but one that changes nothing (browsers trim an email field themselves). Live on the built app in a throwaway Chrome, with one invite made for it: an unknown email, a wrong invite, an under-18 date, then the account with the same emailed code, signing out and in.
   Account, consent and used invite stored once; no chat message. Not done live: an expired code, a lost answer, a device outside India, Safari.
@@ -779,6 +785,7 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
   confirm route's audit row. Same effect as the user confirming the card they were offered. Chat still stores region words as said; only the resolve card maps them to the body map.
 - Plan and target generation must read `pregnancy` (`energy.propose_targets(pregnant=...)` has no caller yet).
 - A retried stage 5 PATCH after a lost response gets 409; the client should then read `GET /profile`.
+- † Stage 1 in supportive mode (before real testers join): `/setup` still offers "Lose fat" and "Smaller waist" to someone already in supportive mode, and the server accepts them (no calorie figures are given). Decided 27 Dec: left as it is until the expert review.
 - † Stage 5: the pain cut-off (9/10), the PAR-Q+ → constraint mapping, rule 20 and the CLEARANCE_PENDING wording.
 - No upper-limit table for supplements (spec §1B "never exceed an established upper limit", †): the coach is told
   never to raise a dose, and S8 grounds every dose figure, but nothing sums overlap across products yet.

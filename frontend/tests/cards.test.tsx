@@ -30,12 +30,12 @@ describe("Today's session", () => {
     render(<TodayCard today={today({ state: "rest_day", planned: null, notes: ["The server's note."] })} />);
     expect(text()).toContain("Rest day");
     expect(text()).toContain("The server's note.");
-    expect(text()).not.toContain("isn't in the app yet");
+    expect(screen.queryByRole("link", { name: "Set up your plan" })).toBeNull();
   });
-  test("no plan: never told to do what the app can't do yet", () => {
+  test("no plan: a link to set it up, in place of the server's note", () => {
     render(<TodayCard today={today({ state: "not_started", planned: null, notes: ["Start your plan first."] })} />);
     expect(text()).toContain("No plan started yet");
-    expect(text()).toContain("Setting up your plan isn't in the app yet.");
+    expect(screen.getByRole("link", { name: "Set up your plan" }).getAttribute("href")).toBe("/setup");
     expect(text()).not.toContain("Start your plan first.");
   });
   test.each([
