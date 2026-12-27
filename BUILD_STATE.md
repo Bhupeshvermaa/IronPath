@@ -1,20 +1,26 @@
 # Iron Path — build state
 
-Last checked: 25 Dec 2026, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
+Last checked: 28 Dec 2026, on `main`. The repo has a private GitHub remote (`origin`), so it is no longer only on this Mac; you run `git push` yourself.
 Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 
 ## Resume here (updated 28 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for holding back Food and Coach until setup is done (it must never trap someone who needs the coach to lift a pause, or whose text sends them to the coach) (the agreed order is under Next Up) and wait for my "Build it" before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for holding back Food and Coach until setup is done (someone on a safety pause, or sent to the coach by a text in the app, must still get in; the agreed order is under Next Up) and wait for my "Build it" before writing any code.
 
 **Where we stopped.** All five onboarding steps are built in the frontend; the last is health, read back before it is sent, because it closes all five. After them the starting point shows the estimates, suggested targets and training week, lets the user set their own targets, and starts the plan. 1287 frontend tests (28 Dec); types and build are clean. Backend, full run 28 Dec: 3431 tests.
 Dev database on migration 0031, prompt 1.26, rules 1.58.0. Next: holding back Food and Coach, then Coach slice 2 (Next Up). Step 6b-2, the dumbbell and machine loaders, waits for Chiranjeet's sign-off, and so does the Proposed look. The personalized plan flow is parked under Later.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes:** none. The design zip in `docs/` stays out of git. Committed: slices 4b, 4c, 4d, 4d-2, 4e-1, 4e-2, Coach slice 1, sign-up slice 1, onboarding stages 1 to 5 with supplements, stage 6 (starting point, Adjust and Start), whose target it is on Today and Food, the doctor step off for now with the food search, height in feet and inches, and steps 1 to 6b-1 and the tab bar of the brand switch, on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
+**Uncommitted changes:** none. Your design zip `docs/Iron Path design direction-project.zip` is untracked and stays out of git. All code is on GitHub: you pushed up to `84c12ee` on 28 Dec. The commit after it, on local `main`, holds only these stopping notes; `git status -sb` shows whether it is pushed. Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
 on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still gives older frontend counts, so take `main`'s when it is merged.
+
+**Files of the last slices (28 Dec)**
+- The doctor step switch: `doctor_step()` in `/Users/bhupesh/Downloads/ironpath/backend/app/config.py`, read in `/Users/bhupesh/Downloads/ironpath/backend/app/pipeline/plan_facts.py`, `retrieve.py`, `stages.py` and `/Users/bhupesh/Downloads/ironpath/backend/app/api/plan_routes.py`, `routes.py`. Its line in `/Users/bhupesh/Downloads/ironpath/.env.example`. Tests: `/Users/bhupesh/Downloads/ironpath/backend/tests/test_doctor_step.py`.
+- Finding foods: `named()` in `/Users/bhupesh/Downloads/ironpath/backend/app/domain/meals.py`, `find_foods` in `/Users/bhupesh/Downloads/ironpath/backend/app/api/nutrition_routes.py`; `/Users/bhupesh/Downloads/ironpath/frontend/components/FoodSearch.tsx`, `MealItems.tsx`. Tests: `/Users/bhupesh/Downloads/ironpath/backend/tests/test_meal_logger.py`, `/Users/bhupesh/Downloads/ironpath/frontend/tests/mealLook.test.tsx`.
+- Whose target it is: `_remaining` in `/Users/bhupesh/Downloads/ironpath/backend/app/api/nutrition_routes.py`; `targetWords()` in `/Users/bhupesh/Downloads/ironpath/frontend/lib/meal.ts`; `/Users/bhupesh/Downloads/ironpath/frontend/components/Eaten.tsx`, `FoodCard.tsx`.
+- For the next slice, start at: `/Users/bhupesh/Downloads/ironpath/frontend/components/Shell.tsx`, `TabBar.tsx`, `DoctorLink.tsx`, `/Users/bhupesh/Downloads/ironpath/frontend/app/coach/page.tsx`, `/Users/bhupesh/Downloads/ironpath/frontend/app/food/page.tsx`, `/Users/bhupesh/Downloads/ironpath/frontend/app/food/log/page.tsx`, `/Users/bhupesh/Downloads/ironpath/frontend/app/setup/page.tsx`.
 
 **Files of the tab bar**
 - `/Users/bhupesh/Downloads/ironpath/frontend/components/TabBar.tsx` and `TabBar.module.css`: the bar. `/Users/bhupesh/Downloads/ironpath/frontend/components/Shell.tsx`: which pages have it (all without `back`). Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/tabBar.test.tsx`.
@@ -49,7 +55,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
 - Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/food.test.tsx`, `meal.test.ts`.
 - `/Users/bhupesh/Downloads/ironpath/frontend/components/DayNav.tsx`: Previous and Next.
 - `/Users/bhupesh/Downloads/ironpath/frontend/components/CopyMeal.tsx`, `NoteMessage.tsx`, `frontend/lib/useCopy.ts`: Copy last meal. Tests: `frontend/tests/copy.test.tsx`.
-- `/Users/bhupesh/Downloads/ironpath/docs/ui-spec-canvas-2026-12-23.md`: the frozen styling reference. Not applied yet: it waits for Chiranjeet's sign-off.
+- `/Users/bhupesh/Downloads/ironpath/docs/ui-spec-canvas-2026-12-23.md`: the frozen styling reference. Applied from 27 Dec; the Proposed items still wait for Chiranjeet's sign-off.
 - `/Users/bhupesh/Downloads/ironpath/frontend/app/food/saved/page.tsx`, `components/SavedMeals.tsx`, `SavedMealForm.tsx`, `SaveAsMeal.tsx`, `MealItems.tsx`, `lib/saved.ts`, `lib/useSaved.ts`: saved meals. Tests: `frontend/tests/saved.test.tsx`.
 
 **Files of the sleep and weight page**
@@ -73,7 +79,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
   It reloads on code and `backend/.env` changes; stop it with Ctrl-C in that window. Log: `backend/logs/server.log`.
   Startup line: `provider=dev … env=development dev_auth=True email=server log (dev)` (login codes go to that log).
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
-- Frontend (not running when we stopped), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
+- Frontend (running on port 3000 when we stopped, yours; stop it with Ctrl-C), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
   First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
 - Frontend checks, from `frontend/`: `npm test` (expect 1287), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
@@ -81,10 +87,13 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
   TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3431) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
-- **The doctor step is off in development** (your decision, 28 Dec, "for now"): someone who answers yes to chest pain or a heart condition gets a plan at once. Before real people use the app, turn it on (`IRONPATH_DOCTOR_STEP=1`; production always has it) and give it a way out that doesn't depend on chat: the dev coach reads no messages, so its card can never come there.
+- **The doctor step is off in development** (your decision, 28 Dec, "for now"): someone who answers yes to chest pain or a heart condition gets a plan at once. Before real people use the app, turn it on (`IRONPATH_DOCTOR_STEP=1`; production always has it) and give it a way out that doesn't depend on chat: the dev coach reads no messages, so its card can never come there. Step 5's sentence in `HealthStageForm.tsx` must then speak of waiting again.
+- **A number typed with a food is not read** ("2 roti"): roti starts at an assumed 1, and + makes it 2.
+- **A whole meal typed at once names only foods in the list of 54**: "roti and bhindi" offers roti and says nothing about bhindi. The user has to type it on its own.
+- **Chat isn't told whose target it is**: it may call the user's own figure its suggestion (Later).
 - **Pain logged on a set never has a swap** (found 24 Dec, needs your decision and the physiotherapist's): the set's pain takes out the exercise's whole movement, and a swap keeps the movement (spec §1A), so the page says to leave it out (0 of 85 exercises and levels have one).
   Swaps do work for pain told by body part (chat, cardio): then 1 to 12 exercises per region have one. Offering another movement would be a rule change.
-- **Don't invite real people yet.** A new account can use the coach and log food before telling the app about allergies or answering the health questions: the onboarding stages come first. The consent wording is for testing only; a reviewed privacy notice (with sending chat text to an AI provider, and how to withdraw) and consent withdrawal are missing.
+- **Don't invite real people yet.** A new account can use the coach and log food before telling the app about allergies or answering the health questions: the next slice closes that. The consent wording is for testing only; a reviewed privacy notice (with sending chat text to an AI provider, and how to withdraw) and consent withdrawal are missing.
 - **The timezone chosen at sign-up can't be changed in the app.**
 - **Lifting a pause is not checked with a real model.** The `dev` provider never recognises a doctor's check, so on it no card comes. Before real testers: a paid model key and a live check of "my doctor checked me".
 - **A reload clears the conversation on the Coach page** (the server keeps it; open cards and an unanswered message come back). A question the coach asked is gone from the screen too. Older messages are Coach slice 2, with a rule for calorie figures in supportive mode.
@@ -108,7 +117,6 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
 - **Four workout tests fail from midnight to about 1 am in India** (`test_finishing`, `test_a_session_too_long_ago_is_not_last_time`, `test_severe_pain_holds_and_later_sets_are_still_stored`,
   `test_the_today_card_from_ready_to_done`): they start a session some minutes ago, which is then yesterday. Same on `4d61725`; they pass in a morning timezone. The tests need a fixed clock.
 - **Meals in the browser are online only**, and a draft is lost when the page closes. A meal can't be moved to another day: delete it and log it again.
-  Sign-up works in the app, but daily use needs an account with a started plan, still made through the API.
 - **Editing a meal whose note once triggered the support message shows that message again** on every save: the server works it out from the stored note.
 - **The support message has no real contacts yet**: it says they await expert review. Needed before real testers.
 - **The dev database has no backups**: treat what you log there as test data.
@@ -694,7 +702,7 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
 
 ## Next Up
 **Agreed order after the tab bar (27 Dec; follow it without planning it again, each slice on your go):**
-1. **Onboarding:** stage 3, height in feet and inches, stage 4 with supplements stage 5 and stage 6 (starting point, Adjust and Start) are built (28 Dec). The Coach tag on own targets is right on Today and Food (28 Dec). Next: Food and Coach held back until stages 4 and 5 are done.
+1. **Onboarding:** stage 3, height in feet and inches, stage 4 with supplements, stage 5 and stage 6 (starting point, Adjust and Start) are built (28 Dec). The Coach tag on own targets is right on Today and Food (28 Dec). Next: Food and Coach held back until stages 4 and 5 are done.
    To settle in that plan: Coach is where a user says a doctor has checked them, so holding it back must never leave someone on a safety hold with no way to have it lifted.
 2. **Coach slice 2:** older messages, the "Based on" drawer, and calorie figures hidden in supportive mode.
 
