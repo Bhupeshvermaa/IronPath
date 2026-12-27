@@ -426,7 +426,8 @@ def _uncounted(views: list[dict[str, Any]], table: dict[UUID, Any]) -> list[dict
 
 async def _remaining(conn, user: UUID, eaten: dict[str, nutrition_day.Range] | None, partial: bool) -> dict[str, Any]:
     """Today's target as far as the plan screen shows it (plan_facts.started_target, the one reader), less what was eaten.
-    eaten: None when something was logged and none of it can be counted; then nothing is said to be left."""
+    eaten: None when something was logged and none of it can be counted; then nothing is said to be left. set_by: whose
+    figures the target holds, the coach's or the user's own (POST /plan/targets/adjust keeps what they chose)."""
     started = await started_target(conn, user)
     if started is None:
         return {"target_state": "not_started", "remaining": None}
@@ -436,7 +437,8 @@ async def _remaining(conn, user: UUID, eaten: dict[str, nutrition_day.Range] | N
     if eaten is None:
         return {"target_state": part, "remaining": None}
     keys = nutrition_day.NUTRIENTS if part == "all" else ("kcal",)
-    return {"target_state": part, "remaining": {"kind": "REC", "ref": str(target["id"]), **{
+    return {"target_state": part, "remaining": {"kind": "REC", "ref": str(target["id"]),
+                                               "set_by": "user" if target["payload"].get("chosen") else "coach", **{
         k: {"target": target[k], **nutrition_day.left(k, target[k], eaten[k], partial)} for k in keys if target[k] is not None}}}
 
 

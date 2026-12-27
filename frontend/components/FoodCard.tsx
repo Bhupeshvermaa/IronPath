@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { TARGET_STATES } from "../lib/meal";
+import { TARGET_STATES, targetWords } from "../lib/meal";
 import { type CountedFood, type Food, NUTRIENTS, type Range, type SupportiveFood } from "../lib/types";
 import type { ReactNode } from "react";
 import css from "./card.module.css";
@@ -33,6 +33,7 @@ export function FoodCard({ food, href, log }: { food: Food; href?: string; log?:
 
 function Counted({ title, food, look, head, open }: { title: string; food: CountedFood; look: string; head: ReactNode; open: ReactNode }) {
   const { estimated: est, uncounted_count: missed, remaining } = food;
+  const whose = targetWords(remaining?.set_by);
   const left = remaining && NUTRIENTS.flatMap((k) => (remaining[k] ? [{ k, ...remaining[k] }] : []));
   return (
     <section className={look} aria-label={title}>
@@ -51,11 +52,11 @@ function Counted({ title, food, look, head, open }: { title: string; food: Count
       )}
       {missed > 0 && <p className={css.line}>{missed === 1 ? "1 entry isn't counted." : `${missed} entries aren't counted.`}</p>}
       {left && left.length > 0 && (
-        <ul className={css.list} aria-label="Left of today's coach target">
+        <ul className={css.list} aria-label={whose.left}>
           {left.map(({ k, text, target }, i) => (
             <li key={k} className={css.row}>
-              <span>{text}{k === "kcal" && ` (coach target ${n(target)} kcal)`}</span>
-              {i === 0 && <CoachTag />}
+              <span>{text}{k === "kcal" && ` (${whose.name} ${n(target)} kcal)`}</span>
+              {i === 0 && whose.coach && <CoachTag />}
             </li>
           ))}
         </ul>

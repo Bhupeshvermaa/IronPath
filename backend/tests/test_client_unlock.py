@@ -20,7 +20,7 @@ from .test_auth import _s
 from .test_meal_logger import chat_meal, meal, put
 from .test_nutrition_day import DAY, none_shown, paneer, roti
 from .test_plan import _constraint, _hold
-from .test_start_plan import A
+from .test_start_plan import A, ADJUST, START
 from .test_workout_logger import W, now, started
 
 client = ml.client                   # the fixtures
@@ -231,7 +231,29 @@ async def test_the_food_card_shows_the_target_only_as_the_plan_screen_does(user,
     if state == "paused":
         assert card["remaining"] is None and screen is None
     else:
-        assert set(card["remaining"]) == {"kind", "ref", "kcal"} and card["remaining"]["kcal"]["target"] == screen["value"]["kcal"]
+        assert set(card["remaining"]) == {"kind", "ref", "set_by", "kcal"} and card["remaining"]["kcal"]["target"] == screen["value"]["kcal"]
+
+
+@needs_db
+@pytest.mark.parametrize("changes, set_by", [((), "coach"), ((-50,), "user"), ((-50, 0), "coach"), ((0,), "coach")])
+async def test_the_food_card_says_whose_target_it_is(user, loaded, changes, set_by):
+    u = await user(start=False, today_session=False)
+    was = u.targets["value"]["kcal"]
+    for by in changes:                                               # 0: the coach's own figures, sent back
+        u.targets = (await u.post(ADJUST, u.adjust_body(kcal=was + by)))["targets"]
+    await u.post(START, u.ids())
+    left = (await food(u))["remaining"]
+    assert (left["set_by"], left["kcal"]["target"]) == (set_by, was + (changes[-1] if changes else 0))
+
+
+@needs_db
+async def test_calories_the_user_set_stay_theirs_when_only_calories_show(user, loaded):
+    u = await user(start=False, today_session=False, goal="general_fitness")
+    u.targets = (await u.post(ADJUST, u.adjust_body(kcal=u.targets["value"]["kcal"] - 50)))["targets"]
+    await u.post(START, u.ids())
+    await _constraint(u.db, u.uid, "condition")
+    card = await food(u)
+    assert (card["target_state"], set(card["remaining"]), card["remaining"]["set_by"]) == ("calories_only", {"kind", "ref", "set_by", "kcal"}, "user")
 
 
 @needs_db

@@ -367,6 +367,8 @@ guarantees.
   `ACTIVE`, `MISSING` and the states are compared with the backend by a test. A row in `startingPoint.test.tsx` for every change.
 - **The user's own targets are taken as typed or refused, by the server** (decided 28 Dec; `AdjustForm`, `POST /plan/targets/adjust`, slice 6b). Offered only where the plan can be started, never in supportive mode. The range comes only with a refusal and is shown in the server's words (`ApiError.range`); what was typed stays. Carbs have no box and are never worked out here. Under a medical constraint there is only the calories box.
   Start is hidden while the form is open. Own figures (`suggested` is set) have no Coach tag and say what the coach suggested; "Use the coach's figures" sends those back. A changed activity answer replaces them, and its form says so. Any other refusal closes the form and shows what is current. A row in `adjust.test.tsx` for every change.
+- **A target is credited to whoever set it** (decided 28 Dec; `remaining.set_by` in `/nutrition/day` and the dashboard, `targetWords()` in `lib/meal.ts`). `user` while the target's `payload.chosen` holds their figures, `coach` otherwise, also once the coach's figures are put back. Today and Food then say "your own target", with no Coach tag, also to a screen reader.
+  A missing or unknown value credits nobody ("today's target"). Chat isn't told yet. Rows in `test_client_unlock.py`, `cards.test.tsx` and `foodLook.test.tsx` for every change.
 - **One look, from the spec** (27 Dec; `frontend/app/globals.css`, `Provenance.tsx`, step 1 of the brand switch; still Proposed until Chiranjeet signs off). Every colour is a token there, copied from `docs/ui-spec-canvas-2026-12-23.md`; a missing size or colour is asked for, never invented. No shadows. Everyday pages are always light; pages under `app/workout/`
   are always dark (`.night`, in `app/workout/layout.tsx`), whatever the device says. Sindoor (`--stop`) is for a stop or a hold only: a form mistake is bold text. A target has the "Coach" tag, an estimate a dotted line with its ≈, a logged amount bold. Anek Latin is served from `app/fonts/` (the second file is only the ≈); its settings in `app/layout.tsx`
   must be literals, and every page names both files, so `sw.js` keeps them. A row in `look.test.tsx` for every change.
@@ -419,7 +421,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 3408 passing when both are set. From midnight to about 1 am in India four workout tests fail (their session began yesterday): run them later.
+  Expect 3413 passing when both are set. From midnight to about 1 am in India four workout tests fail (their session began yesterday): run them later.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -442,7 +444,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 1275), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 1281), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)
@@ -491,7 +493,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (the Coach tag on targets the user set, on Today and Food; Food and Coach held back until setup is done; in chat: older messages, edit and undo of saved facts, answering recommendations, "based on"), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (Food and Coach held back until setup is done; in chat: whose target it is, older messages, edit and undo of saved facts, answering recommendations, "based on"), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until

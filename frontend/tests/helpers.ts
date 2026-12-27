@@ -38,7 +38,7 @@ export const food = (over: Partial<CountedFood> = {}): CountedFood => ({
   state: "logged", meals_logged: 1, uncounted_count: 0, target_state: "all", notes: [],
   estimated: { partial: false, kcal: r(321, 288, 354), protein_g: r(21, 19, 24), carbs_g: r(4, 3, 4), fat_g: r(25, 22, 28) },
   remaining: {
-    kcal: { target: 1850, text: "About 1,529 kcal left" }, protein_g: { target: 85, text: "About 64 g of protein left" },
+    set_by: "coach", kcal: { target: 1850, text: "About 1,529 kcal left" }, protein_g: { target: 85, text: "About 64 g of protein left" },
     carbs_g: { target: 265, text: "About 261 g of carbs left" }, fat_g: { target: 50, text: "About 25 g of fat left" },
   },
   ...over,

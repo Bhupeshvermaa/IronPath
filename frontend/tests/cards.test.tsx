@@ -69,6 +69,18 @@ describe("Food today", () => {
     expect(text()).toContain("About 1,529 kcal left (coach target 1,850 kcal)");
     expect(text()).toContain("About 25 g of fat left");
   });
+  test("the user's own target is not the coach's, also for a screen reader", () => {
+    render(<FoodCard food={food({ remaining: { ...food().remaining, set_by: "user" } })} />);
+    expect(text()).toContain("About 1,529 kcal left (your own target 1,850 kcal)");
+    expect(screen.getByRole("list", { name: "Left of your own target for today" })).toBeTruthy();
+    expect(document.body.innerHTML).not.toMatch(/coach/i);
+  });
+  test.each([undefined, "dietitian"])("set by %s: nobody is credited", (set_by) => {
+    render(<FoodCard food={food({ remaining: { ...food().remaining, set_by } })} />);
+    expect(text()).toContain("About 1,529 kcal left (today's target 1,850 kcal)");
+    expect(screen.getByRole("list", { name: "Left of today's target" })).toBeTruthy();
+    expect(document.body.innerHTML).not.toMatch(/coach|own/i);
+  });
   test("empty", () => {
     render(<FoodCard food={food({ state: "empty", meals_logged: 0, estimated: null, notes: ["Nothing is logged for this day yet."] })} />);
     expect(text()).toContain("No meals logged");

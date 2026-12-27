@@ -1,4 +1,4 @@
-import { TARGET_STATES } from "../lib/meal";
+import { TARGET_STATES, targetWords } from "../lib/meal";
 import { type CountedDay, type Day, NUTRIENTS, type Range } from "../lib/types";
 import css from "./Eaten.module.css";
 import { Info } from "./Info";
@@ -32,6 +32,7 @@ const Tile = ({ name, eaten }: { name: string; eaten: Range }) => (
 
 function Counted({ title, day }: { title: string; day: CountedDay }) {
   const { estimated: est, remaining } = day;
+  const whose = targetWords(remaining?.set_by);
   const left = remaining ? NUTRIENTS.flatMap((k) => (remaining[k] ? [{ k, ...remaining[k] }] : [])) : [];
   return (
     <section className={css.eaten} aria-label={title}>
@@ -50,11 +51,11 @@ function Counted({ title, day }: { title: string; day: CountedDay }) {
         </>
       )}
       {left.length > 0 && (
-        <ul className={css.left} aria-label="Left of today's coach target">
+        <ul className={css.left} aria-label={whose.left}>
           {left.map(({ k, text, target }, i) => (
             <li key={k}>
-              {i === 0 ? <div className={css.first}><span>{text}</span><CoachTag /></div> : text}
-              {k === "kcal" && <p className={css.target}>Today&apos;s target: {whole(target)} kcal</p>}
+              {i === 0 ? <div className={css.first}><span>{text}</span>{whose.coach && <CoachTag />}</div> : text}
+              {k === "kcal" && <p className={css.target}>{remaining?.set_by === "user" ? "Your own target" : "Today's target"}: {whole(target)} kcal</p>}
             </li>
           ))}
         </ul>

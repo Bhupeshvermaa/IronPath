@@ -161,7 +161,7 @@ async def test_the_whole_answer_for_a_normal_day(user):
     assert e["kcal"] == want and e["kcal"]["low"] < e["kcal"]["value"] < e["kcal"]["high"]
     left = got["remaining"]
     assert (got["target_state"], left["kind"], left["ref"]) == ("all", "REC", u.targets["ref"])
-    assert set(left) == {"kind", "ref", *nd.NUTRIENTS}
+    assert set(left) == {"kind", "ref", "set_by", *nd.NUTRIENTS} and left["set_by"] == "coach"
     for n in nd.NUTRIENTS:
         assert left[n]["target"] == t[n] and abs(left[n]["value"] - (t[n] - e[n]["value"])) <= 1
     assert got["uncounted"] == [] and got["notes"] == [nd.OIL_NOTE]
@@ -228,7 +228,7 @@ async def test_a_medical_constraint_leaves_calories_only(user, kind):
     await lunch(u, await paneer(u))
     got = await day(u)
     screen = (await u.get(A))["targets"]["value"]
-    assert got["target_state"] == "calories_only" and set(got["remaining"]) == {"kind", "ref", "kcal"}
+    assert got["target_state"] == "calories_only" and set(got["remaining"]) == {"kind", "ref", "set_by", "kcal"}
     assert got["remaining"]["kcal"]["target"] == screen["kcal"] and screen.get("protein_g") is None
     assert "protein" not in json.dumps(got["remaining"]) and assessment.MEDICAL_NOTE in got["notes"]
     assert got["estimated"]["protein_g"]["value"] > 0                                   # what was eaten is still the user's own
@@ -254,7 +254,7 @@ async def test_a_maintenance_target_is_not_paused_by_a_pregnancy_told_later(user
     assert tdee <= u.targets["value"]["kcal"] < tdee + 50 and tdee % 50 < 25             # it used to round down here
     await _constraint(u.db, u.uid, "pregnancy")
     got = await day(u)
-    assert got["target_state"] == "calories_only" and set(got["remaining"]) == {"kind", "ref", "kcal"}
+    assert got["target_state"] == "calories_only" and set(got["remaining"]) == {"kind", "ref", "set_by", "kcal"}
     assert (await u.get(A))["targets"]["value"]["kcal"] == u.targets["value"]["kcal"]
 
 

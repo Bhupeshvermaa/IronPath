@@ -32,6 +32,18 @@ describe("the total", () => {
     expect(screen.getAllByText("Coach")).toHaveLength(1);
     expect(screen.getByText("≈ 321").className).toMatch(/estimate/);
   });
+  test("the user's own target: no tag, and no word of the coach, also for a screen reader", () => {
+    show({ remaining: { ...food().remaining, set_by: "user" } });
+    expect(region("Eaten today").textContent).toContain("About 1,529 kcal leftYour own target: 1,850 kcalAbout 64 g of protein left");
+    expect(within(screen.getByRole("list", { name: "Left of your own target for today" })).getAllByRole("listitem")).toHaveLength(4);
+    expect(document.body.innerHTML).not.toMatch(/coach/i);
+  });
+  test.each([undefined, "dietitian"])("set by %s: nobody is credited", (set_by) => {
+    show({ remaining: { ...food().remaining, set_by } });
+    expect(text()).toContain("About 1,529 kcal leftToday's target: 1,850 kcal");
+    expect(screen.getByRole("list", { name: "Left of today's target" })).toBeTruthy();
+    expect(document.body.innerHTML).not.toMatch(/coach|own/i);
+  });
   test("partial: so far, plus what isn't counted, and a dashed end", () => {
     show({ estimated: { ...EST, partial: true } });
     expect(text()).toContain("≈ 321 kcalso farLikely 288 to 354 kcal, plus what isn't counted");
@@ -46,7 +58,7 @@ describe("the total", () => {
     expect(text()).toContain("Today's target: 200 kcal");
   });
   test("a medical limit: only calories left, and what was eaten still shows", () => {
-    show({ target_state: "calories_only", remaining: { kcal: { target: 1850, text: "About 1,529 kcal left" } }, notes: ["Check this with your doctor."] });
+    show({ target_state: "calories_only", remaining: { set_by: "coach", kcal: { target: 1850, text: "About 1,529 kcal left" } }, notes: ["Check this with your doctor."] });
     expect(within(screen.getByRole("list", { name: "Left of today's coach target" })).getAllByRole("listitem")).toHaveLength(1);
     expect(text()).toContain("≈ 21 gprotein");
     expect(text()).toContain("Check this with your doctor.");

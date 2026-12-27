@@ -150,6 +150,12 @@ export function amountText(f: Pick<DayFood, "quantity" | "unit" | "portion" | "q
   return f.quantity_provenance === "user_fact" ? text : `≈ ${text}`;
 }
 
+/** Whose target it is, in words. A value this version doesn't know credits nobody. */
+export function targetWords(setBy?: string): { coach: boolean; left: string; name: string } {
+  if (setBy === "coach") return { coach: true, left: "Left of today's coach target", name: "coach target" };
+  if (setBy === "user") return { coach: false, left: "Left of your own target for today", name: "your own target" };
+  return { coach: false, left: "Left of today's target", name: "today's target" };
+}
 /** What today's target can be, as far as this version knows. Anything else shows no figure. */
 export const TARGET_STATES = ["all", "calories_only", "paused", "not_started"];
 

@@ -25,7 +25,7 @@ export type CountedFood = {
   estimated: ({ partial: boolean } & Record<Nutrient, Range>) | null;
   uncounted_count: number;
   target_state: string;
-  remaining: Partial<Record<Nutrient, Left>> | null; // calories only under a medical constraint
+  remaining: (Partial<Record<Nutrient, Left>> & { set_by?: string }) | null; // calories only under a medical constraint; set_by: "coach", or "user" for figures of their own
   notes: string[];
 };
 export type Food = SupportiveFood | CountedFood;
