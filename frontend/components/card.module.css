@@ -9,13 +9,34 @@
 .more summary { min-height: 44px; padding: 10px 0; font-weight: 600; cursor: pointer; }
 .more .list { margin-top: 0; }
 /* Everything inside is white on Sindoor, also the links and buttons. */
-.safety { --ink: var(--on-stop); --muted: var(--on-stop); --link: var(--on-stop); --control: var(--stop-line); --line: var(--stop-line); background: var(--stop); color: var(--ink); border-color: var(--stop); }
+.safety { --ring: var(--ring-on-dark); --ink: var(--on-stop); --muted: var(--on-stop); --link: var(--on-stop); --control: var(--stop-line); --line: var(--stop-line); background: var(--stop); color: var(--ink); border-color: var(--stop); }
 .safety h2 { color: var(--ink); font-size: 1.125rem; }
 .safety ul { margin: 8px 0 0 20px; }
-.call { display: inline-flex; align-items: center; min-height: 48px; margin-top: 14px; padding: 0 20px; border-radius: 12px; background: var(--call); color: var(--on-call); font-weight: 700; text-decoration: none; }
+.call { display: flex; align-items: center; justify-content: center; min-height: 56px; margin-top: 14px; padding: 0 20px; border-radius: 12px; background: var(--call); color: var(--on-call); font-size: 1.25rem; font-weight: 800; text-decoration: none; }
 .open { display: inline-flex; align-items: center; min-height: 44px; margin-top: 8px; font-weight: 600; color: var(--link); }
 .row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .coach { border: 2px solid var(--coach-card); }
+/* The Today screen (canvas, 23 Dec 2026) */
+.titled h2 { margin: 0; color: var(--ink); font-size: 1.25rem; font-weight: 700; }
+.titled .main { margin-top: 8px; font-size: 1rem; font-weight: 700; }
+.titled .total { font-size: 1.5rem; }
+.total .range { font-size: 1rem; font-weight: 400; }
+.titled .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.button { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border: 1.5px solid var(--control); border-radius: 12px; font-weight: 700; color: var(--ink); text-decoration: none; }
+.bare { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.bare > div { min-width: 0; }
+.bare h2 { color: var(--muted); font-size: 0.9375rem; font-weight: 600; }
+.bare .main { font-size: 1rem; font-weight: 700; }
+.bare .list { margin-top: 6px; padding-top: 0; border: 0; gap: 2px; }
+.bare .open { flex: none; margin: 0; padding: 0 4px; font-weight: 700; text-decoration: none; }
+/* Edge to edge on a phone, as wide as the page's column on a larger screen */
+.raised { display: grid; gap: 14px; margin: 0 -20px; padding: 24px 20px 20px; }
+.raised h2 { font-size: 2.125rem; font-weight: 700; font-stretch: 112%; line-height: 1.12; overflow-wrap: anywhere; }
+.raised .size { display: flex; align-items: baseline; gap: 10px; }
+.raised .soft { color: var(--soft); font-size: 0.9375rem; }
+.raised .open { margin: 0; }
+.raised .button { min-height: 52px; font-size: 1.125rem; }
+.raised .go { border-color: var(--action); background: var(--action); color: var(--on-action); }
 .sets { display: grid; gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .plain { display: grid; gap: 12px; }
 .sets ul, .plain ul { list-style: none; display: grid; gap: 12px; }

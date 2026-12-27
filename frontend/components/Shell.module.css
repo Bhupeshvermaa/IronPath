@@ -1,6 +1,9 @@
 .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
 .head h1 { font-size: 1.75rem; line-height: 1.1; }
 .head p { color: var(--muted); }
+.today { justify-content: flex-start; }
+.today h1 { flex: 1; font-size: 1.1875rem; font-weight: 600; line-height: 1.35; }
+.tile { display: flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--action); color: var(--on-action); font-size: 1.125rem; font-weight: 800; }
 .nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; margin-bottom: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .nav a { display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 9px; font-weight: 600; color: var(--muted); text-decoration: none; }
 .nav a[aria-current] { background: var(--inset); color: var(--link); }

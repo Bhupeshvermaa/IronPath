@@ -353,6 +353,8 @@ guarantees.
 - **One look, from the spec** (27 Dec; `frontend/app/globals.css`, `Provenance.tsx`, step 1 of the brand switch; still Proposed until Chiranjeet signs off). Every colour is a token there, copied from `docs/ui-spec-canvas-2026-12-23.md`; a missing size or colour is asked for, never invented. No shadows. Everyday pages are always light; pages under `app/workout/`
   are always dark (`.night`, in `app/workout/layout.tsx`), whatever the device says. Sindoor (`--stop`) is for a stop or a hold only: a form mistake is bold text. A target has the "Coach" tag, an estimate a dotted line with its ≈, a logged amount bold. Anek Latin is served from `app/fonts/` (the second file is only the ≈); its settings in `app/layout.tsx`
   must be literals, and every page names both files, so `sw.js` keeps them. A row in `look.test.tsx` for every change.
+- **The Today screen shows only what the server sends** (decided 27 Dec; `app/page.tsx`, `TodayCard` with `raised`, step 2 of the brand switch). No weight plate, "3/4 this week", "9 instead of 15 sets" or "Undo change" until `GET /dashboard` has them: an empty plate would read as 0 done. Every known state is the same dark card (`.dark`), an unknown one the plain "Update needed" card;
+  green is only for what can be done now. The button says "See the exercises", because "Start workout" is on `/workout`. The top switch stays until a Progress page exists. The focus ring is navy on light and yellow on dark and on Sindoor; a disabled button on dark is `#0B1728` (both your change to the spec). A row in `todayLook.test.tsx` for every change.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -409,7 +411,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 824), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 843), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)

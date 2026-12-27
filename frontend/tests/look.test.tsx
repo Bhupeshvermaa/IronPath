@@ -22,7 +22,7 @@ const css = all.filter((f) => f.endsWith(".css"));
 const rule = (file: string, name: string) => plain(file).split("}").find((r) => r.split("{")[0].trim() === name)?.split("{")[1] ?? "";
 const tokens = (name: string) => Object.fromEntries([...rule(GLOBAL, name).matchAll(/--([a-z-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2]]));
 const DAY = tokens(":root");
-const NIGHT = { ...DAY, ...tokens(".night") };
+const NIGHT = { ...DAY, ...tokens(".night, .dark") };
 const value = (t: Record<string, string>, name: string): string => t[name].replace(/^var\(--(.+)\)$/, (_, n) => value(t, n));
 
 describe("one source for the look", () => {
@@ -54,9 +54,12 @@ describe("one source for the look", () => {
 
 describe("colours from the spec", () => {
   test("everyday pages are Limewash and white, training pages Gym night", () => {
-    expect(DAY).toMatchObject({ page: "#edf2f2", surface: "#ffffff", ink: "#13233a", muted: "#52637a", action: "#2fbf8a", link: "#0a6b4b", ring: "#f2b233" });
+    expect(DAY).toMatchObject({ page: "#edf2f2", surface: "#ffffff", ink: "#13233a", muted: "#52637a", action: "#2fbf8a", link: "#0a6b4b", ring: "#13233a" });
     expect([value(NIGHT, "page"), NIGHT.surface, NIGHT.field, NIGHT.ink, NIGHT.control]).toEqual(["#13233a", "#0b1728", "#22354f", "#ffffff", "#8fa0b5"]);
-    expect(rule(GLOBAL, ".night")).toContain("color-scheme: dark;");
+    expect(value(NIGHT, "ring")).toBe("#f2b233"); // navy on light, yellow on dark and on Sindoor (decided 27 Dec)
+    expect(rule("components/card.module.css", ".safety")).toContain("--ring: var(--ring-on-dark)");
+    expect([DAY["off-border"], NIGHT.off, NIGHT["off-border"], NIGHT["off-ink"]]).toEqual(["2px solid #d3dde0", "#0b1728", "1.5px solid #22354f", "#8fa0b5"]);
+    expect(rule(GLOBAL, ".night, .dark")).toContain("color-scheme: dark;");
     expect(rule(GLOBAL, "body:has(.night)")).toContain("background: var(--night)");
     expect(rule(GLOBAL, ":focus-visible")).toContain("outline: 3px solid var(--ring); outline-offset: 2px");
   });
@@ -74,7 +77,7 @@ describe("colours from the spec", () => {
   const light = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
     .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
   const PAIRS = [["ink", "page"], ["ink", "surface"], ["ink", "field"], ["muted", "page"], ["muted", "surface"], ["link", "page"], ["link", "surface"], ["link", "inset"], ["on-action", "action"],
-    ["on-picked", "picked"], ["off-ink", "off"], ["coach", "surface"], ["assumed", "surface"], ["on-stop", "stop"], ["on-call", "call"], ["pain", "surface"], ["pain", "page"]];
+    ["on-picked", "picked"], ["off-ink", "off"], ["coach", "surface"], ["coach", "page"], ["soft", "page"], ["assumed", "surface"], ["on-stop", "stop"], ["on-call", "call"], ["pain", "surface"], ["pain", "page"]];
   test.each([["day", DAY], ["night", NIGHT]] as const)("text can be read by %s (4.5 to 1 or more)", (when, t) => {
     // Assumed amounts are on food pages and the pain button on training pages
     const pairs = PAIRS.filter(([a]) => !(when === "day" ? ["pain"] : ["assumed"]).includes(a));

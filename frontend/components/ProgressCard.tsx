@@ -37,7 +37,7 @@ export function ProgressCard({ progress, today }: { progress?: Progress; today: 
   // First, and on its own: in supportive mode nothing about weight is ever looked at.
   if (weight.state === "withheld") {
     return girth ? (
-      <section className={css.card} aria-label={TITLE}>
+      <section className={`${css.card} ${css.titled}`} aria-label={TITLE}>
         <h2>{TITLE}</h2>
         <p className={css.main}>{girth}</p>
       </section>
@@ -48,7 +48,7 @@ export function ProgressCard({ progress, today }: { progress?: Progress; today: 
   const said = weightLines(weight, today);
   if (!said) return <UpdateNeeded title={TITLE} />;
   return (
-    <section className={css.card} aria-label={TITLE}>
+    <section className={`${css.card} ${css.titled}`} aria-label={TITLE}>
       <h2>{TITLE}</h2>
       <p className={css.main}>{said.main}</p>
       {said.line && <p className={css.line}>{said.line}</p>}

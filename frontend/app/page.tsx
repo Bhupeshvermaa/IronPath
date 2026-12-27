@@ -35,9 +35,9 @@ export default function TodayPage() {
         <div className={css.cards}>
           {data.cards.safety && <SafetyBanner safety={data.cards.safety} />}
           <ReadinessCard readiness={data.cards.readiness} />
-          <TodayCard today={data.cards.today} href="/workout" />
+          <TodayCard today={data.cards.today} href="/workout" raised />
           <CoachNoteCard coach={data.cards.coach_note} />
-          <FoodCard food={data.cards.food} href="/food" />
+          <FoodCard food={data.cards.food} href="/food" log={`/food/log?day=${data.local_date}`} />
           <ProgressCard progress={data.cards.progress} today={data.local_date} />
           <Link className={css.log} href="/log">Log sleep, energy or weight</Link>
         </div>
