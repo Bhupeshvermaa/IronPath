@@ -3,18 +3,19 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { BodyStageForm } from "../../components/BodyStageForm";
+import { FoodStageForm } from "../../components/FoodStageForm";
 import { GoalForm } from "../../components/GoalForm";
 import { Shell } from "../../components/Shell";
 import { TrainingStageForm } from "../../components/TrainingStageForm";
 import { UpdateNeeded } from "../../components/UpdateNeeded";
 import card from "../../components/card.module.css";
-import { ApiError, profile, saveBodyStage, saveGoal, saveTraining } from "../../lib/api";
+import { ApiError, profile, saveBodyStage, saveFood, saveGoal, saveTraining } from "../../lib/api";
 import { readSession } from "../../lib/session";
-import { type Body, dateWords, EXPERIENCE, type Goal, GOALS, heightWords, isKnownBody, isKnownGoal, isKnownTraining, isTrainingDone, isWhole, kitName, PLACES, type Profile, readKit, SEX, size, SUCCESS, type TrainingAnswers } from "../../lib/setup";
+import { type Body, BUDGETS, COOKS, dateWords, dayWords, DIETS, EXPERIENCE, type Food, fromChat, type Goal, GOALS, heightWords, IN_CHAT, isFoodDone, isKnownBody, isKnownFood, isKnownGoal, isKnownTraining, isTrainingDone, isWhole, kitName, PLACES, type Profile, readKit, SEX, size, SUCCESS, type TrainingAnswers } from "../../lib/setup";
 import { useServer } from "../../lib/useServer";
 import css from "./page.module.css";
 
-/** Setting up the plan, one step at a time (spec §3 Screen 1). The first three of the five are here so far. */
+/** Setting up the plan, one step at a time (spec §3 Screen 1). The first four of the five are here so far. */
 export default function SetupPage() {
   const page = useServer(profile, { once: true });
   const { data } = page;
@@ -28,7 +29,8 @@ export default function SetupPage() {
 
 const isFinished = (p: Profile) => p.onboarding_stage >= p.onboarding_stages;
 
-function whyNot({ status, detail }: ApiError): string {
+function whyNot({ status, detail, code }: ApiError): string {
+  if (code === "say_it_in_chat") return IN_CHAT;
   if (status === 0 || status >= 500) return "We got no answer, so we can't tell whether this was saved. Save it again: that never saves it twice.";
   if (status === 422 && detail.includes("target date")) return "The date must be after today. Pick a later one, or clear it.";
   if (status === 409) return "Your answers were changed somewhere else at the same moment. Please save again.";
@@ -40,10 +42,11 @@ function Steps({ first, ended, reload }: { first: Profile; ended: (e: unknown, t
   const [goalOpen, setGoalOpen] = useState(!first.goal); // its form is shown, and step 2 waits behind it with what was typed
   const [bodyOpen, setBodyOpen] = useState(!isWhole(first.body));
   const [trainingOpen, setTrainingOpen] = useState(false); // to change it: unanswered, it is always open
+  const [foodOpen, setFoodOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sending = useRef(false);
-  const { goal, body, training, onboarding_stages: of } = now;
+  const { goal, body, training, food, onboarding_stages: of } = now;
 
   async function save(send: (token: string) => Promise<Profile>, close: (open: boolean) => void) {
     if (sending.current) return;
@@ -95,9 +98,7 @@ function Steps({ first, ended, reload }: { first: Profile; ended: (e: unknown, t
                 cancel={isWhole(body) ? () => show(setBodyOpen, false) : undefined} />
             </>
           ) : (
-            <>
-              <SavedBody body={body} busy={busy} change={() => show(setBodyOpen, true)} />
-            </>
+            <SavedBody body={body} busy={busy} change={() => show(setBodyOpen, true)} />
           )}
           {/* Hidden while an earlier step is changed, so what was typed here stays */}
           {body && isKnownBody(body) && isWhole(body) && (
@@ -109,10 +110,23 @@ function Steps({ first, ended, reload }: { first: Profile; ended: (e: unknown, t
                     save={(answers) => void save((token) => saveTraining(token, answers), setTrainingOpen)} cancel={isTrainingDone(now) ? () => show(setTrainingOpen, false) : undefined} />
                 </>
               ) : (
-                <>
-                  <SavedTraining training={now.training} change={() => show(setTrainingOpen, true)} />
-                  <p role="status">Your answers are saved. The next step isn&apos;t in the app yet.</p>
-                </>
+                <SavedTraining training={now.training} busy={busy} change={() => show(setTrainingOpen, true)} />
+              )}
+              {isTrainingDone(now) && isKnownTraining(now.training) && (
+                <div hidden={trainingOpen} className={trainingOpen ? undefined : css.step}>
+                  {food && !isKnownFood(food) ? <UpdateNeeded title="Your food" /> : foodOpen || !isFoodDone(now) ? (
+                    <>
+                      <h2>Step 4 of {of}: Your food</h2>
+                      <FoodStageForm food={food} done={isFoodDone(now)} error={goalOpen || bodyOpen || trainingOpen ? null : error} busy={busy}
+                        save={(answers) => void save((token) => saveFood(token, answers), setFoodOpen)} cancel={isFoodDone(now) ? () => show(setFoodOpen, false) : undefined} />
+                    </>
+                  ) : (
+                    <>
+                      <SavedFood food={now.food} change={() => show(setFoodOpen, true)} />
+                      <p role="status">Your answers are saved. The next step isn&apos;t in the app yet.</p>
+                    </>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -149,7 +163,7 @@ function SavedBody({ body, busy, change }: { body: Body; busy: boolean; change: 
   );
 }
 
-function SavedTraining({ training: t, change }: { training: TrainingAnswers; change: () => void }) {
+function SavedTraining({ training: t, busy, change }: { training: TrainingAnswers; busy: boolean; change: () => void }) {
   const kit = readKit(t.equipment).known.map((k) => kitName(k).toLowerCase());
   return (
     <section className={card.card} aria-label="Your training">
@@ -158,7 +172,25 @@ function SavedTraining({ training: t, change }: { training: TrainingAnswers; cha
       <p className={card.line}>Experience: {EXPERIENCE[t.experience][0]}</p>
       <p className={card.line}>Where: {t.training_location === "both" ? "Gym and home" : PLACES[t.training_location]}</p>
       {t.training_location !== "gym" && <p className={card.line}>At home: {kit.length ? kit.join(", ") : "no equipment"}</p>}
-      <div className={css.change}><button type="button" className="quiet" onClick={change}>Change your training</button></div>
+      <div className={css.change}><button type="button" className="quiet" disabled={busy} onClick={change}>Change your training</button></div>
+    </section>
+  );
+}
+
+function SavedFood({ food: f, change }: { food: Food & { diet_pattern: string }; change: () => void }) {
+  const chat = fromChat(f);
+  return (
+    <section className={card.card} aria-label="Your food">
+      <h2>Your food</h2>
+      <p className={card.main}>{DIETS[f.diet_pattern]}</p>
+      {f.weekday_rules.map((r) => <p key={r.pattern} className={card.line}>{DIETS[r.pattern]} on {dayWords(r.weekdays)}</p>)}
+      <p className={card.line}>Allergies: {f.allergies.length ? f.allergies.join(", ") : f.from_chat.allergies.length ? "none added here" : "none"}</p>
+      {f.excluded_foods.length > 0 && <p className={card.line}>You don&apos;t eat: {f.excluded_foods.join(", ")}</p>}
+      {f.who_cooks && <p className={card.line}>Who cooks: {COOKS[f.who_cooks]}</p>}
+      {f.meals_per_day && <p className={card.line}>Meals a day: {f.meals_per_day}</p>}
+      {f.food_budget && <p className={card.line}>Food budget: {BUDGETS[f.food_budget]}</p>}
+      {chat.length > 0 && <p className={card.line}>From your chat: {chat.join("; ")}</p>}
+      <div className={css.change}><button type="button" className="quiet" onClick={change}>Change your food</button></div>
     </section>
   );
 }

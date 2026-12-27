@@ -354,6 +354,8 @@ guarantees.
   Whole inches only, 4 ft 0 in to 7 ft 6 in; empty inches are asked for, never read as 0. A row in `setupHeight.test.tsx` for every change.
 - **Step 3 asks how someone trains and judges nothing** (decided 28 Dec; `TrainingStageForm`, onboarding stage 3). An empty list at home means "no equipment" to the server, so "None of these" must be ticked. The equipment words are fixed in `lib/setup.ts` (`KIT`, `MACHINES`); a test compares them with `library.EQUIPMENT`: change both together.
   The server adds `dumbbell` to a pair by itself: the form shows the pair only. A word no exercise uses (a kettlebell told in chat) is named and left out, because the server refuses it. Nothing is said about 7 days: the plan explains it. † What each experience level means is for the trainer to review. A row in `setupTraining.test.tsx` for every change.
+- **Step 4 never loses an allergy or a rule it doesn't show** (decided 28 Dec; `FoodStageForm`, onboarding stage 4). The save is whole: what is left out of a list is taken off, so supplements (not shown yet) are sent back as they came, and a day rule other than vegetarian shows "Update needed". A word typed but not added stops the save. What chat told (`from_chat`) is read-only and never fills in an answer:
+  `has_allergies: false` from the server also means "not asked yet" until a diet is saved. `say_it_in_chat` gives a link to the coach. The diets, allergy tiles and who cooks are compared with the backend by tests: change both together. Who cooks, meals and budget can be changed, not cleared. Not here: fasting, cuisine. A row in `setupFood.test.tsx` for every change.
 - **One look, from the spec** (27 Dec; `frontend/app/globals.css`, `Provenance.tsx`, step 1 of the brand switch; still Proposed until Chiranjeet signs off). Every colour is a token there, copied from `docs/ui-spec-canvas-2026-12-23.md`; a missing size or colour is asked for, never invented. No shadows. Everyday pages are always light; pages under `app/workout/`
   are always dark (`.night`, in `app/workout/layout.tsx`), whatever the device says. Sindoor (`--stop`) is for a stop or a hold only: a form mistake is bold text. A target has the "Coach" tag, an estimate a dotted line with its ≈, a logged amount bold. Anek Latin is served from `app/fonts/` (the second file is only the ≈); its settings in `app/layout.tsx`
   must be literals, and every page names both files, so `sw.js` keeps them. A row in `look.test.tsx` for every change.
@@ -429,7 +431,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 1062), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 1102), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)
@@ -478,7 +480,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (onboarding stages 4 and 5, and starting a plan; in chat: older messages, edit and undo of saved facts, answering recommendations, "based on"), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (supplements in onboarding stage 4, stage 5, and starting a plan; in chat: older messages, edit and undo of saved facts, answering recommendations, "based on"), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until

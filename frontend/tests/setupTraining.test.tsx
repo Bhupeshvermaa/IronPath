@@ -32,7 +32,7 @@ const button = (name: string) => screen.queryByRole<HTMLButtonElement>("button",
 const press = (name: string) => fireEvent.click(button(name)!);
 const form = () => screen.queryByRole("form", { name: "Your training" });
 const pick = (name: string | RegExp) => fireEvent.click(screen.getByLabelText(name));
-const on = (name: string | RegExp) => screen.getByLabelText<HTMLInputElement>(name).checked;
+const on = (name: string | RegExp) => within(form()!).getByLabelText<HTMLInputElement>(name).checked;
 const minutes = () => screen.getByLabelText<HTMLInputElement>(/How many minutes/);
 const type = (v: string) => fireEvent.change(minutes(), { target: { value: v } });
 const ticked = () => screen.queryAllByRole<HTMLInputElement>("checkbox").filter((b) => b.checked).map((b) => b.parentElement!.textContent);
@@ -76,7 +76,7 @@ describe("a first visit", () => {
     const { spy, sent } = await open(has(null), has(GYM));
     fill("Gym");
     press("Save");
-    await screen.findByText(/Your answers are saved. The next step isn't in the app yet/);
+    await screen.findByRole("heading", { name: "Step 4 of 5: Your food" });
     expect(sent()).toEqual([{ stage: "training", ...GYM }]);
     expect(spy.mock.calls[1][1]).toMatchObject({ headers: { Authorization: "Bearer tok-1" } });
     expect(saved()).toEqual(["3 days a week, 45 minutes each", "Experience: Beginner", "Where: Gym"]);

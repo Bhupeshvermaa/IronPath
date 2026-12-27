@@ -1,0 +1,11 @@
+/* Step 4: eight numbers in small tiles, days in wider ones (a tick and "Mon" need 84 px), and the foods added so far. */
+fieldset.small > div { grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); }
+fieldset.days > div { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); }
+.add { display: grid; gap: 8px; }
+.row { display: flex; gap: 8px; }
+.row input { flex: 1; min-width: 0; }
+.row button { flex: none; }
+.foods { list-style: none; display: grid; gap: 8px; padding: 0; margin: 0; }
+.foods li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.foods span { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.group { display: grid; gap: 12px; }

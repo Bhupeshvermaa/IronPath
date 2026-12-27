@@ -1,4 +1,4 @@
-// The words for the onboarding answers of backend/app/api/routes.py (GoalStage, BodyStage, TrainingStage). The labels were approved on 27 and 28 Dec 2026.
+// The words for the onboarding answers of backend/app/api/routes.py (GoalStage, BodyStage, TrainingStage, FoodStage). The labels were approved on 27 and 28 Dec 2026.
 import { amount, readNumber } from "./body";
 
 export const GOALS: Record<string, string> = {
@@ -19,7 +19,7 @@ export const SUCCESS: Record<string, string> = {
 export const MOST_OTHERS = 3; // the server refuses more
 
 export type Goal = { primary_goal: string; secondary_goals: string[]; success: string[]; target_date: string | null };
-export type Profile = { onboarding_stage: number; onboarding_stages: number; goal: Goal | null; body: Body | null; training: Training | null };
+export type Profile = { onboarding_stage: number; onboarding_stages: number; goal: Goal | null; body: Body | null; training: Training | null; food: Food | null };
 
 export const WEIGHED: Record<string, string> = { morning_before_food: "Morning, before food", other: "Another time" };
 export const SEX: Record<string, string> = { female: "Female", male: "Male", undisclosed: "Prefer not to say" };
@@ -150,7 +150,89 @@ export const isKnownGoal = (g: Goal) =>
   [g.primary_goal, ...g.secondary_goals].every((k) => Object.hasOwn(GOALS, k)) && g.success.every((k) => Object.hasOwn(SUCCESS, k));
 
 /** Ticks or unticks one. The order ticked is kept, because the server reads it as the order of importance. */
-export const toggled = (list: string[], k: string) => (list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
+export const toggled = <T,>(list: T[], k: T): T[] => (list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
 
 export const dateWords = (day: string) =>
   new Date(`${day}T12:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" });
+
+/** The diets of PATTERN_EXCLUDES in backend/app/domain/diet.py; tests/setupFood.test.tsx compares them. */
+export const DIETS: Record<string, string> = {
+  vegetarian: "Vegetarian",
+  eggetarian: "Eggetarian",
+  non_vegetarian: "Non-veg",
+  pescatarian: "Fish, no meat",
+  jain: "Jain",
+  vegan: "Vegan",
+};
+/** Only these diets have something for a vegetarian day to leave out; the server refuses the others. */
+export const VEG_DAYS_FOR = ["eggetarian", "non_vegetarian", "pescatarian"];
+export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]; // the server's 1 to 7
+/** Each is a word the backend's allergy families know, so "milk" also covers paneer and curd (tests/setupFood.test.tsx checks). */
+export const ALLERGENS: Record<string, string> = {
+  milk: "Milk",
+  peanuts: "Peanuts",
+  "tree nuts": "Tree nuts",
+  gluten: "Gluten",
+  eggs: "Eggs",
+  fish: "Fish",
+  shellfish: "Shellfish",
+  soy: "Soy",
+  sesame: "Sesame",
+};
+export const COOKS: Record<string, string> = { self: "I do", family_or_cook: "Family or cook", mess_or_tiffin: "Mess or tiffin", order_in: "Mostly order in" };
+export const BUDGETS: Record<string, string> = { low: "Low", medium: "Medium", high: "High" };
+export const MEALS = [1, 2, 3, 4, 5, 6, 7, 8];
+export const IN_CHAT = "Tell the coach about this in chat, so it can help properly. To save the rest here, take that word out first.";
+
+export type DayRule = { pattern: string; weekdays: number[] };
+/** What is saved. from_chat: what the coach was told, which this step can't take off. supplements: not shown yet, and sent back as they came. */
+export type Food = {
+  diet_pattern: string | null; allergies: string[]; excluded_foods: string[]; weekday_rules: DayRule[]; who_cooks: string | null; meals_per_day: number | null; food_budget: string | null; supplements: unknown[];
+  from_chat: { diet_patterns: string[]; weekday_rules: DayRule[]; allergies: string[]; excluded_foods: string[] };
+};
+export type FoodAnswers = {
+  diet_pattern: string; has_allergies: boolean; allergies: string[]; excluded_foods: string[]; weekday_rules: DayRule[]; who_cooks?: string; meals_per_day?: number; food_budget?: string; supplements: unknown[];
+};
+/** Saving the form would lose a day rule it has no words for, so then there is no form. */
+export const isKnownFood = (f: Food) => (f.diet_pattern === null || Object.hasOwn(DIETS, f.diet_pattern)) && (f.who_cooks === null || Object.hasOwn(COOKS, f.who_cooks))
+  && (f.food_budget === null || Object.hasOwn(BUDGETS, f.food_budget)) && f.weekday_rules.every((r) => r.pattern === "vegetarian")
+  && [...f.from_chat.diet_patterns, ...f.from_chat.weekday_rules.map((r) => r.pattern)].every((p) => Object.hasOwn(DIETS, p));
+/** Answered in this step: the diet comes from here alone, what the coach was told is in from_chat. */
+export const isFoodDone = (p: Profile): p is Profile & { food: Food & { diet_pattern: string } } => p.food !== null && p.food.diet_pattern !== null;
+
+export const dayWords = (days: number[]) => days.map((d) => WEEKDAYS[d - 1].slice(0, 3)).join(", ");
+export function fromChat({ from_chat: c }: Food): string[] {
+  return [
+    ...c.diet_patterns.map((p) => `Diet: ${DIETS[p]}`), ...c.weekday_rules.map((r) => `${DIETS[r.pattern]} on ${dayWords(r.weekdays)}`),
+    ...(c.allergies.length ? [`Allergies: ${c.allergies.join(", ")}`] : []), ...(c.excluded_foods.length ? [`You don't eat: ${c.excluded_foods.join(", ")}`] : []),
+  ];
+}
+
+const FOOD_NAME = /^[a-z][a-z'-]*( [a-z'-]+){0,3}$/; // FoodName in routes.py
+const MOST_FOODS = 20;
+/** The list with one more food, or why it can't be added. */
+export function addFood(foods: string[], typed: string): string[] | string {
+  const food = typed.trim().toLowerCase().replace(/\s+/g, " ").replace(/\u2019/g, "'"); // a phone types a curly apostrophe
+  if (!FOOD_NAME.test(food) || food.length < 2 || food.length > 40) return "Add one food at a time, in English letters, like kidney beans.";
+  if (foods.includes(food)) return foods;
+  return foods.length >= MOST_FOODS ? `You can add up to ${MOST_FOODS}. Tell the coach about the others in chat.` : [...foods, food];
+}
+
+/** The answers, or the first thing wrong with them. A word typed but not added is asked about: it may be an allergy. */
+export function readFood(f: {
+  diet: string; vegDays: number[]; has: boolean | null; allergies: string[]; allergy: string; excluded: string[]; other: string;
+  cooks: string | null; meals: number | null; budget: string | null; supplements: unknown[];
+}): FoodAnswers | string {
+  const vegDays = VEG_DAYS_FOR.includes(f.diet) ? [...f.vegDays].sort() : [];
+  if (!Object.hasOwn(DIETS, f.diet)) return "Choose how you usually eat.";
+  if (vegDays.length === 7) return "Vegetarian every day is a diet: choose Vegetarian at the top.";
+  if (f.has === null) return "Answer whether you have any food allergies.";
+  for (const typed of [f.has ? f.allergy : "", f.other]) if (typed.trim()) return `You typed "${typed.trim()}" but didn't add it. Add it, or clear the box.`;
+  if (f.has && !f.allergies.length) return "Choose or add your allergies, or answer No.";
+  return {
+    diet_pattern: f.diet, has_allergies: f.has, allergies: f.has ? f.allergies : [], excluded_foods: f.excluded,
+    weekday_rules: vegDays.length ? [{ pattern: "vegetarian", weekdays: vegDays }] : [],
+    ...(f.cooks !== null && { who_cooks: f.cooks }), ...(f.meals !== null && { meals_per_day: f.meals }), ...(f.budget !== null && { food_budget: f.budget }),
+    supplements: f.supplements,
+  };
+}

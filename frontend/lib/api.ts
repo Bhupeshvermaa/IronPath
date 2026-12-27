@@ -1,7 +1,7 @@
 // The only file that talks to the API. The browser calls it directly, so health data never passes the Next.js server.
 import { heardOfPause } from "./copy";
 import type { Session } from "./session";
-import type { BodyAnswers, Goal, Profile, TrainingAnswers } from "./setup";
+import type { BodyAnswers, FoodAnswers, Goal, Profile, TrainingAnswers } from "./setup";
 import type { Answers, BodyDay, BodyRequest, Card, CopiedMeal, CopyRequest, Dashboard, Day, Existing, Finished, FoodSearch, LoggedCardio, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest, SwapOption, Workout } from "./types";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "") + "/api/v1";
@@ -213,6 +213,11 @@ function readProfile(x: unknown): Profile {
   if (b === undefined || (b !== null && !([b.height_cm, b.weight_kg, b.waist_cm].every((v) => maybe(v, "number")) && [b.weighed, b.sex_for_energy].every((v) => maybe(v, "string"))))) throw new UnreadableAnswer();
   const t = got?.training;
   if (t === undefined || (t !== null && !([t.training_days, t.session_minutes].every((v) => maybe(v, "number")) && [t.experience, t.training_location].every((v) => maybe(v, "string")) && words(t.equipment)))) throw new UnreadableAnswer();
+  const f = got?.food;
+  const days = (x: unknown) => Array.isArray(x) && x.every((r) => typeof r?.pattern === "string" && Array.isArray(r.weekdays) && r.weekdays.every((d: unknown) => [1, 2, 3, 4, 5, 6, 7].includes(d as number)));
+  // An allergy that can't be read must never look like none.
+  if (f === undefined || (f !== null && !(maybe(f.meals_per_day, "number") && [f.diet_pattern, f.who_cooks, f.food_budget].every((v) => maybe(v, "string")) && [f.allergies, f.excluded_foods].every(words)
+    && days(f.weekday_rules) && Array.isArray(f.supplements) && [f.from_chat?.diet_patterns, f.from_chat?.allergies, f.from_chat?.excluded_foods].every(words) && days(f.from_chat.weekday_rules)))) throw new UnreadableAnswer();
   return got as Profile;
 }
 /** What onboarding has saved so far. */
@@ -223,6 +228,8 @@ export const saveGoal = async (token: string, goal: Goal) => readProfile(await c
 /** Saves stage 2 as a whole, in the same way. A changed weight replaces the sign-up weight only, never one logged later. */
 export const saveBodyStage = async (token: string, answers: BodyAnswers) => readProfile(await call("PATCH", "/profile", { token, body: { stage: "body", ...answers } }));
 
+/** Saves stage 4 as a whole: what is left out of a list is taken off, so all of it is always sent. */
+export const saveFood = async (token: string, answers: FoodAnswers) => readProfile(await call("PATCH", "/profile", { token, body: { stage: "food", ...answers } }));
 /** Saves stage 3 as a whole, in the same way. For a gym the server takes the home equipment off the profile. */
 export const saveTraining = async (token: string, answers: TrainingAnswers) => readProfile(await call("PATCH", "/profile", { token, body: { stage: "training", ...answers } }));
 
