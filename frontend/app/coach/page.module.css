@@ -1,6 +1,25 @@
-.all { display: grid; gap: 20px; }
+/* The Coach screen (canvas, 23 Dec 2026). The page is at least as tall as the screen, so the box to write in is always at its foot. */
+main:has(.foot) { display: flex; flex-direction: column; min-height: 100dvh; padding-bottom: 0; }
+.all { flex: 1; display: flex; flex-direction: column; gap: 20px; }
+/* What is brought into view stops above the box, also with five lines and a mistake in it. */
+.all > :not(.foot), .all > :not(.foot) * { scroll-margin-bottom: 220px; }
 .turn { display: grid; gap: 14px; }
-.you { justify-self: end; max-width: 85%; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); white-space: pre-line; overflow-wrap: anywhere; }
-.reply { display: grid; gap: 12px; }
+.you { justify-self: end; max-width: min(290px, 100%); padding: 12px 16px; border-radius: 16px 16px 4px 16px; background: var(--night); color: var(--surface); font-size: 1.0625rem; white-space: pre-line; overflow-wrap: anywhere; }
+.reply { display: grid; gap: 10px; font-size: 1.125rem; line-height: 1.45; }
 .reply p { white-space: pre-line; overflow-wrap: anywhere; }
-.reply ul { margin-left: 20px; overflow-wrap: anywhere; }
+.saved { list-style: none; font-size: 1rem; line-height: 1.35; }
+.saved li { display: flex; align-items: baseline; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--control); }
+.saved li::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--link); }
+.saved span { min-width: 0; overflow-wrap: anywhere; }
+.step { color: var(--muted); }
+.box { display: grid; gap: 12px; justify-items: start; padding: 14px 16px; border: 1.5px solid var(--control); border-radius: 16px; background: var(--surface); }
+.does { display: flex; flex-wrap: wrap; gap: 10px; }
+.note { color: var(--muted); font-size: 0.9375rem; }
+.wrong { display: flex; align-items: flex-start; gap: 8px; font-weight: 700; }
+.wrong svg { flex: none; margin-top: 3px; }
+.wrong path { stroke: var(--surface); }
+.foot { position: sticky; bottom: 0; z-index: 1; display: grid; gap: 10px; margin: auto -20px 0; padding: 10px 20px 14px; background: var(--page); }
+.write { display: flex; align-items: flex-end; gap: 10px; }
+/* One line that grows to five. A browser without field-sizing shows the three rows of the textarea itself. */
+.write textarea { flex: 1; min-width: 0; field-sizing: content; min-height: 52px; max-height: 145px; padding: 12px 14px; border: 2px solid var(--ink); border-radius: 12px; background: var(--field); color: inherit; font: inherit; font-size: 1.0625rem; resize: none; }
+.write button { flex: none; width: 72px; min-height: 52px; padding: 0; font-size: 1.125rem; }

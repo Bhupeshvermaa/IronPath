@@ -1,7 +1,8 @@
 "use client";
 
 import type { Card } from "../lib/types";
-import css from "./card.module.css";
+import css from "./ConfirmCard.module.css";
+import { CoachTag } from "./Provenance";
 import { UpdateNeeded } from "./UpdateNeeded";
 
 const KINDS = ["lift_hold", "confirm_clearance", "resolve_constraint", "remove_diet_rule", "end_supportive_mode", "change_goal", "change_equipment"];
@@ -11,11 +12,12 @@ const KINDS = ["lift_hold", "confirm_clearance", "resolve_constraint", "remove_d
 export function ConfirmCard({ card, busy, yes, no }: { card: Card; busy: boolean; yes: () => void; no: () => void }) {
   if (!KINDS.includes(card.kind) || !card.summary) return <UpdateNeeded title="The coach is asking" />;
   return (
-    <section className={`${css.card} ${css.ask}`} aria-label="The coach is asking">
-      <p className={css.asWritten}>{card.summary}</p>
+    <section className={css.offer} aria-label="The coach is asking">
+      <div><CoachTag /></div>
+      <p className={css.words}>{card.summary}</p>
       <div className={css.does}>
         <button onClick={yes} disabled={busy}>Confirm</button>
-        <button className="quiet" onClick={no} disabled={busy}>Not now</button>
+        <button className={`quiet ${css.no}`} onClick={no} disabled={busy}>Not now</button>
       </div>
     </section>
   );

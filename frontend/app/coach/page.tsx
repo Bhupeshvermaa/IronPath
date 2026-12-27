@@ -1,10 +1,9 @@
 "use client";
 
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import card from "../../components/card.module.css";
 import { ConfirmCard } from "../../components/ConfirmCard";
 import { DOCTOR_ENDS } from "../../components/DoctorLink";
-import form from "../../components/MealForm.module.css";
 import { SafetyBanner } from "../../components/SafetyBanner";
 import { Shell } from "../../components/Shell";
 import { TodayCard } from "../../components/TodayCard";
@@ -44,8 +43,9 @@ export default function CoachPage() {
   const [offered, setOffered] = useState<Card[]>([]); // from the last reply, until the server lists them
   const [later, setLater] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
-  const [said, setSaid] = useState("");
+  const [said, setSaid] = useState<{ words: string; wrong: boolean } | null>(null);
   const [box, setBox] = useState(false); // the form works only once the device's own message is read
+  const turn = useRef<HTMLDivElement>(null); // the message without a reply
   const line = useRef<AbortController | null>(null);
   const confirming = useRef(false);
   const lifted = useRef<ReturnType<typeof messages> | null>(null); // what was said to notes when a hold was lifted
@@ -62,7 +62,7 @@ export default function CoachPage() {
       setStep(null);
       setError(null);
       setDraft("");
-      setSaid("");
+      setSaid(null);
     });
     return () => {
       line.current?.abort();
@@ -79,6 +79,11 @@ export default function CoachPage() {
     if (old && !data.safety) old.said.filter((m) => m.level === "red").forEach((m) => dismiss(old.user, m.id));
   }, [data]);
 
+  const busy = step !== null;
+  useEffect(() => { // sent, or given up: never left under the box to write in
+    turn.current?.scrollIntoView?.({ block: "nearest" }); // returns nothing to React: in the newest Chrome this gives a promise
+  }, [busy]);
+
   async function send(m: Message) {
     if (line.current) return;
     const token = readSession()?.token ?? "";
@@ -87,7 +92,7 @@ export default function CoachPage() {
     keepMessage(m);
     setWaiting(m);
     setError(null);
-    setSaid("");
+    setSaid(null);
     setStep("Sending…");
     try {
       const reply = await converse(token, m, (name) => here() && STEPS[name] && setStep(STEPS[name]), mine.signal);
@@ -132,21 +137,21 @@ export default function CoachPage() {
     if (confirming.current) return;
     confirming.current = true;
     setSaving(true);
-    setSaid("");
+    setSaid(null);
     const token = readSession()?.token ?? "";
     try {
       await confirmCard(token, c.confirm_id);
       if (c.kind === "lift_hold") lifted.current = messages();
       setOffered([]);
       setLater((l) => [...l, c.confirm_id]);
-      setSaid("Saved.");
+      setSaid({ words: "Saved.", wrong: false });
     } catch (e) {
       if (!ended(e, token)) {
         const status = e instanceof ApiError ? e.status : 0;
         const over = status === 410 || status === 409;
         if (over) setLater((l) => [...l, c.confirm_id]);
-        setSaid(status === 410 ? "This card was already used or has expired." : status === 409 ? "This card no longer applies. Nothing was changed."
-          : "We couldn't tell whether that was saved. If the card is still here once you have a signal, confirm it again.");
+        setSaid({ wrong: true, words: status === 410 ? "This card was already used or has expired." : status === 409 ? "This card no longer applies. Nothing was changed."
+          : "We couldn't tell whether that was saved. If the card is still here once you have a signal, confirm it again." });
       }
     }
     await load(); // what holds now is the server's to say, whatever came of it
@@ -163,60 +168,64 @@ export default function CoachPage() {
         {!data && !page.problem && <p role="status">Loading…</p>}
         {data?.safety && <SafetyBanner safety={data.safety} here />}
         {data && blocked !== null && !data.safety && <TodayCard today={{ state: blocked, blocked, planned: null, notes: data.today.notes }} here />}
-        {blocked !== null && DOCTOR_ENDS.includes(blocked) && <p>If a doctor has checked you, tell the coach here. The coach can then offer a card to confirm.</p>}
+        {blocked !== null && DOCTOR_ENDS.includes(blocked) && <p className={css.box}>If a doctor has checked you, tell the coach here. The coach can then offer a card to confirm.</p>}
         {page.problem && (
-          <div className={card.ask} role="alert">
-            <p>{page.problem}</p>
+          <div className={css.box} role="alert">
+            <Wrong>{page.problem}</Wrong>
             <button className="quiet" onClick={page.retry}>Try again</button>
           </div>
         )}
         {log.map((t) => <Turn key={t.key} text={t.text} reply={t.reply} />)}
         {waiting && (
-          <div className={css.turn}>
+          <div ref={turn} className={css.turn}>
             <p className={css.you}>{waiting.text}</p>
-            {step ? <p role="status">{step}</p> : (
-              <div className={card.ask} role="group" aria-label="No reply yet">
-                <p role={error ? "alert" : undefined}>{error ?? "This message has no reply yet. Send it again to get it: nothing is recorded twice."}</p>
-                <div className={card.does}>
+            {step ? <p role="status" className={css.step}>{step}</p> : (
+              <div className={css.box} role="group" aria-label="No reply yet">
+                {error ? <Wrong alert>{error}</Wrong> : <p>This message has no reply yet. Send it again to get it: nothing is recorded twice.</p>}
+                <div className={css.does}>
                   <button onClick={() => void send(waiting)}>Send again</button>
                   <button className="quiet" onClick={() => takeAway(waiting)}>Remove from this page</button>
                 </div>
-                <p className={card.note}>Removing it doesn&apos;t undo anything the coach already saved from it.</p>
+                <p className={css.note}>Removing it doesn&apos;t undo anything the coach already saved from it.</p>
               </div>
             )}
           </div>
         )}
-        {cards.map((c) => <ConfirmCard key={c.confirm_id} card={c} busy={saving} yes={() => void confirm(c)} no={() => { setLater((l) => [...l, c.confirm_id]); setSaid("Nothing was changed."); }} />)}
-        <p role="status" className={card.note}>{said}</p>
-        <form className={form.form} onSubmit={submit} noValidate aria-label="Message the coach">
-          <div className={form.field}>
-            <label htmlFor="message">Message the coach</label>
-            <textarea id="message" rows={3} maxLength={MESSAGE_MAX} value={draft} onChange={(e) => setDraft(e.target.value)} />
+        {cards.map((c) => <ConfirmCard key={c.confirm_id} card={c} busy={saving} yes={() => void confirm(c)} no={() => { setLater((l) => [...l, c.confirm_id]); setSaid({ words: "Nothing was changed.", wrong: false }); }} />)}
+        <div role="status">{said && (said.wrong ? <Wrong>{said.words}</Wrong> : <p className={css.note}>{said.words}</p>)}</div>
+        <form className={css.foot} onSubmit={submit} noValidate aria-label="Message the coach">
+          {!waiting && error && <Wrong alert>{error}</Wrong>}
+          <div className={css.write}>
+            <textarea aria-label="Message the coach" placeholder="English or Hinglish" rows={3} maxLength={MESSAGE_MAX} value={draft} onChange={(e) => setDraft(e.target.value)} />
+            <button type="submit" disabled={!box || waiting !== null || !draft.trim()}>Send</button>
           </div>
-          {!waiting && error && <p className={form.error} role="alert">{error}</p>}
-          <div><button type="submit" disabled={!box || waiting !== null || !draft.trim()}>Send</button></div>
         </form>
       </div>
     </Shell>
   );
 }
 
+/** What went wrong, in bold words with a mark of its own. Never red: that is for pain and stop only. */
+const Wrong = ({ alert = false, children }: { alert?: boolean; children: ReactNode }) => (
+  <p className={css.wrong} role={alert ? "alert" : undefined}>
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="currentColor" /><path d="M8 4v4.8M8 11.6v.2" strokeWidth="2" strokeLinecap="round" /></svg>
+    <span>{children}</span>
+  </p>
+);
+
 /** What was sent and what came back. Text only: a reply can never run as code. */
 function Turn({ text, reply }: { text: string; reply: Reply }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => box.current?.focus(), []); // brings the reply into view
   const red = reply.safety_level === "red";
+  const words = <p>{reply.message_markdown.replaceAll("**", "")}</p>;
   return (
     <div className={css.turn}>
       <p className={css.you}>{text}</p>
-      <div ref={box} tabIndex={-1} className={`${card.card} ${css.reply} ${red ? card.safety : ""}`} role={red ? "alert" : "status"} aria-label="Coach">
-        <p>{reply.message_markdown.replaceAll("**", "")}</p>
-        {reply.receipts.length > 0 && (
-          <div>
-            <p className={card.mark}>Saved from your message:</p>
-            <ul>{reply.receipts.map((r, i) => <li key={i}>{r.summary}</li>)}</ul>
-          </div>
-        )}
+      <div ref={box} tabIndex={-1} className={red ? `${card.card} ${card.safety} ${css.reply}` : css.reply} role={red ? "alert" : "status"} aria-label="Coach">
+        {red && words /* what to do now comes before what was saved */}
+        {reply.receipts.length > 0 && <ul className={css.saved}>{reply.receipts.map((r, i) => <li key={i}><span>Saved: {r.summary}</span></li>)}</ul>}
+        {!red && words}
         {reply.support && <p>{reply.support.text}</p>}
         {reply.relief && <p>{reply.relief.text}</p>}
         {reply.question && <p>{reply.question}</p>}

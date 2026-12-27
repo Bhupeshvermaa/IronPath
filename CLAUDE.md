@@ -359,6 +359,8 @@ guarantees.
   no figure, no Not counted card. It stays "Copy last meal": no meal is chosen for the user. "you set", "assumed" and "not counted" are drawn from `data-how` by CSS, because `copy.test.tsx` reads each row's exact text. A row in `foodLook.test.tsx` for every change.
 - **The meal form and Saved meals** (decided 27 Dec; `Back.tsx`, `MealItems`, `MealRows.module.css`, step 4 of the brand switch). Pages opened from another one take `Shell`'s `back`: no switch and no Sign out, but the stop box and messages stay. − and + go by `stepped()` in `lib/meal.ts`: 25 for g and ml, 0.5 for a katori, bowl, cup, glass or plate, else 1, never to zero (Remove does that);
   a tap makes the amount the user's own. Typing still works. In supportive mode nothing there speaks of totals or counting. Copying is not offered in the form, because a copy saves at once. `MealForm.module.css` is shared with the workout, body and goal forms: style the food rows in `MealRows.module.css`. A row in `mealLook.test.tsx` for every change.
+- **The Coach screen's look** (decided 27 Dec; `app/coach/page.module.css`, `ConfirmCard.module.css`, step 5 of the brand switch). The box to write in is sticky at the foot; `scroll-margin-bottom` keeps what is brought into view above it at its tallest, so raise it when the box grows. A mistake is bold with a "!" mark (`Wrong`), never red. A safety reply stays on Sindoor until the page is left, also after the hold is lifted.
+  Never return a scroll call from an effect: in the newest Chrome `scrollIntoView()` gives a promise, and React then breaks the page. Edit, Undo, "Why this answer" and shortcuts are on the canvas but not built: draw none of them. A row in `coachLook.test.tsx` for every change.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -415,7 +417,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 899), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 916), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)

@@ -1,0 +1,7 @@
+/* A change the coach offers (canvas, 23 Dec 2026, Coach) */
+.offer { display: grid; gap: 12px; padding: 14px 16px; border: 2px solid var(--coach-card); border-radius: 16px; background: var(--surface); }
+.words { white-space: pre-line; overflow-wrap: anywhere; }
+.does { display: flex; gap: 10px; }
+.does button { flex: 1; padding: 0 16px; font-size: 1.125rem; }
+.does .no { flex: none; background: var(--surface); font-size: 1rem; white-space: nowrap; }
+.does .no:disabled { background: var(--off); }

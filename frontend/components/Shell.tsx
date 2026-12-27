@@ -22,7 +22,7 @@ export function Shell({ title, day, back, when, here, page, action, top, childre
   const [asking, setAsking] = useState(false);
   return (
     <main>
-      {back ? <Back href={back} title={title} when={when} /> : <header className={here === "/" ? `${css.head} ${css.today}` : css.head}>
+      {back ? <Back href={back} title={title} when={when} /> : <header className={here === "/" ? `${css.head} ${css.today}` : here === "/coach" ? `${css.head} ${css.small}` : css.head}>
         {here === "/" ? <><span className={css.tile} aria-hidden="true">IP</span><h1>{day ? longDay(day) : title}</h1></> : (
           <div>
             <h1>{title}</h1>

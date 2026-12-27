@@ -261,18 +261,18 @@ describe("the reply", () => {
     coach({ lines: [done(reply({ message_markdown: "**Rest** today.\n<img src=x onerror=alert(1)>", receipts: [{ summary: "slept 4 hours" }], relief: { text: "While it settles." }, support: { text: "Call this line." }, question: "How bad is it?" }))] });
     await open();
     await say("  slept 4 hours  ");
-    for (const t of ["Rest today.", "<img src=x", "Saved from your message:slept 4 hours", "While it settles.", "Call this line.", "How bad is it?"]) expect(text()).toContain(t);
+    for (const t of ["Rest today.", "<img src=x", "Saved: slept 4 hours", "While it settles.", "Call this line.", "How bad is it?"]) expect(text()).toContain(t);
     expect(text()).not.toContain("**");
     expect(document.querySelector("img")).toBeNull();
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Coach"); // brought into view
     expect(box().value).toBe("");
-    expect(text()).not.toContain("Saved from your message:While");
+    expect(text()).not.toContain("Saved: While");
   });
   test("nothing saved: nothing said about saving", async () => {
     coach();
     await open();
     await say("hello");
-    expect(text()).not.toContain("Saved from");
+    expect(text()).not.toContain("Saved");
   });
   test("red: an alert, the saved workout goes at once, and the warning follows", async () => {
     const s = coach({ lines: [done(reply({ message_markdown: "Please stop exercising now.", safety_level: "red" }))] });
