@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { clock, localAt, longDay, momentOf } from "../lib/day";
 import { add, newOp, type Op, type Queue, sync, unsent } from "../lib/queue";
 import { isLoggable, isTimed, kept, lastUnit, MAX_SETS, nextIndex, painLevel, setBody, stopFor, type Shown, type ShownExercise, type ShownSet, setWords, typedFrom, EMPTY } from "../lib/sets";
-import type { PainRules } from "../lib/types";
+import type { Next, PainRules } from "../lib/types";
 import { CardioList } from "./CardioList";
 import { ExerciseList } from "./ExerciseList";
 import { NoteCard } from "./NoteCard";
@@ -16,6 +16,8 @@ import { Wrong } from "./Wrong";
 
 const NOT_SAVED = "This device couldn't save that, so nothing changed. Your browser may be blocking storage, or it is full.";
 const LONGEST_MS = 12 * 3_600_000; // the server takes no end time later than this after the start
+/** The coach's one total for every set, in kg. Null when there is none to compare with: a swap, a weight in lb, or sets that differ. */
+const coachKg = (n: Next | null) => (n && n.decision !== "swap" && n.load_unit === "kg" && !n.set_loads ? (n.load_kg ?? null) : null);
 type Open = { exercise: string; set: string | null; what: "form" | "delete" };
 
 /** targets: false when they may not be shown, such as on another day. more: what stands below the workout, above its footer. blocked: no new sets; what was logged can still be changed. */
@@ -40,11 +42,13 @@ export function WorkoutLogger({ user, view, queue, rules, blocked, targets, tz, 
     return true;
   }
 
+  const show = targets && !blocked;
   const takenBy = (e: ShownExercise) => session.exercises.find((x) => x.substituted_for_id && x.substituted_for_id === e.exercise.id);
 
   function setsOf(e: ShownExercise) {
     const lift = e.exercise;
     const loggable = isLoggable(lift);
+    const coach = show && !takenBy(e) ? coachKg(e.next) : null;
     let n = 0;
     const mine = open?.exercise === e.id ? open : null;
     const row = (s: ShownSet) => {
@@ -55,7 +59,7 @@ export function WorkoutLogger({ user, view, queue, rules, blocked, targets, tz, 
           <p className={css.said}>{name}: {setWords(s, lift)}</p>
           <SyncMark mark={s.mark} />
           {here?.what === "form" ? (
-            <SetForm lift={lift} rules={rules} start={typedFrom(s, lift)} name="Save change" cancel={() => setOpen(null)}
+            <SetForm user={user} lift={lift} coach={coach} rules={rules} start={typedFrom(s, lift)} name="Save change" cancel={() => setOpen(null)}
               save={(set) => {
                 const ok = save({ ...newOp(session.id, { kind: "set", body: setBody(set, e.id, s.set_index, s.id) }), stop: stopFor(set.pain, rules, s) }, `${name} changed.`);
                 if (ok) setOpen(null);
@@ -97,7 +101,7 @@ export function WorkoutLogger({ user, view, queue, rules, blocked, targets, tz, 
                   return save(newOp(session.id, { kind: "swap", name: o.name, body }), `Swap saved: ${lift.name} for ${o.name}.`);
                 }} />)}
         {!still && !blocked && !swap && loggable && index <= MAX_SETS && (mine?.set === null ? (
-          <SetForm lift={lift} rules={rules} start={{ ...EMPTY, unit: lastUnit(e) }} name="Save set" cancel={() => setOpen(null)}
+          <SetForm user={user} lift={lift} coach={coach} rules={rules} start={{ ...EMPTY, unit: lastUnit(e) }} name="Save set" cancel={() => setOpen(null)}
             save={(set) => save({ ...newOp(session.id, { kind: "set", body: setBody(set, e.id, index) }), stop: stopFor(set.pain, rules) }, `${isTimed(lift) ? "Hold" : "Set"} saved: ${lift.name}.`)} />
         ) : (
           <div><button aria-label={`Log a set of ${lift.name}`} onClick={() => setOpen({ exercise: e.id, set: null, what: "form" })}>Log a set</button></div>
@@ -106,7 +110,6 @@ export function WorkoutLogger({ user, view, queue, rules, blocked, targets, tz, 
     );
   }
 
-  const show = targets && !blocked;
   const count = session.exercises.reduce((all, e) => all + e.sets.length, 0);
   return (
     <>

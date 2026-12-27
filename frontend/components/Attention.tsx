@@ -88,7 +88,7 @@ export function Attention({ user, queue, rules, view, tz }: { user: string; queu
       {said.length > 0 && <ul>{said.map((s) => <li key={s.id}>{s.words}</li>)}</ul>}
       {failed && <Wrong alert>This device couldn&apos;t save that. Please try again.</Wrong>}
       {open === "edit" && editable ? (
-        <SetForm key={op.id} lift={lift} rules={rules} start={typedFrom(asLogged(last), lift)} name="Send again" cancel={() => setOpen(null)}
+        <SetForm key={op.id} user={user} lift={lift} rules={rules} start={typedFrom(asLogged(last), lift)} name="Send again" cancel={() => setOpen(null)}
           save={(set) => done(fix(user, op, setBody(set, op.body.session_exercise_id,
             op.code === "set_number_taken" ? nextIndex(inPlace) : op.body.set_index, op.body.replaces_set_id), stopFor(set.pain, rules)))} />
       ) : open === "edit" && redo ? (

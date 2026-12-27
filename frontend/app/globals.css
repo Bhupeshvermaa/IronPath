@@ -23,6 +23,9 @@
   --coach: #f2b233; --coach-line: #f2b233; --coach-card: #f2b233;
   --pain: #ffb4a8; --pain-line: #ff9a8a;
   background: var(--page); color: var(--ink);
+  /* The equipment drawing */
+  --metal: #a9b8cc; --metal-dark: #8fa0b5; --metal-light: #c3cfdd; --metal-end: #dce4ec;
+  --plate: #2fbf8a; --plate-side: #0a6b4b; --plate-rim: #7fddbb; --on-plate: #0b1728;
 }
 .night { min-height: 100dvh; }
 * { box-sizing: border-box; margin: 0; padding: 0; }

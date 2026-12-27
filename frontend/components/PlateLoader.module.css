@@ -1,0 +1,29 @@
+/* Design C, "load it yourself" (canvas, 23 Dec 2026: Workout). It stands in an exercise card, so the drawing alone runs to the card's edges. */
+.loader { display: grid; gap: 8px; min-width: 0; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 0 12px; }
+.top { align-items: start; }
+.words { display: grid; gap: 2px; min-width: 0; }
+.total, .none { min-height: 46px; line-height: 46px; font-weight: 800; font-stretch: 118%; }
+.total { font-size: 2.875rem; }
+.total span, .none { font-size: 1.5rem; }
+.none { font-weight: 700; font-stretch: 100%; }
+.muted { color: var(--muted); }
+.beside { font-weight: 700; }
+.over { color: var(--coach); }
+.link { min-height: 44px; padding: 0; border: 0; background: none; color: var(--link); white-space: nowrap; }
+.link:disabled { border: 0; background: none; color: var(--off-ink); }
+.bar { display: block; width: calc(100% + 32px); height: auto; margin: 0 -16px; }
+.shaft { fill: var(--metal); }
+.mid { fill: var(--metal-dark); }
+.light { fill: var(--metal-light); }
+.end { fill: var(--metal-end); }
+.side { fill: var(--plate-side); }
+.face { fill: var(--plate); stroke: var(--plate-rim); stroke-width: 2; }
+.bar text { fill: var(--on-plate); stroke: var(--plate); stroke-width: 3; paint-order: stroke; font-weight: 800; text-anchor: middle; }
+/* Three in a row on a phone: six of 52px don't fit beside each other in a card. */
+.rack { display: grid; grid-template-columns: repeat(3, 52px); justify-content: space-around; gap: 10px 8px; }
+.rack button { width: 52px; min-height: 52px; padding: 0; border: 5px solid var(--plate); border-radius: 50%; background: var(--page); color: var(--ink); font-weight: 800; }
+.rack button:disabled { border-color: var(--inset); background: var(--off); color: var(--off-ink); }
+/* A total such as 177.5 kg needs the whole row on the narrowest phones: the bar then always stands under it, so nothing jumps. */
+@media (max-width: 359px) { .top { flex-wrap: wrap; } .top .words { width: 100%; } }
+@media (min-width: 480px) { .rack { grid-template-columns: repeat(6, 52px); justify-content: space-between; } }

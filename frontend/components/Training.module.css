@@ -32,6 +32,7 @@ main:has(.foot) { display: flex; flex-direction: column; min-height: 100dvh; pad
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .top p { font-size: 1.25rem; font-weight: 700; }
 .top button, .does button { min-height: 48px; }
+.link { min-height: 44px; padding: 0; border: 0; background: none; color: var(--link); }
 .does { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .does p { flex: 1 1 100%; }
 .does .go { flex: 1; min-height: 52px; font-size: 1.125rem; }

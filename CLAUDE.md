@@ -363,7 +363,10 @@ guarantees.
   Never return a scroll call from an effect: in the newest Chrome `scrollIntoView()` gives a promise, and React then breaks the page. Edit, Undo, "Why this answer" and shortcuts are on the canvas but not built: draw none of them. A row in `coachLook.test.tsx` for every change.
 - **The training pages' look** (decided 27 Dec; `Training.module.css`, `CardioForm`, `WorkoutLogger`, `SyncMark`, `ActivityIcon`, `Wrong`, step 6a of the brand switch). Styles for `/workout` and `/workout/cardio` go in `Training.module.css`; `MealForm.module.css` and `card.module.css` are the light pages'. The cardio form presets nothing (the canvas draws Run, 30 and Moderate): − and + go by 5
   from 1 to 600, and what is typed is saved as typed. A mistake in the closed details opens them. The save button names the activity, an edit says "Save change". The workout's footer sticks, and gives way to any open form, fieldset or `role="group"`, so it never covers "Save set": a new form there must be one of these. A radio covers its whole tile, unseen: keep its focus ring on the label.
-  White (`--segment`) is only for how hard something was. Plates, dumbbell and pin controls come in step 6b, with these plain inputs kept as the fallback. A row in `trainingLook.test.tsx` for every change.
+  White (`--segment`) is only for how hard something was. Dumbbell and pin controls come after Chiranjeet's sign-off on their look, with these plain inputs kept as the fallback. A row in `trainingLook.test.tsx` for every change.
+- **A barbell is loaded by tapping plates** (decided 27 Dec; `PlateLoader`, `lib/plates.ts`, design C, step 6b-1 of the brand switch). Nothing counts until a plate or "Just the bar" is tapped, and the coach's weight is never filled in. The total goes into the same `typed.weight` as a typed number, so `readSet` checks and saves both alike.
+  Plates stay on after a save, reps don't. An edit, or an exercise last logged in lb, opens as a number; "Use plates" takes a number only when this bar makes it exactly (`platesFor`), never the nearest. At most 7 plates and 80 kg a side: for more, the weight is typed. The bar is remembered per user and exercise, only when a set is saved.
+  The line beside the coach compares totals in kg and only informs: none when training is blocked, on a swap, for a warm-up, in lb, or when the sets' weights differ (`coachKg`). Only a barbell has it so far. A row in `plateLoader.test.tsx` for every change.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -420,7 +423,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 952), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 1006), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)

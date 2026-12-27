@@ -64,8 +64,9 @@ export type Dashboard = {
 };
 
 // ---------- today's workout (backend/app/api/workout_routes.py) ----------
-/** The coach's next target. text, words and effort are finished sentences; decision "swap" has words only. */
-export type Next = { decision: string; text: string; words: string[]; effort: string | null };
+/** The coach's next target. text, words and effort are finished sentences; decision "swap" has words only.
+ *  load_kg: the total in kg, also when it is marked in lb. set_loads: when the sets don't all have the same weight. */
+export type Next = { decision: string; text: string; words: string[]; effort: string | null; load_kg?: number | null; load_unit?: string | null; set_loads?: number[] | null };
 type Last = { text: string | null } | null;
 /** How an exercise is counted. implement_count: the dumbbells held. */
 export type Lift = { name: string; load_type: string; load_mode: string | null; implement_count: number | null; per_side: boolean };

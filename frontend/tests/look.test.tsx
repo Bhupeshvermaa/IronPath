@@ -68,6 +68,10 @@ describe("colours from the spec", () => {
     expect(container.querySelector(".night p")).toBeTruthy();
     expect(all.filter((f) => /className="night"/.test(read(f)))).toEqual(["app/workout/layout.tsx"]);
   });
+  test("the equipment drawing, on training pages", () => {
+    expect(["metal", "metal-dark", "metal-light", "metal-end", "plate", "plate-side", "plate-rim", "on-plate"].map((n) => NIGHT[n]))
+      .toEqual(["#a9b8cc", "#8fa0b5", "#c3cfdd", "#dce4ec", "#2fbf8a", "#0a6b4b", "#7fddbb", "#0b1728"]);
+  });
   test("Sindoor is for a stop only", () => {
     const uses = css.filter((f) => f !== GLOBAL).flatMap((f) => plain(f).split("}").filter((r) => r.includes("var(--stop)")).map((r) => r.split("{")[0].trim()));
     expect(uses).toEqual([".stop", ".safety"]);
