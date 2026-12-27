@@ -1,0 +1,32 @@
+/* The meal form and a saved meal's form (canvas, 23 Dec 2026). MealForm.module.css is shared with the workout, body and goal forms. */
+.all { display: grid; gap: 16px; }
+.all :is(input, select, textarea, button) { scroll-margin-bottom: 120px; } /* never under the footer */
+.saved { display: flex; align-items: center; justify-content: center; min-height: 44px; border: 1.5px solid var(--control); border-radius: 12px; background: var(--surface); color: var(--ink); font-weight: 700; text-decoration: none; }
+.find { display: grid; gap: 6px; }
+.find input { min-height: 52px; border: 2px solid var(--ink); font-size: 1.0625rem; }
+.find input:disabled { border: var(--off-border); }
+.rows { list-style: none; margin: 0 -20px; padding: 4px 20px; background: var(--surface); }
+.rows li { display: grid; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.rows li:last-child { border-bottom: 0; }
+.row { display: flex; align-items: center; gap: 8px; }
+.what { flex: 1; min-width: 0; }
+.name { font-size: 1.0625rem; font-weight: 700; overflow-wrap: anywhere; }
+.source, .guess { color: var(--muted); font-size: 0.875rem; }
+.guess { color: var(--assumed); }
+.row button { flex: none; width: 44px; min-height: 44px; padding: 0; border-color: var(--control); background: var(--inset); color: var(--ink); font-size: 1.375rem; font-weight: 600; line-height: 1; }
+.row button:disabled { background: var(--off); color: var(--off-ink); border: var(--off-border); }
+.amount { position: relative; flex: none; width: 76px; }
+.amount input { min-height: 44px; padding: 0 4px; text-align: center; font-weight: 700; }
+.amount span { position: absolute; left: 6px; top: 11px; font-weight: 700; pointer-events: none; }
+.guessed input { padding-left: 18px; border-bottom: 2px dotted var(--assumed-line); }
+.more { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.more select { flex: 0 1 auto; min-width: 0; min-height: 44px; max-width: 65%; padding: 0 10px; font: inherit; color: inherit; background: var(--field); border: 1.5px solid var(--control); border-radius: 12px; }
+.more select:disabled { background: var(--off); color: var(--off-ink); border: var(--off-border); }
+.more button { min-height: 44px; padding: 0 14px; }
+.notes { display: grid; gap: 8px; }
+.foot { position: sticky; bottom: 0; z-index: 1; display: grid; gap: 10px; margin: 0 -20px; padding: 12px 20px 22px; background: var(--page); }
+.foot > div { display: flex; gap: 10px; }
+.foot button { min-height: 52px; }
+.foot .main { flex: 1; font-size: 1.125rem; }
+.foot .main ~ button, .foot .keep { padding: 0 16px; white-space: nowrap; }
+.foot a { display: inline-flex; align-items: center; min-height: 44px; color: var(--link); font-weight: 600; }

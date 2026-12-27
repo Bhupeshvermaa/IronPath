@@ -2,18 +2,20 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useCallback, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, saveMeal } from "../lib/api";
-import { type Draft, type DraftItem, draftProblem, mealRequest, SLOTS } from "../lib/meal";
+import { type Draft, type DraftItem, draftProblem, mealRequest, SLOTS, slotWord } from "../lib/meal";
 import { foodHref, localAt } from "../lib/day";
 import { readSession } from "../lib/session";
 import type { Limits, MealRequest, NoteEffect } from "../lib/types";
 import { useSaved } from "../lib/useSaved";
 import { FoodSearch } from "./FoodSearch";
+import { Info } from "./Info";
 import { MealItems } from "./MealItems";
 import { NoteMessage } from "./NoteMessage";
 import { SaveAsMeal } from "./SaveAsMeal";
-import css from "./MealForm.module.css";
+import form from "./MealForm.module.css";
+import css from "./MealRows.module.css";
 
 const NOTE_MAX = 1000;
 const UNSURE = "We got no answer, so this meal may or may not be saved. Try again: it can't be saved twice.";
@@ -28,9 +30,9 @@ const REFUSED: Record<string, string> = {
   notes_unavailable: "Notes can't be saved right now. Remove the note, or try again later.",
 };
 
-/** hidden: how many of the saved meal's foods are left out, because the server hides their names (supportive mode). */
-export function MealForm({ start, units, limits, chatText, hidden = 0, ended }: {
-  start: Draft; hidden?: number; units: string[]; limits: Limits; chatText: string | null; ended: (e: unknown, token: string) => boolean;
+/** hidden: how many of the saved meal's foods are left out, because the server hides their names (supportive mode). onHead: the meal and time chosen so far, for the page's title. */
+export function MealForm({ start, units, limits, chatText, hidden = 0, supportive, onHead, ended }: {
+  start: Draft; supportive: boolean; onHead: (slot: string, time: string) => void; hidden?: number; units: string[]; limits: Limits; chatText: string | null; ended: (e: unknown, token: string) => boolean;
 }) {
   const router = useRouter();
   const [draft, setDraft] = useState(start);
@@ -39,7 +41,9 @@ export function MealForm({ start, units, limits, chatText, hidden = 0, ended }: 
   const [busy, setBusy] = useState(false);
   const [unsure, setUnsure] = useState<MealRequest | null>(null); // sent with no answer: only this same request may go again
   const [said, setSaid] = useState<{ effect: NoteEffect; held: boolean } | null>(null); // held: this meal added a hold, which Today shows
+  const [keeping, setKeeping] = useState(false); // the form that keeps these foods as a saved meal is open
   const sending = useRef(false);
+  useEffect(() => onHead(draft.slot, draft.time), [onHead, draft.slot, draft.time]);
   const back = () => foodHref(start.day, localAt(new Date(), start.tz).day); // the meal's own day, also when midnight has passed
 
   const set = (part: Partial<Draft>) => setDraft((d) => ({ ...d, ...part }));
@@ -89,7 +93,7 @@ export function MealForm({ start, units, limits, chatText, hidden = 0, ended }: 
 
   if (said) {
     return (
-      <div className={css.said}>
+      <div className={form.said}>
         <p>Your meal is saved.</p>
         <NoteMessage effect={said.effect} />
         <button onClick={() => router.push(said.held ? "/" : back())}>{said.held ? "Go to Today" : "OK"}</button>
@@ -97,50 +101,64 @@ export function MealForm({ start, units, limits, chatText, hidden = 0, ended }: 
     );
   }
 
+  const today = start.day === localAt(new Date(), start.tz).day;
+  const fresh = !start.replaces_id && !start.saved_meal_id;
+  const locked = busy || unsure !== null;
   return (
-    <>
-    <form onSubmit={submit} noValidate>
-      <fieldset className={css.form} disabled={busy || unsure !== null}>
-        {chatText !== null && <p className={css.hint}>You told the coach: {chatText}. List the foods here and this replaces it.</p>}
-        <fieldset className={css.slots}>
-          <legend>Which meal?</legend>
-          <div>
-            {SLOTS.map(([k, name]) => (
-              <label key={k}><input type="radio" name="slot" checked={draft.slot === k} onChange={() => set({ slot: k })} />{name}</label>
-            ))}
+    <div className={css.all}>
+      {/* Only before anything is written: opening it later would lose it */}
+      {fresh && today && !locked && !draft.items.length && !draft.note && <Link className={css.saved} href="/food/saved">Saved meals</Link>}
+      <form id="meal" onSubmit={submit} noValidate>
+        <fieldset className={form.form} disabled={locked}>
+          {chatText !== null && <p className={form.hint}>You told the coach: {chatText}. List the foods here and this replaces it.</p>}
+          <fieldset className={form.slots}>
+            <legend>Which meal?</legend>
+            <div>
+              {SLOTS.map(([k, name]) => (
+                <label key={k}><input type="radio" name="slot" checked={draft.slot === k} onChange={() => set({ slot: k })} />{name}</label>
+              ))}
+            </div>
+          </fieldset>
+          <div className={form.field}>
+            <label htmlFor="time">Time you ate</label>
+            <input id="time" type="time" value={draft.time} onChange={(e) => set({ time: e.target.value })} />
           </div>
+          <FoodSearch add={add} failed={ended} totals={!supportive} />
+          {hidden > 0 && (
+            <p className={form.hint}>{hidden === 1 ? "One food's name is hidden right now. Add it again if you ate it."
+              : `The names of ${hidden} foods are hidden right now. Add them again if you ate them.`}</p>
+          )}
+          <MealItems items={draft.items} units={units} limits={limits} checked={checked} totals={!supportive} set={setItems} />
+          {draft.kept_note !== null ? (
+            <div className={form.does}>
+              <p>Your note is kept.</p>
+              <button type="button" className="quiet" onClick={() => set({ kept_note: null })}>Remove or replace it</button>
+            </div>
+          ) : (
+            <div className={form.field}>
+              <label htmlFor="note">Note (optional)</label>
+              <textarea id="note" rows={2} maxLength={NOTE_MAX} value={draft.note} onChange={(e) => set({ note: e.target.value })} />
+            </div>
+          )}
         </fieldset>
-        <div className={css.field}>
-          <label htmlFor="time">Time you ate</label>
-          <input id="time" type="time" value={draft.time} onChange={(e) => set({ time: e.target.value })} />
+      </form>
+      {!supportive && (
+        <div className={css.notes}>
+          <Info>Your own foods and oil or ghee aren&apos;t counted, so the day&apos;s total may be higher.</Info>
+          {!start.replaces_id && today && <Info>The Food tab&apos;s total for today updates when you log this.</Info>}
         </div>
-        <FoodSearch add={add} failed={ended} />
-        {hidden > 0 && (
-          <p className={css.hint}>{hidden === 1 ? "One food's name is hidden right now. Add it again if you ate it."
-            : `The names of ${hidden} foods are hidden right now. Add them again if you ate them.`}</p>
-        )}
-        <MealItems items={draft.items} units={units} limits={limits} checked={checked} set={setItems} />
-        {draft.kept_note !== null ? (
-          <div className={css.does}>
-            <p>Your note is kept.</p>
-            <button type="button" className="quiet" onClick={() => set({ kept_note: null })}>Remove or replace it</button>
-          </div>
-        ) : (
-          <div className={css.field}>
-            <label htmlFor="note">Note (optional)</label>
-            <textarea id="note" rows={2} maxLength={NOTE_MAX} value={draft.note} onChange={(e) => set({ note: e.target.value })} />
-          </div>
-        )}
-      </fieldset>
-      <div className={css.form} style={{ marginTop: 20 }}>
-        {(unsure || error) && <p className={css.error} role="alert">{unsure ? UNSURE : error}</p>}
-        <div className={css.does}>
-          <button type="submit" disabled={busy || saving.busy}>{busy ? "Saving…" : unsure ? "Try again" : "Save meal"}</button>
-          <Link href={back()}>{unsure ? "Go back and check" : "Cancel"}</Link>
+      )}
+      <SaveAsMeal saving={saving} items={draft.items} limits={limits} locked={locked} open={keeping} setOpen={setKeeping} />
+      <div className={css.foot}>
+        {(unsure || error) && <p className={form.error} role="alert">{unsure ? UNSURE : error}</p>}
+        <div>
+          {!keeping && !saving.done && <button type="button" className={`quiet ${css.keep}`} onClick={() => setKeeping(true)} disabled={locked}>Save as a meal</button>}
+          <button type="submit" form="meal" className={css.main} disabled={busy || saving.busy}>
+            {busy ? "Saving…" : unsure ? "Try again" : start.replaces_id ? "Save changes" : `Log ${draft.slot ? slotWord(draft.slot) : "meal"}`}
+          </button>
         </div>
+        {unsure && <Link href={back()}>Go back and check</Link>}
       </div>
-    </form>
-    <SaveAsMeal saving={saving} items={draft.items} limits={limits} locked={busy || unsure !== null} />
-    </>
+    </div>
   );
 }

@@ -22,6 +22,7 @@ afterEach(() => void vi.useRealTimers());
 const DAY = "GET /nutrition/day", SAVED = "GET /nutrition/saved-meals", FOODS = "GET /nutrition/foods", PUT = "PUT /nutrition/saved-meals/", LOG = "PUT /nutrition/food-logs/", DEL = "DELETE /nutrition/saved-meals/";
 const SUPPORTIVE = { date: "2026-12-23", meals: [] };
 const FIGURES = /kcal|calorie|protein|carbs|\bfat\b/i;
+const SAVE = /^(Log (?!a meal)|Save changes$|Try again$)/; // its words follow the meal chosen
 const text = () => document.body.textContent ?? "";
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const button = (name: string | RegExp) => screen.queryByRole("button", { name }) as HTMLButtonElement | null;
@@ -43,12 +44,12 @@ const ok = (over = {}) => ({ ...LUNCH, note_effect: null, ...over });
 async function list(meals: SavedMeal[] = [LUNCH, GYM], more: Record<string, unknown> = {}) {
   const spy = server({ [DAY]: counted(), [SAVED]: { saved_meals: meals }, ...more });
   render(<SavedPage />);
-  await screen.findByRole("link", { name: "Back to Food" });
+  await waitFor(() => expect(text()).not.toContain("Loading"));
   return spy;
 }
 async function edit(more: Record<string, unknown> = {}, meals = [LUNCH]) {
   query.edit = meals[0].id;
-  const spy = server({ [SAVED]: { saved_meals: meals }, [FOODS]: found(EGG, PANEER), [PUT]: ok(), ...more });
+  const spy = server({ [DAY]: counted(), [SAVED]: { saved_meals: meals }, [FOODS]: found(EGG, PANEER), [PUT]: ok(), ...more });
   render(<SavedPage />);
   await screen.findByRole("heading", { name: "Edit saved meal" });
   await waitFor(() => expect(text()).not.toContain("Loading"));
@@ -149,7 +150,7 @@ describe("supportive mode", () => {
     const spy = await log({ [DAY]: SUPPORTIVE }, [HIDDEN]);
     expect(text()).toContain("One food's name is hidden right now. Add it again if you ate it.");
     lunchSlot();
-    press("Save meal");
+    press(SAVE);
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/food"));
     expect(puts(spy, "food-logs")[0]).toMatchObject({ items: [{ food_id: "egg", quantity: 2, unit: "portion" }], saved_meal_id: "s3" });
     expect(puts(spy, "food-logs")[0].items).toHaveLength(1);
@@ -169,10 +170,10 @@ describe("logging one", () => {
     const spy = await log();
     expect((screen.getAllByRole("radio") as HTMLInputElement[]).some((r) => r.checked)).toBe(false);
     expect((screen.getByLabelText("Time you ate") as HTMLInputElement).value).toBe("13:10");
-    expect(text()).toContain("For Wednesday, 23 December");
+    expect(text()).toContain("Today, 1:10 pm");
     expect(puts(spy, "food-logs")).toEqual([]);
     lunchSlot();
-    press("Save meal");
+    press(SAVE);
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/food"));
     expect(puts(spy, "food-logs")[0]).toMatchObject({ meal_slot: "lunch", saved_meal_id: "s1", items: [
       { food_id: "egg", quantity: 2, unit: "portion" }, { food_id: "pan", quantity: 100, unit: "g", assumed: true },
@@ -184,13 +185,13 @@ describe("logging one", () => {
     await log();
     expect(text()).toContain("This saved meal isn't in your list any more.");
     expect(screen.getByRole("link", { name: "Back to saved meals" })).toBeTruthy();
-    expect(button("Save meal")).toBeNull();
+    expect(button(SAVE)).toBeNull();
   });
   test("a pointer to the coach that comes from the saved meal's own name is shown", async () => {
     query.saved = "s2";
     await log({ [LOG]: { note_effect: effect("none", { hint: "Tell the coach about this product." }) } }, [GYM]);
     lunchSlot();
-    press("Save meal");
+    press(SAVE);
     await screen.findByText("Tell the coach about this product.");
     expect(router.push).not.toHaveBeenCalled();
   });
@@ -211,7 +212,7 @@ describe("saving what is being logged", () => {
     press("OK");
     expect(button("Save as a meal")).toBeTruthy();
     lunchSlot();
-    press("Save meal");
+    press(SAVE);
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/food"));
     expect(puts(spy, "food-logs")[0].saved_meal_id).toBe(saved.id);
   });
@@ -221,7 +222,7 @@ describe("saving what is being logged", () => {
     const spy = await log({ [DAY]: counted([old.meal]), "GET /nutrition/food-logs": { meals: [old.log] } });
     nameIt("Eggs");
     await screen.findByRole("region", { name: "Saved meal" });
-    press("Save meal");
+    press(SAVE);
     await waitFor(() => expect(router.push).toHaveBeenCalled());
     expect(puts(spy, "food-logs")[0]).toMatchObject({ saved_meal_id: "s9", replaces_id: "m1" });
   });
@@ -257,7 +258,7 @@ describe("saving what is being logged", () => {
     expect(within(said).getByRole("alert").textContent).toBe("Get urgent medical help if it gets worse.");
     expect(text()).not.toMatch(/paused|Go to Today/);
     lunchSlot();
-    press("Save meal");
+    press(SAVE);
     await screen.findByText("Your meal is saved.");
     expect(text()).toContain("Get urgent medical help if it gets worse.");
     press("OK"); // no hold came of it, so not to Today
@@ -341,7 +342,7 @@ describe("editing", () => {
   });
   test("one that is gone leads back to the list", async () => {
     query.edit = "nope";
-    server({ [SAVED]: { saved_meals: [LUNCH] }, [FOODS]: found() });
+    server({ [DAY]: counted(), [SAVED]: { saved_meals: [LUNCH] }, [FOODS]: found() });
     render(<SavedPage />);
     await screen.findByText(/isn't in your list any more/);
   });

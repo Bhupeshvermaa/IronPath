@@ -81,6 +81,16 @@ export function withUnit(i: DraftItem, unit: string): DraftItem {
 
 const most = (unit: string, l: Limits) => (unit === "g" || unit === "ml" ? l.max_grams : unit === "portion" ? l.max_portions : l.max_count);
 
+// How much − and + change an amount (your choice, 27 Dec): 25 g or ml, half a katori or the like, else one piece.
+const HALVES = /\b(katori|bowl|cup|glass|plate)\b/i;
+const stepOf = (i: DraftItem) => (i.unit === "g" || i.unit === "ml" ? 25 : HALVES.test(i.unit === "portion" ? (i.portion?.label ?? "") : i.unit) ? 0.5 : 1);
+/** The amount one tap on − or + gives, or null when there is none: nothing at or below zero, over the limit, or without a unit. */
+export function stepped(i: DraftItem, by: 1 | -1, limits: Limits): string | null {
+  const now = /^\d+(\.\d{1,2})?$/.test(i.quantity.trim()) ? Number(i.quantity) : 0;
+  const to = Math.round((now + by * stepOf(i)) * 100) / 100;
+  return i.unit && to > 0 && to <= most(i.unit, limits) ? String(to) : null;
+}
+
 /** What stops this amount from being saved, or null. */
 export function amountProblem(i: DraftItem, limits: Limits): string | null {
   const q = i.quantity.trim();

@@ -13,6 +13,7 @@ vi.mock("next/navigation", async () => {
 fresh();
 beforeEach(() => void vi.useFakeTimers({ now: new Date("2026-12-23T07:35:00Z"), toFake: ["Date"] }));
 afterEach(() => void vi.useRealTimers());
+const SAVE = /^(Log (?!a meal)|Save changes$|Try again$)/; // its words follow the meal chosen
 const text = () => document.body.textContent ?? "";
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -138,14 +139,14 @@ describe("Log a meal", () => {
     query.edit = edit;
     const spy = server({ [FOODS]: search, [DAY]: counted(), [PUT]: { note_effect: null }, ...more });
     render(<LogPage />);
-    await screen.findByLabelText("Add a food");
+    await screen.findByLabelText("Find a food");
     return spy;
   }
   async function pick(q: string, name: string) {
-    type("Add a food", q);
+    type("Find a food", q);
     fireEvent.click(await screen.findByRole("button", { name }));
   }
-  const save = () => press(/Save meal|Try again/);
+  const save = () => press(SAVE);
   const eggLunch = async () => {
     await pick("anda", EGG.name);
     fireEvent.click(screen.getByLabelText("Lunch"));
@@ -155,7 +156,7 @@ describe("Log a meal", () => {
     const spy = await open();
     expect((screen.getAllByRole("radio") as HTMLInputElement[]).some((r) => r.checked)).toBe(false);
     await eggLunch();
-    expect(text()).toContain("≈ Our guess.");
+    expect(text()).toContain("assumed, change it if you know");
     expect((screen.getByLabelText(`Unit for ${EGG.name}`) as HTMLSelectElement).selectedOptions[0].text).toBe("× large egg");
     await pick("paneer", "Paneer");
     expect([...(screen.getByLabelText("Unit for Paneer") as HTMLSelectElement).options].map((o) => o.value)).toEqual(["g"]);
@@ -169,7 +170,7 @@ describe("Log a meal", () => {
   });
   test("a food we don't have can be typed, with no amount", async () => {
     const spy = await open();
-    type("Add a food", " Amma's   dosa ");
+    type("Find a food", " Amma's   dosa ");
     await screen.findByText("Not in our food list.");
     press("Add “Amma's dosa” as typed");
     fireEvent.click(screen.getByLabelText("Snack"));
@@ -179,16 +180,16 @@ describe("Log a meal", () => {
   });
   test("a failed search still lets a food be typed", async () => {
     await open({ [FOODS]: (path: string) => (path.endsWith("q=") ? found() : "down") });
-    type("Add a food", "dosa");
+    type("Find a food", "dosa");
     await screen.findByText("We couldn't search just now.");
     expect(screen.getByRole("button", { name: "Add “dosa” as typed" })).toBeTruthy();
   });
   test("a slow old search never replaces a newer one", async () => {
     let slow: (v: unknown) => void = () => {};
     await open({ [FOODS]: (path: string) => (path.endsWith("q=anda") ? new Promise((done) => { slow = done; }) : search(path)) });
-    type("Add a food", "anda");
+    type("Find a food", "anda");
     await act(async () => void (await new Promise((r) => setTimeout(r, 260))));
-    type("Add a food", "paneer");
+    type("Find a food", "paneer");
     await screen.findByRole("button", { name: "Paneer" });
     await act(async () => slow(found(EGG)));
     expect(screen.queryByRole("button", { name: EGG.name })).toBeNull();
@@ -211,7 +212,7 @@ describe("Log a meal", () => {
     save();
     await screen.findByRole("button", { name: "Try again" });
     expect(text()).toContain("can't be saved twice");
-    expect(screen.getByLabelText("Add a food").closest("fieldset")!.disabled).toBe(true);
+    expect(screen.getByLabelText("Find a food").closest("fieldset")!.disabled).toBe(true);
     save();
     await waitFor(() => expect(puts(spy)).toHaveLength(2));
     await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toHaveProperty("disabled", false));
@@ -421,23 +422,23 @@ describe("earlier days", () => {
     saveSession(SESSION);
     [query.day, query.edit] = [day, edit];
     render(<LogPage />);
-    await screen.findByLabelText("Add a food");
+    await screen.findByLabelText("Find a food");
   }
   async function fill() {
-    type("Add a food", "anda");
+    type("Find a food", "anda");
     fireEvent.click(await screen.findByRole("button", { name: EGG.name }));
     fireEvent.click(screen.getByLabelText("Dinner"));
   }
   test("last night's dinner: the day is named, the time is asked, and it returns to that day", async () => {
     const spy = days();
     await form("2026-12-22");
-    expect(text()).toContain("For Tuesday, 22 December");
-    expect(link("Cancel")).toBe("/food?day=2026-12-22");
+    expect(text()).toContain("Log a mealYesterday");
+    expect(link("Back")).toBe("/food?day=2026-12-22");
     await fill();
-    press("Save meal");
+    press(SAVE);
     expect(screen.getByRole("alert").textContent).toContain("time you ate");
     type("Time you ate", "21:30");
-    press("Save meal");
+    press(SAVE);
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/food?day=2026-12-22"));
     expect(puts(spy)[0].body.eaten_at).toBe("2026-12-22T16:00:00.000Z");
   });
@@ -451,7 +452,7 @@ describe("earlier days", () => {
     await form("2026-12-23");
     await fill();
     vi.setSystemTime(new Date("2026-12-23T18:40:00Z")); // 00:10 on the 24th in India
-    press("Save meal");
+    press(SAVE);
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/food?day=2026-12-23"));
     expect(puts(spy)[0].body.eaten_at).toBe("2026-12-23T07:35:00.000Z");
   });
@@ -460,7 +461,7 @@ describe("earlier days", () => {
     await form("2026-12-22", "d1");
     expect(screen.getByLabelText("Time you ate")).toHaveProperty("value", "21:00");
     type("Amount of Paneer", "80");
-    press("Save meal");
+    press(SAVE);
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/food?day=2026-12-22"));
     expect(puts(spy)[0].body).toMatchObject({ replaces_id: "d1", eaten_at: dinner.log.eaten_at });
   });
@@ -469,7 +470,7 @@ describe("earlier days", () => {
     await form("2026-12-22");
     await fill();
     type("Time you ate", "21:30");
-    press("Save meal");
+    press(SAVE);
     await screen.findByText("Thank you for telling us.");
     press("OK");
     expect(router.push).toHaveBeenLastCalledWith("/food?day=2026-12-22");

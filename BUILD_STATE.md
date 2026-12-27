@@ -6,14 +6,14 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 ## Resume here (updated 27 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for step 4 of the brand switch (the meal form and Saved meals, from `docs/ui-spec-canvas-2026-12-23.md` and the canvas) and wait for my "Build it" before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for step 5 of the brand switch (the Coach screen, from `docs/ui-spec-canvas-2026-12-23.md` and the canvas) and wait for my "Build it" before writing any code.
 
-**Where we stopped.** Step 3 of the brand switch, the Food screen, is built in the frontend: "Log a meal" in the header, the day's total with its range bar and tiles, the Not counted card with a way to fix each entry, and meal cards that say where each amount comes from. Today's Food card has the same bar. 868 frontend tests (27 Dec); types and build are clean. No backend change: its last full run was 3408 tests on 27 Dec.
-Dev database on migration 0031, prompt 1.26, rules 1.57.0. Next: the meal form and Saved meals, then Coach and the workout logger. Onboarding stages 3 to 5 wait until the screens are styled; the personalized plan flow is parked under Later and needs decisions first.
+**Where we stopped.** Step 4 of the brand switch, the meal form and Saved meals, is built in the frontend: a back button in place of the Today | Food | Coach switch, a title that names the meal, − and + around each amount (typing still works), a footer with "Save as a meal" and "Log lunch", and Saved meals as cards. What is sent to the server is unchanged. 899 frontend tests (27 Dec); types and build are clean. No backend change: its last full run was 3408 tests on 27 Dec.
+Dev database on migration 0031, prompt 1.26, rules 1.57.0. Next: Coach, then the workout logger. Chiranjeet's sign-off on the Proposed look is still open. Onboarding stages 3 to 5 wait until the screens are styled; the personalized plan flow is parked under Later and needs decisions first.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes: none**, apart from the design zip in `docs/`, which stays out of git. Slices 4b, 4c, 4d, 4d-2, 4e-1, 4e-2, Coach slice 1, sign-up slice 1, onboarding stages 1 and 2 and steps 1 to 3 of the brand switch are committed on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
+**Uncommitted changes: none**, apart from the design zip in `docs/`, which stays out of git. Slices 4b, 4c, 4d, 4d-2, 4e-1, 4e-2, Coach slice 1, sign-up slice 1, onboarding stages 1 and 2 and steps 1 to 4 of the brand switch are committed on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
 on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still gives older frontend counts, so take `main`'s when it is merged.
 
 **Files of the Today cards**
@@ -41,7 +41,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
 - `/Users/bhupesh/Downloads/ironpath/frontend/app/food/page.tsx`: the day (reads `/nutrition/day`, `/nutrition/food-logs` and `/me`), delete. `?day=` opens an earlier day.
 - `/Users/bhupesh/Downloads/ironpath/frontend/app/food/log/page.tsx`: what the form needs; `?edit=<meal id>` edits.
 - `/Users/bhupesh/Downloads/ironpath/frontend/lib/meal.ts`: the draft, amounts, and the exact request. `lib/day.ts`: days and times in the profile's timezone. `lib/useServer.ts`: loading, sign-out, ended sign-in.
-- `/Users/bhupesh/Downloads/ironpath/frontend/components/`: `MealForm`, `FoodSearch`, `MealList`, `Shell` (title and Today | Food switch), `FoodCard`.
+- `/Users/bhupesh/Downloads/ironpath/frontend/components/`: `MealForm`, `MealItems` (the food rows), `MealRows.module.css` (their look and the footer), `FoodSearch`, `MealList`, `Shell` (title and Today | Food switch, or `Back`), `FoodCard`.
 - Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/food.test.tsx`, `meal.test.ts`.
 - `/Users/bhupesh/Downloads/ironpath/frontend/components/DayNav.tsx`: Previous and Next.
 - `/Users/bhupesh/Downloads/ironpath/frontend/components/CopyMeal.tsx`, `NoteMessage.tsx`, `frontend/lib/useCopy.ts`: Copy last meal. Tests: `frontend/tests/copy.test.tsx`.
@@ -71,7 +71,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Frontend (not running when we stopped), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
   First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
-- Frontend checks, from `frontend/`: `npm test` (expect 868), `npm run typecheck`, `npm run build`.
+- Frontend checks, from `frontend/`: `npm test` (expect 899), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
   TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3408) and `.venv/bin/python -m pyflakes app tests`.
@@ -464,6 +464,10 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
   live in the browser at phone width: a session with kg, two dumbbells, lb, a slab and a plank, opened by keyboard, and no targets on a tired day. No chat message was sent.
 - Slice 4c, pain on a set and swaps (24 Dec; you approved: scores from 1, swaps for pain only, a swap needs a signal, neutral style for the pain questions). Checked: 34 new frontend and 4 new backend tests; 49 deliberate breaks, all caught in the end (3 needed stronger tests, 1 was a needless argument, removed);
   live at phone width with a made-up user: a swap, 9/10 pain with the signal cut, the stop message on both pages, the hold after reconnecting, and an edit with still one hold. No chat message. Not done live: a refused swap, and 4 to 8 pain on a set. Found on the way: the stop message was above the screen, so it now takes the focus.
+- Step 4, the meal form and Saved meals (27 Dec; you approved the plan and its three choices: the amount stays typeable; steps of 25 g or ml, half a katori, bowl, cup, glass or plate, else 1; no switch and no Sign out on these pages). Frontend only, no package, no model call.
+  31 new tests (`mealLook.test.tsx`), 35 deliberate breaks, all caught (two after closing test gaps). Live in a throwaway Chrome on the built app with made-up people: a lunch with a table food, a guess left alone, a changed amount and a typed food; kept as a saved meal; a save whose answer never arrived, sent again (one lunch stored); an edit; a saved meal logged; supportive mode; yesterday's form (opened, not saved).
+  In the database an untouched guess is still `estimate` and a changed amount `user_fact`. 375, 320 and 1280 px: nothing under 44 px, no sideways scrolling, no request to another site, 0 chat messages, 0 model attempts. Sleep and weight, setup, cardio and Coach opened and fit as before; the cardio and goal forms themselves were not opened.
+  Not on the canvas but kept: the unit, Remove, the note, "Go back and check". Left out: "Copy last lunch" in the form (a copy saves at once), oil or ghee, a figure for one meal. Not checked live: Safari, a real phone with its keyboard open.
 - Step 3, the Food screen (27 Dec; you approved the plan and its three choices: the bar's scale widens for a very high day, no bar without a target, the same bar on Today). Frontend only, no package, no model call.
   25 new tests (`foodLook.test.tsx`), about 34 deliberate breaks, all caught (one after closing a test gap). Live in a throwaway Chrome on the built app at 375 px with made-up people: part not counted, all counted, above the target, nothing countable, a medical limit, paused (a 1,550 kcal target, then a pregnancy), no target, supportive mode, yesterday; the first and supportive mode also at 1280 and 320 px.
   Without signal no old figure stays; nothing under 44 px, no request to another site, 0 chat messages and 0 model attempts. The meal "told in chat" was put in the database by hand. Kept though the canvas doesn't draw them: Delete, "Your note", Sign out, Previous and Next. Not checked live: a failed delete, a finished copy, an unknown state (tests only), Safari, a real phone.

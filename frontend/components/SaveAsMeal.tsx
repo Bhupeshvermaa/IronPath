@@ -8,9 +8,8 @@ import { type Saving, UNSURE_SAVED } from "../lib/useSaved";
 import { NoteMessage } from "./NoteMessage";
 import css from "./SavedMeals.module.css";
 
-/** Keeps the foods being written under a name, next to the meal form. It logs nothing. locked: the meal itself is being saved. */
-export function SaveAsMeal({ saving, items, limits, locked }: { saving: Saving; items: DraftItem[]; limits: Limits; locked: boolean }) {
-  const [open, setOpen] = useState(false);
+/** Keeps the foods being written under a name, next to the meal form. It logs nothing. locked: the meal itself is being saved. The button that opens it is in the form's footer. */
+export function SaveAsMeal({ saving, items, limits, locked, open, setOpen }: { open: boolean; setOpen: (open: boolean) => void; saving: Saving; items: DraftItem[]; limits: Limits; locked: boolean }) {
   const [name, setName] = useState("");
   const box = useRef<HTMLElement>(null);
   const { busy, error, unsure, done } = saving;
@@ -42,7 +41,7 @@ export function SaveAsMeal({ saving, items, limits, locked }: { saving: Saving; 
       </section>
     );
   }
-  if (!open) return <button className={`quiet ${css.alone}`} onClick={() => setOpen(true)} disabled={locked}>Save as a meal</button>;
+  if (!open) return null;
   return (
     <form className={css.panel} onSubmit={submit} noValidate aria-label="Save as a meal">
       <div className={css.field}>

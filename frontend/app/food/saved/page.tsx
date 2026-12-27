@@ -40,10 +40,9 @@ function SavedList() {
   }
 
   return (
-    <Shell title="Saved meals" here="/food" page={page}>
+    <Shell title="Saved meals" back="/food" here="/food" page={page}>
       {data && (
         <div className={css.all}>
-          <p><Link href="/food">Back to Food</Link></p>
           {data.meals.length > 0
             ? <p className={css.note}>Most recently used first. Pick one to log it today.</p>
             : <p>You have no saved meals yet. When you log a meal, choose “Save as a meal” to keep it here.</p>}
@@ -56,20 +55,20 @@ function SavedList() {
 
 function EditSaved({ id }: { id: string }) {
   const page = useServer(useCallback(async (token: string) => {
-    const [meals, table] = await Promise.all([savedMeals(token), findFoods(token, "")]);
-    return { meal: meals.find((m) => m.id === id) ?? null, table };
+    const [meals, table, now] = await Promise.all([savedMeals(token), findFoods(token, ""), day(token)]);
+    return { meal: meals.find((m) => m.id === id) ?? null, table, supportive: isSupportive(now) };
   }, [id]), { once: true });
   const { data } = page;
   const why = data && (!data.meal ? "This saved meal isn't in your list any more. It may have been changed or removed."
     : nameHidden(data.meal) || hiddenFoods(data.meal) ? "A name in this saved meal is hidden right now, so it can't be edited." : null);
   return (
-    <Shell title="Edit saved meal" here="/food" page={page}>
+    <Shell title="Edit saved meal" back="/food/saved" here="/food" page={page}>
       {data && (why || !data.meal ? (
         <div className={css.all}>
           <p>{why}</p>
           <p><Link href="/food/saved">Back to saved meals</Link></p>
         </div>
-      ) : <SavedMealForm meal={data.meal} table={data.table} ended={page.ended} />)}
+      ) : <SavedMealForm meal={data.meal} table={data.table} supportive={data.supportive} ended={page.ended} />)}
     </Shell>
   );
 }
