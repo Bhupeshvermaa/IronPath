@@ -6,9 +6,9 @@ import form from "./MealForm.module.css";
 import wide from "./TrainingStageForm.module.css";
 import { UpdateNeeded } from "./UpdateNeeded";
 
-/** The two answers the estimate still needs. again: there was one before. */
-export function ActivityForm({ inputs, again, error, busy, save, cancel }: {
-  inputs: Assessment["inputs"]; again: boolean; error: string | null; busy: boolean; save: (answers: PlanAnswers) => void; cancel?: () => void;
+/** The two answers the estimate still needs. again: there was one before. own: the user set their own targets, which a changed answer replaces. */
+export function ActivityForm({ inputs, again, own, error, busy, save, cancel }: {
+  inputs: Assessment["inputs"]; again: boolean; own: boolean; error: string | null; busy: boolean; save: (answers: PlanAnswers) => void; cancel?: () => void;
 }) {
   const [active, setActive] = useState(inputs.occupation_activity?.value ?? "");
   const [steps, setSteps] = useState(inputs.avg_steps ? inputs.avg_steps.value.toLocaleString("en-IN") : "");
@@ -35,6 +35,7 @@ export function ActivityForm({ inputs, again, error, busy, save, cancel }: {
         <input id="steps" inputMode="numeric" autoComplete="off" value={steps} onChange={(e) => { setSteps(e.target.value); setWrong(null); }} aria-describedby="steps-hint" />
         <p id="steps-hint" className={form.hint}>Your phone may count them. Leave it empty if you don&apos;t know.</p>
       </div>
+      {own && <p className={form.hint}>If your answers change, you get new suggested targets and your own figures go.</p>}
       {said && <p className={form.error} role="alert">{said}</p>}
       <div className={form.does}>
         <button type="submit" disabled={busy}>{again ? "Work it out again" : "Work it out"}</button>

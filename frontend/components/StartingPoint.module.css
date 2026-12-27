@@ -16,6 +16,7 @@
 .targets { display: grid; gap: 14px; margin: 0 -20px; padding: 16px 20px 18px; border-top: 3px solid var(--coach-card); background: var(--surface); }
 .head { display: flex; align-items: center; gap: 10px; }
 .head h3 { font-size: 1rem; }
+.head .adjust { min-height: 44px; margin-left: auto; padding: 0 4px; border: 0; background: none; color: var(--link); }
 .kcal { font-size: 2.375rem; font-weight: 800; font-stretch: 118%; line-height: 1; }
 .kcal small { font-size: 1.125rem; font-weight: 600; font-stretch: 100%; }
 .macros { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

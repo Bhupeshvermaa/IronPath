@@ -165,7 +165,7 @@ describe("what is shown", () => {
   });
   test("figures the user set are not called the coach's", async () => {
     const t = assessment().targets;
-    await open(...has({ targets: { ...t, value: { ...t.value, suggested: { kcal: 1850 } } } }));
+    await open(...has({ targets: { ...t, value: { ...t.value, suggested: { kcal: 1850, protein_g: 85, carbs_g: 265, fat_g: 50 } } } }));
     expect(within(region(TARGETS)!).queryByText("Coach")).toBeNull();
     expect(within(region(TARGETS)!).getByRole("heading").textContent).toBe("Your own daily targets");
   });

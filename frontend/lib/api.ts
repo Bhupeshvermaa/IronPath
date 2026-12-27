@@ -1,6 +1,6 @@
 // The only file that talks to the API. The browser calls it directly, so health data never passes the Next.js server.
 import { heardOfPause } from "./copy";
-import type { Assessment, PlanAnswers, Start, Training } from "./plan";
+import type { Assessment, Chosen, PlanAnswers, Start, Training } from "./plan";
 import type { Session } from "./session";
 import type { BodyAnswers, FoodAnswers, HealthAnswers, Goal, Profile, TrainingAnswers } from "./setup";
 import type { Answers, BodyDay, BodyRequest, Card, CopiedMeal, CopyRequest, Dashboard, Day, Existing, Finished, FoodSearch, LoggedCardio, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest, SwapOption, Workout } from "./types";
@@ -10,11 +10,12 @@ const TIMEOUT_MS = 15_000;
 
 /** status 0: no answer (offline, server down, or an unexpected 500, which the browser reports as a CORS error).
  *  code: the server's own word for a refusal, such as "replaces_gone". It is never shown.
+ *  range: what the server says about a figure outside its limits, in words for the user.
  *  missing: the facts the server says a plan lacks.
  *  copiedFrom, texts: the day and the user's own words that a refused copy names. existing: the entry already logged. */
 export class ApiError extends Error {
   constructor(readonly status: number, readonly detail: string = "", readonly code: string = "",
-    readonly copiedFrom: string | null = null, readonly texts: string[] = [], readonly existing: Existing | null = null, readonly missing: string[] = []) {
+    readonly copiedFrom: string | null = null, readonly texts: string[] = [], readonly existing: Existing | null = null, readonly missing: string[] = [], readonly range: string = "") {
     super(`API ${status}`);
   }
 }
@@ -46,10 +47,10 @@ async function call(method: string, path: string, { token, body }: { token?: str
   const data = res.status === 204 ? null : await res.json().catch(() => undefined);
   if (!res.ok) {
     const detail = (data as { detail?: unknown } | undefined)?.detail;
-    const { code, copied_from_date: from, texts, existing, missing } = (detail ?? {}) as { code?: unknown; copied_from_date?: unknown; texts?: unknown; existing?: Existing; missing?: unknown };
+    const { code, copied_from_date: from, texts, existing, missing, message } = (detail ?? {}) as { code?: unknown; copied_from_date?: unknown; texts?: unknown; existing?: Existing; missing?: unknown; message?: unknown };
     if (typeof code === "string" && PAUSES.includes(code)) heardOfPause(code);
     throw new ApiError(res.status, typeof detail === "string" ? detail : "", typeof code === "string" ? code : "",
-      isDay(from) ? from : null, Array.isArray(texts) ? texts.filter((t) => typeof t === "string") : [], typeof existing?.id === "string" ? existing : null, words(missing) ? missing : []);
+      isDay(from) ? from : null, Array.isArray(texts) ? texts.filter((t) => typeof t === "string") : [], typeof existing?.id === "string" ? existing : null, words(missing) ? missing : [], code === "out_of_range" && typeof message === "string" ? message : "");
   }
   if (data === undefined) throw new ApiError(0);
   if (saysPaused(data)) heardOfPause();
@@ -244,6 +245,7 @@ export const saveTraining = async (token: string, answers: TrainingAnswers) => r
 const isFigure = (x: unknown): x is number => Number.isFinite(x);
 const orNull = (x: unknown, ok: (v: unknown) => boolean) => x === null || ok(x);
 const isText = (x: unknown): x is string => typeof x === "string";
+const isFigures = (x: unknown) => { const f = x as Record<string, unknown> | undefined; return isFigure(f?.kcal) && [f.protein_g, f.carbs_g, f.fat_g].every((v) => orNull(v, isFigure)); };
 /** An estimate or a target, null when the server shows none. */
 const isRated = (x: unknown, ok: (v: never) => boolean) => { const r = x as { value?: unknown; ref?: unknown } | null | undefined; return r === null || (isText(r?.ref) && Boolean(r.value) && ok(r.value as never)); };
 
@@ -252,7 +254,7 @@ function readAssessment(x: unknown): Assessment {
   const isEstimate = (v: Assessment["estimates"]["bmr"]) => isRated(v, (e: Record<string, unknown>) => [e.value, e.low, e.high].every(isFigure));
   if (!isText(got?.state) || !words(got.notes) || !orNull(got.started_on, isDate) || !got.estimates || ![got.estimates.bmr, got.estimates.tdee].every(isEstimate)
     || !orNull(got.inputs?.occupation_activity, (v) => isText((v as { value?: unknown } | undefined)?.value)) || !orNull(got.inputs?.avg_steps, (v) => isFigure((v as { value?: unknown } | undefined)?.value))
-    || !isRated(got.targets, (t: Record<string, unknown>) => isFigure(t.kcal) && [t.protein_g, t.carbs_g, t.fat_g].every((v) => orNull(v, isFigure)) && isText(t.rationale) && t.suggested !== undefined)) throw new UnreadableAnswer();
+    || !isRated(got.targets, (t: Record<string, unknown>) => isFigures(t) && isText(t.rationale) && orNull(t.suggested, isFigures))) throw new UnreadableAnswer();
   return got as Assessment;
 }
 
@@ -274,6 +276,8 @@ export async function startingPoint(token: string): Promise<Start> {
 export const workOut = (token: string, answers: PlanAnswers) => call("POST", "/plan/assessment", { token, body: answers });
 /** Makes the week from today's facts. The same facts again write nothing. */
 export const makeWeek = (token: string) => call("POST", "/plan/training", { token });
+/** Puts the user's own figures in place of the targets on screen, or refuses them. The same figures again write nothing. */
+export const adjustTargets = (token: string, targets_id: string, chosen: Chosen) => call("POST", "/plan/targets/adjust", { token, body: { targets_id, ...chosen } });
 /** Starts exactly the week and targets on screen, or nothing. The same call again starts nothing twice. */
 export const startPlan = (token: string, plan_id: string, targets_id: string | null) => call("POST", "/plan/start", { token, body: { plan_id, targets_id } });
 

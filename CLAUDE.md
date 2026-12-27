@@ -364,7 +364,9 @@ guarantees.
 - **The starting point shows and starts only what the server says is current** (decided 28 Dec; `StartingPoint`, `ActivityForm`, `PlanWeek`, `lib/plan.ts`, onboarding stage 6, slice 6a). In `/setup` once all five steps are done. It asks how active the day is and, optional, the usual steps (the user's own answer, never a target); left empty takes an earlier answer back.
   Supportive mode is checked before any figure: no question, no figure, the week can start alone. Out of date: no figures, only the questions again. A pause or pregnancy shows no week and no Start. Start sends the ids on screen, and after every send both answers are loaded again; a lost answer may be sent again. An error stands beside the button it belongs to (`at`).
   While a doctor's OK is awaited our own words stand there, because the server's note promises a plan and in pregnancy there is none. Figures are the server's, exact with "≈"; only the bars are placed here. Not drawn from the canvas: the step target and "after 3 weeks of your own logs". † What each activity level means (`ACTIVE`) is for the dietitian.
-  `ACTIVE`, `MISSING` and the states are compared with the backend by a test. Adjusting the targets is slice 6b. A row in `startingPoint.test.tsx` for every change.
+  `ACTIVE`, `MISSING` and the states are compared with the backend by a test. A row in `startingPoint.test.tsx` for every change.
+- **The user's own targets are taken as typed or refused, by the server** (decided 28 Dec; `AdjustForm`, `POST /plan/targets/adjust`, slice 6b). Offered only where the plan can be started, never in supportive mode. The range comes only with a refusal and is shown in the server's words (`ApiError.range`); what was typed stays. Carbs have no box and are never worked out here. Under a medical constraint there is only the calories box.
+  Start is hidden while the form is open. Own figures (`suggested` is set) have no Coach tag and say what the coach suggested; "Use the coach's figures" sends those back. A changed activity answer replaces them, and its form says so. Any other refusal closes the form and shows what is current. A row in `adjust.test.tsx` for every change.
 - **One look, from the spec** (27 Dec; `frontend/app/globals.css`, `Provenance.tsx`, step 1 of the brand switch; still Proposed until Chiranjeet signs off). Every colour is a token there, copied from `docs/ui-spec-canvas-2026-12-23.md`; a missing size or colour is asked for, never invented. No shadows. Everyday pages are always light; pages under `app/workout/`
   are always dark (`.night`, in `app/workout/layout.tsx`), whatever the device says. Sindoor (`--stop`) is for a stop or a hold only: a form mistake is bold text. A target has the "Coach" tag, an estimate a dotted line with its ≈, a logged amount bold. Anek Latin is served from `app/fonts/` (the second file is only the ≈); its settings in `app/layout.tsx`
   must be literals, and every page names both files, so `sw.js` keeps them. A row in `look.test.tsx` for every change.
@@ -440,7 +442,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 1245), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 1275), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)
@@ -489,7 +491,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (onboarding stage 6: adjusting the targets; in chat: older messages, edit and undo of saved facts, answering recommendations, "based on"), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (the Coach tag on targets the user set, on Today and Food; Food and Coach held back until setup is done; in chat: older messages, edit and undo of saved facts, answering recommendations, "based on"), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until
