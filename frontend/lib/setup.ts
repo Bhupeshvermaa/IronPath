@@ -35,9 +35,44 @@ export const isKnownBody = (b: Body) => (b.sex_for_energy === null || Object.has
 /** When the weight was taken can be missing: the log page has kinds this step does not ask about. */
 export const isWhole = (b: Body | null): b is Body => b !== null && b.height_cm !== null && b.sex_for_energy !== null && (b.weight_kg !== null || b.weight_hidden === true);
 
+export type HeightUnit = "cm" | "ft";
+export type HeightTyped = { unit: HeightUnit; height: string; feet: string; inches: string };
+const INCHES = [48, 90]; // 4 ft 0 in to 7 ft 6 in: the whole inches inside LIMITS.height
+const inchesToCm = (n: number) => Math.round(n * 25.4) / 10; // the server stores one decimal
+/** Feet and inches only when they are exactly this height, never the nearest. */
+export function exactFeet(cm: number): { feet: number; inches: number } | null {
+  const n = Math.round(cm / 2.54);
+  return inchesToCm(n) === cm ? { feet: Math.floor(n / 12), inches: n % 12 } : null;
+}
+/** Nothing stores the unit: a height with a decimal that is exactly whole inches opens as feet and inches. */
+export function openHeight(cm: number | null): HeightTyped {
+  const exact = cm === null ? null : exactFeet(cm);
+  return { unit: exact && !Number.isInteger(cm) ? "ft" : "cm", height: cm === null ? "" : String(cm), feet: exact ? String(exact.feet) : "", inches: exact ? String(exact.inches) : "" };
+}
+/** The height in cm, or what is wrong with it. */
+export function readHeight({ unit, height, feet, inches }: HeightTyped): number | string {
+  if (unit === "cm") return readNumber(height, LIMITS.height, "cm", 1);
+  const [ft, inch] = [feet.trim(), inches.trim()];
+  if (/^\d+$/.test(ft) && inch === "") return "Type the inches too, or 0 if there are none.";
+  if (!/^\d+$/.test(ft) || !/^\d+$/.test(inch)) return "Use whole feet and inches, like 5 and 4.";
+  if (Number(inch) > 11) return "Use 0 to 11 inches.";
+  const n = Number(ft) * 12 + Number(inch);
+  return n < INCHES[0] || n > INCHES[1] ? "Use 4 ft 0 in to 7 ft 6 in." : inchesToCm(n);
+}
+/** The other unit's boxes: the same height when it is exact, else empty for feet, and in cm the number that was there. */
+export function switchHeight(typed: HeightTyped, unit: HeightUnit): HeightTyped {
+  const cm = readHeight(typed);
+  if (typeof cm === "string") return { ...typed, unit };
+  return unit === "cm" ? { ...typed, unit, height: String(cm) } : { ...openHeight(cm), unit, height: typed.height };
+}
+export function heightWords(cm: number): string {
+  const exact = exactFeet(cm);
+  return size(cm, "cm") + (exact ? ` (${exact.feet} ft ${exact.inches} in)` : "");
+}
+
 /** The answers typed, or the first thing wrong with them. */
-export function readBody({ height, weight, waist, weighed, sex }: { height: string; weight: string; waist: string; weighed: string; sex: string }): BodyAnswers | string {
-  const height_cm = readNumber(height, LIMITS.height, "cm", 1);
+export function readBody({ height, weight, waist, weighed, sex }: { height: HeightTyped; weight: string; waist: string; weighed: string; sex: string }): BodyAnswers | string {
+  const height_cm = readHeight(height);
   if (typeof height_cm === "string") return `Height: ${height_cm}`;
   const weight_kg = readNumber(weight, LIMITS.weight, "kg", 2);
   if (typeof weight_kg === "string") return `Weight: ${weight_kg}`;

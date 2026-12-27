@@ -6,14 +6,14 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 ## Resume here (updated 28 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for height in feet and inches on step 2 of `/setup` (the agreed order is under Next Up) and wait for my "Build it" before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for onboarding stage 4, food, in `/setup` (the agreed order is under Next Up) and wait for my "Build it" before writing any code.
 
-**Where we stopped.** Onboarding stage 3 is built in the frontend: `/setup` asks for experience, days, minutes, place and home equipment, and shows what was saved. 1046 frontend tests (28 Dec); types and build are clean. No backend change: its last full run was 3408 tests on 27 Dec.
-Dev database on migration 0031, prompt 1.26, rules 1.57.0. Next: height in feet and inches, onboarding stages 4 to 6, then Coach slice 2 (Next Up). Step 6b-2, the dumbbell and machine loaders, waits for Chiranjeet's sign-off, and so does the Proposed look. The personalized plan flow is parked under Later.
+**Where we stopped.** Step 2 of `/setup` takes height in cm or in feet and inches; stage 3 was built just before it. 1062 frontend tests (28 Dec); types and build are clean. No backend change: its last full run was 3408 tests on 27 Dec.
+Dev database on migration 0031, prompt 1.26, rules 1.57.0. Next: onboarding stages 4 to 6, then Coach slice 2 (Next Up). Step 6b-2, the dumbbell and machine loaders, waits for Chiranjeet's sign-off, and so does the Proposed look. The personalized plan flow is parked under Later.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes: none.** The design zip in `docs/` stays out of git. Committed: slices 4b, 4c, 4d, 4d-2, 4e-1, 4e-2, Coach slice 1, sign-up slice 1, onboarding stages 1 to 3 and steps 1 to 6b-1 and the tab bar of the brand switch, on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
+**Uncommitted changes: none.** The design zip in `docs/` stays out of git. Committed: slices 4b, 4c, 4d, 4d-2, 4e-1, 4e-2, Coach slice 1, sign-up slice 1, onboarding stages 1 to 3, height in feet and inches, and steps 1 to 6b-1 and the tab bar of the brand switch, on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
 on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still gives older frontend counts, so take `main`'s when it is merged.
 
 **Files of the tab bar**
@@ -25,7 +25,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
 - `/Users/bhupesh/Downloads/ironpath/backend/app/api/routes.py`: `GET /dashboard`, `_readiness_card`, `_coach_note`. The note's words: `/Users/bhupesh/Downloads/ironpath/backend/app/domain/coach_note.py`. Tests: `/Users/bhupesh/Downloads/ironpath/backend/tests/test_coach_note.py`.
 
 **Files of setting up the plan**
-- `/Users/bhupesh/Downloads/ironpath/frontend/app/setup/page.tsx`: the page and saving. `/Users/bhupesh/Downloads/ironpath/frontend/components/GoalForm.tsx`, with `BodyStageForm.tsx` and `TrainingStageForm.tsx` beside it: the forms. `/Users/bhupesh/Downloads/ironpath/frontend/lib/setup.ts`: the words. Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/setup.test.tsx`, `setupTraining.test.tsx`.
+- `/Users/bhupesh/Downloads/ironpath/frontend/app/setup/page.tsx`: the page and saving. `/Users/bhupesh/Downloads/ironpath/frontend/components/GoalForm.tsx`, with `BodyStageForm.tsx` and `TrainingStageForm.tsx` beside it: the forms. `/Users/bhupesh/Downloads/ironpath/frontend/lib/setup.ts`: the words. Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/setup.test.tsx`, `setupHeight.test.tsx`, `setupTraining.test.tsx`.
 
 **Files of sign-up**
 - `/Users/bhupesh/Downloads/ironpath/frontend/app/signin/page.tsx`: email, code, and what follows. `/Users/bhupesh/Downloads/ironpath/frontend/components/SignUpForm.tsx`. Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/signup.test.tsx`.
@@ -75,7 +75,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Frontend (not running when we stopped), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
   First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
-- Frontend checks, from `frontend/`: `npm test` (expect 1046), `npm run typecheck`, `npm run build`.
+- Frontend checks, from `frontend/`: `npm test` (expect 1062), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
   TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3408) and `.venv/bin/python -m pyflakes app tests`.
@@ -468,6 +468,9 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
   live in the browser at phone width: a session with kg, two dumbbells, lb, a slab and a plank, opened by keyboard, and no targets on a tired day. No chat message was sent.
 - Slice 4c, pain on a set and swaps (24 Dec; you approved: scores from 1, swaps for pain only, a swap needs a signal, neutral style for the pain questions). Checked: 34 new frontend and 4 new backend tests; 49 deliberate breaks, all caught in the end (3 needed stronger tests, 1 was a needless argument, removed);
   live at phone width with a made-up user: a swap, 9/10 pain with the signal cut, the stop message on both pages, the hold after reconnecting, and an edit with still one hold. No chat message. Not done live: a refused swap, and 4 to 8 pain on a set. Found on the way: the stop message was above the screen, so it now takes the focus.
+- Height in feet and inches on step 2 (28 Dec; you approved the plan and its three choices: cm shows first, whole inches only, no exact match leaves the boxes empty). Frontend only, no package; still saved in cm.
+  16 new tests (`setupHeight.test.tsx`, one goes through every whole inch), 29 deliberate breaks, all caught. Live in a throwaway Chrome on the built app with made-up people, at 320, 375 and 1280 px: 5 ft 4 in saved as 162.6 and opened again as typed, the same answers sent again with no new row, 163 cm unchanged after switching both ways, four refused heights, and the boxes by keyboard.
+  Nothing under 44 px, no sideways scrolling, no request to another site, no model call. Seen, not changed: with a tile question still open, the browser's own prompt comes before our words (step 2 only, since stage 2). Not checked: Safari, a real phone.
 - Onboarding stage 3, your training (28 Dec; you approved the plan and its three choices: the experience wording, minutes typed, feet and inches as its own slice). Frontend only, no package; the backend route was there since 19 Dec. For the trainer (†): what Beginner, Intermediate and Advanced mean, because it decides the sets a week.
   28 new tests (`setupTraining.test.tsx`), 42 deliberate breaks, all caught (the first run showed two test gaps and one needless line, all fixed). Live in a throwaway Chrome on the built app with made-up people: home with equipment, both, gym (the home list is gone from the database), home with nothing; an answer lost after saving, sent again with no new row;
   step 1 changed while step 3 was half filled in; a kettlebell stored before, named and taken off; step 3 by keyboard alone. At 320, 375 and 1280 px nothing under 44 px and no sideways scrolling; no request to another site, no model call. Not checked: Safari, a real phone.
@@ -669,7 +672,7 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
 
 ## Next Up
 **Agreed order after the tab bar (27 Dec; follow it without planning it again, each slice on your go):**
-1. **Onboarding:** stage 3 is built (28 Dec). Next height in feet and inches (its own small slice), then stages 4, 5 and 6 in `/setup`, in the branded look, on the fixed-rules backend that exists; and Food and Coach held back until stages 4 and 5 are done.
+1. **Onboarding:** stage 3 and height in feet and inches are built (28 Dec). Next stages 4, 5 and 6 in `/setup`, in the branded look, on the fixed-rules backend that exists; and Food and Coach held back until stages 4 and 5 are done.
    To settle in that plan: Coach is where a user says a doctor has checked them, so holding it back must never leave someone on a safety hold with no way to have it lifted.
 2. **Coach slice 2:** older messages, the "Based on" drawer, and calorie figures hidden in supportive mode.
 

@@ -248,7 +248,7 @@ describe("step 2, the body", () => {
     expect(screen.getByText("Lose fat")).toBeTruthy();
     expect([box(/Height/), box(/Weight in kg/), box(/Waist/)]).toEqual(["", "", ""]);
     expect(screen.getAllByRole("radio").map((r) => [r.parentElement!.textContent, (r as HTMLInputElement).checked]))
-      .toEqual([...Object.values(WEIGHED), ...Object.values(SEX)].map((w) => [w, false]));
+      .toEqual([["cm", true], ["ft and in", false], ...[...Object.values(WEIGHED), ...Object.values(SEX)].map((w) => [w, false])]); // the unit is no answer
     expect(button("Keep it as it was")).toBeNull();
     expect(text()).toContain("saved under today's date");
     fill();

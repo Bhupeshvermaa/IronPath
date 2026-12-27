@@ -10,7 +10,7 @@ import { UpdateNeeded } from "../../components/UpdateNeeded";
 import card from "../../components/card.module.css";
 import { ApiError, profile, saveBodyStage, saveGoal, saveTraining } from "../../lib/api";
 import { readSession } from "../../lib/session";
-import { type Body, dateWords, EXPERIENCE, type Goal, GOALS, isKnownBody, isKnownGoal, isKnownTraining, isTrainingDone, isWhole, kitName, PLACES, type Profile, readKit, SEX, size, SUCCESS, type TrainingAnswers } from "../../lib/setup";
+import { type Body, dateWords, EXPERIENCE, type Goal, GOALS, heightWords, isKnownBody, isKnownGoal, isKnownTraining, isTrainingDone, isWhole, kitName, PLACES, type Profile, readKit, SEX, size, SUCCESS, type TrainingAnswers } from "../../lib/setup";
 import { useServer } from "../../lib/useServer";
 import css from "./page.module.css";
 
@@ -140,7 +140,7 @@ function SavedBody({ body, busy, change }: { body: Body; busy: boolean; change: 
   return (
     <section className={card.card} aria-label="Your body">
       <h2>Your body</h2>
-      <p className={card.line}>Height: {size(body.height_cm!, "cm")}</p>
+      <p className={card.line}>Height: {heightWords(body.height_cm!)}</p>
       <p className={card.line}>Weight: {body.weight_kg === null ? "saved" : `${size(body.weight_kg, "kg")}${body.weighed === "morning_before_food" ? ", in the morning before food" : ""}`}</p>
       {body.waist_cm !== null && <p className={card.line}>Waist: {size(body.waist_cm, "cm")}</p>}
       <p className={card.line}>Formula for energy needs: {SEX[body.sex_for_energy!]}</p>
