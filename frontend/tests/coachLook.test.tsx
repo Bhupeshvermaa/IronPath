@@ -83,13 +83,13 @@ const css = (file: string, selector: string) => {
 const PAGE = "app/coach/page.module.css";
 
 describe("the page", () => {
-  test("a small title; the switch and Sign out stay until there is a tab bar", async () => {
+  test("a small title over the tab bar, and no Sign out: that is on Today", async () => {
     server();
     await open();
     expect(screen.getByRole("banner").className).toMatch(/small/);
     expect(css("components/Shell.module.css", ".head.small h1")).toContain("font-size: 1.375rem");
-    expect(screen.getByRole("navigation", { name: "Pages" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
   });
   test("nothing drawn on the canvas that isn't built", async () => {
     server({ answer: reply({ receipts: [{ summary: "slept 5 hours" }] }) });
@@ -102,7 +102,7 @@ describe("the page", () => {
     server({ held: true, cards: [LIFT] });
     await open();
     expect(form().nextElementSibling).toBeNull();
-    expect(css(PAGE, ".foot")).toMatch(/position: sticky; bottom: 0;.*background: var\(--page\)/);
+    expect(css(PAGE, ".foot")).toMatch(/position: sticky; bottom: var\(--tab-bar\);.*background: var\(--page\)/);
     expect(css(PAGE, ".write textarea")).toMatch(/field-sizing: content; min-height: 52px; max-height: 145px;.*border: 2px solid var\(--ink\)/);
     expect([box().rows, box().placeholder]).toEqual([3, "English or Hinglish"]);
   });

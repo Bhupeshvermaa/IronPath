@@ -1,0 +1,9 @@
+/* The tab bar (canvas, 23 Dec 2026), with the four pages that exist. White to both edges, its tabs as wide as the page. */
+.bar { position: fixed; inset: auto 0 0; z-index: 2; height: var(--tab-bar); border-top: 1px solid var(--divider); background: var(--surface); }
+.bar > div { display: grid; grid-template-columns: repeat(4, 1fr); align-items: center; max-width: 560px; height: 100%; margin: 0 auto; }
+.tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: 100%; color: var(--muted); font-size: 0.8125rem; font-weight: 600; text-decoration: none; }
+.tab[aria-current] { color: var(--link); }
+.tab:focus-visible { outline-offset: -4px; } /* the screen ends right under it */
+.train { display: flex; align-items: center; justify-content: center; justify-self: center; width: 60px; height: 60px; border-radius: 18px; background: var(--action); color: var(--on-action); }
+/* What is brought into view, also by the Tab key, stops above the bar. */
+html:has(.bar) { scroll-padding-bottom: calc(var(--tab-bar) + 8px); }

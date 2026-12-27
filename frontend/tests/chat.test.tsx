@@ -581,10 +581,10 @@ describe("the way in from a pause", () => {
     render(<TodayCard today={today()} />);
     expect(link()).toBeNull();
   });
-  test("Coach is the third tab, and marked on its page", async () => {
+  test("Coach is the last tab, and marked on its page", async () => {
     coach();
     await open();
-    const tabs = [...screen.getByRole("navigation", { name: "Pages" }).querySelectorAll("a")];
-    expect(tabs.map((t) => [t.textContent, t.getAttribute("href"), t.getAttribute("aria-current")])).toEqual([["Today", "/", null], ["Food", "/food", null], ["Coach", "/coach", "page"]]);
+    const tabs = [...screen.getByRole("navigation", { name: "Main" }).querySelectorAll("a")];
+    expect(tabs.map((t) => [t.textContent, t.getAttribute("href"), t.getAttribute("aria-current")])).toEqual([["Today", "/", null], ["Food", "/food", null], ["", "/workout", null], ["Coach", "/coach", "page"]]);
   });
 });

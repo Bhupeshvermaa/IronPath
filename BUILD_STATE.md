@@ -6,15 +6,18 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 ## Resume here (updated 27 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for the next slice (step 6b-2, the dumbbell and stack-pin controls, only if Chiranjeet has signed off their look; else the bottom tab bar) and wait for my "Build it" before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for onboarding stage 3 in `/setup` (the agreed order is under Next Up) and wait for my "Build it" before writing any code.
 
-**Where we stopped.** Step 6b-1 of the brand switch, the barbell plate loader (design C), is built in the frontend: on barbell exercises the set form opens with a bar loaded by tapping plates, and typing the weight stays one tap away. What is saved and sent is unchanged. 1006 frontend tests (27 Dec); types and build are clean. No backend change: its last full run was 3408 tests on 27 Dec.
-Dev database on migration 0031, prompt 1.26, rules 1.57.0. Next: the dumbbell and stack-pin controls once Chiranjeet has signed off their look, else the tab bar. Chiranjeet's sign-off on the Proposed look is still open. Onboarding stages 3 to 5 wait until the screens are styled; the personalized plan flow is parked under Later and needs decisions first.
+**Where we stopped.** The bottom tab bar of the brand switch is built in the frontend: Today, Food, Train and Coach at the foot of Today, Food and Coach, in place of the switch at the top. Forms, `/log`, `/setup` and the training pages have the way back instead, and Sign out is on Today only. 1018 frontend tests (27 Dec); types and build are clean. No backend change: its last full run was 3408 tests on 27 Dec.
+Dev database on migration 0031, prompt 1.26, rules 1.57.0. Next: onboarding stages 3 to 6, then Coach slice 2 (Next Up). Step 6b-2, the dumbbell and machine loaders, waits for Chiranjeet's sign-off, and so does the Proposed look. The personalized plan flow is parked under Later.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes: none**, apart from the design zip in `docs/`, which stays out of git. Slices 4b, 4c, 4d, 4d-2, 4e-1, 4e-2, Coach slice 1, sign-up slice 1, onboarding stages 1 and 2 and steps 1 to 6b-1 of the brand switch are committed on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
+**Uncommitted changes: none**, apart from the design zip in `docs/`, which stays out of git. Slices 4b, 4c, 4d, 4d-2, 4e-1, 4e-2, Coach slice 1, sign-up slice 1, onboarding stages 1 and 2 and steps 1 to 6b-1 and the tab bar of the brand switch are committed on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
 on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still gives older frontend counts, so take `main`'s when it is merged.
+
+**Files of the tab bar**
+- `/Users/bhupesh/Downloads/ironpath/frontend/components/TabBar.tsx` and `TabBar.module.css`: the bar. `/Users/bhupesh/Downloads/ironpath/frontend/components/Shell.tsx`: which pages have it (all without `back`). Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/tabBar.test.tsx`.
 
 **Files of the Today cards**
 - `/Users/bhupesh/Downloads/ironpath/frontend/app/page.tsx`: the page and the order of the cards.
@@ -72,7 +75,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Frontend (not running when we stopped), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
   First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
-- Frontend checks, from `frontend/`: `npm test` (expect 1006), `npm run typecheck`, `npm run build`.
+- Frontend checks, from `frontend/`: `npm test` (expect 1018), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
   TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3408) and `.venv/bin/python -m pyflakes app tests`.
@@ -465,6 +468,10 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
   live in the browser at phone width: a session with kg, two dumbbells, lb, a slab and a plank, opened by keyboard, and no targets on a tired day. No chat message was sent.
 - Slice 4c, pain on a set and swaps (24 Dec; you approved: scores from 1, swaps for pain only, a swap needs a signal, neutral style for the pain questions). Checked: 34 new frontend and 4 new backend tests; 49 deliberate breaks, all caught in the end (3 needed stronger tests, 1 was a needless argument, removed);
   live at phone width with a made-up user: a swap, 9/10 pain with the signal cut, the stop message on both pages, the hold after reconnecting, and an edit with still one hold. No chat message. Not done live: a refused swap, and 4 to 8 pain on a set. Found on the way: the stop message was above the screen, so it now takes the focus.
+- The bottom tab bar (27 Dec; you approved the plan and its three choices: Sign out on Today only, Train inside the bar as on the canvas, a full-width bar with its tabs in the page's column). Frontend only, no package; `lib/` and `public/sw.js` untouched. Four tabs, no dead ones: Progress gets its place when it is built, and Train is then the middle one.
+  12 new tests (`tabBar.test.tsx`), 24 deliberate breaks, all caught. Live in a throwaway Chrome on the built app with made-up people and scripted coach answers, at 320, 375 and 1280 px: Coach with five lines typed, a reply and a card; Food with four long meals and Today to their ends; Today during a hold with Call 112 in view; the whole of Today by keyboard;
+  Train and back; an offline reload of Today with the bar in full style. Nothing under the bar at the end of a page, no sideways scrolling, nothing under 44 px, no request to another site, no request to a real model. Not checked: Safari, a real phone with its keyboard open.
+  Seen, not changed: without signal the Food and Coach tabs give the browser's own error page (these pages are not kept; the old switch used the same links). On Coach a new card to confirm can arrive partly behind the box to write in, because only the reply is brought into view: it scrolls up as normal.
 - Step 6b-1, the barbell plate loader (27 Dec; you approved the plan and its three choices: nothing counts until a plate or "Just the bar" is tapped, the plates stay on after a set is saved, an edit opens as a number). Frontend only, no package; queue, sets, cardio, copy and service worker files, `StopBox` and `Messages` untouched.
   54 new tests (`plates.test.ts`, `plateLoader.test.tsx`, one in `look.test.tsx`), 49 deliberate breaks, all caught (two of the first run showed code that did nothing, now removed). Live in a throwaway Chrome on the built app with made-up people, at 320, 375 and 1280 px: loading, taking off, a 15 kg bar kept after a reload
   without signal and not shown to a second person, over, under and same as the coach, a plate added with the keyboard alone, 47.3 kg typed and edited, a set logged with the servers out of reach and stored once, and no coach line during a hold. Nothing under 44 px, no sideways scrolling, no request to another site, no model call. An edit of a set in lb is checked by tests only.
@@ -658,6 +665,11 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
 - **Cuisine (onboarding stage 4):** a `profile_attributes` fact, `cuisine_preference`, like `who_cooks`, `meal_frequency` and `food_budget`.
 
 ## Next Up
+**Agreed order after the tab bar (27 Dec; follow it without planning it again, each slice on your go):**
+1. **Onboarding stages 3, 4, 5 and 6** in `/setup`, in the branded look, on the fixed-rules backend that exists; height in feet and inches; and Food and Coach held back until stages 4 and 5 are done.
+   To settle in that plan: Coach is where a user says a doctor has checked them, so holding it back must never leave someone on a safety hold with no way to have it lifted.
+2. **Coach slice 2:** older messages, the "Based on" drawer, and calorie figures hidden in supportive mode.
+
 **Onboarding stage 6: Assessment and plan generation** (spec §1B, §3 Screen 1), agreed 22 Dec in four slices, each on your go:
 1. **Energy and targets preview:** built 22 Dec (Built & Working). For the dietitian (†): maintenance in pregnancy, the 10% limit (also for a
    `condition` or `medication_flag`, where chat gives no change in diet; you decided 22 Dec to keep it and let the dietitian review it), no deficit under BMI 18.5. No step target or fibre yet.
@@ -719,6 +731,14 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
      and stage 4 fasting days (card and medical wording not approved; nothing may say "missed meal").
 
 ## Later / Skip For Now
+**Parked on 27 Dec; each waits for a sign-off, the one design-fields migration or a clinical review:**
+- Step 6b-2, the dumbbell and machine loaders (Chiranjeet's sign-off on their look; the number inputs work meanwhile).
+- Oil or ghee (Light, Moderate, Heavy); the fasting card; a calorie preview for one meal.
+- Band labels (Light, Medium, Heavy); separate left and right reps; a live count-up stopwatch.
+- The personalized plan flow (below); the Week card with the plate's rim segments.
+- The Progress and Profile tabs, with the Profile avatar at the top right.
+- Hardening before testers join.
+
 - **Personalized plan flow** (parked by you 27 Dec for the next onboarding and plan slice; nothing of it is built). Every "Start workout" is backed by the user's own `user_id` goals and history:
   1. **Full intake:** all health and clearance flags, the 11 pain regions, main goal, experience (`true_beginner` to `advanced`), days a week, equipment, first.
   2. **Pre-filter in code, not a model:** the v2 seed (`workout_splits`, `workout_split_days`, `training_methods`, `progression_recovery_models`, `exercises`, `exercise_joint_flags`) and the 48-exercise catalog with its 11 pain regions pass only safe, valid candidates. `release_tier = 'mvp_core'` by default; `qa_*` tables are internal and never shown.
@@ -728,10 +748,8 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
   **To decide before planning it** (found 27 Dec): (a) it changes your 22 Dec decision that the plan generator is fixed rules with no model, so the same facts give the same week; `CLAUDE.md` and the spec say so too. (b) It sends health answers to a model: a paid key and the privacy notice come first. (c) The v2 seed is git-ignored and used by nothing: 19 splits, 157 exercises (79 `mvp_core`), 24 joint flags;
   no expert has reviewed it, and our catalog has its own ids and pain tags. (d) The API takes `beginner`, `intermediate` and `advanced`, not `true_beginner`. (e) Without a model answer (failed, slow or invalid) the fixed-rules plan is the obvious fallback.
 - **Weight plate on Today:** needs sessions done and planned this week from `GET /dashboard`; comes with the Week card (its own backend slice). To settle then: past days not done (never "missed"), extra sessions, a plan started midweek, a paused week.
-- **Bottom tab bar:** its own slice; Today, Food, Train and Coach have pages, Progress and Profile have none.
 - **For Chiranjeet, from step 1:** you changed the focus ring to navy on light pages (yellow has a contrast of only 1.7 to 1.9 there) and chose the disabled button on dark pages (`#0B1728`, `#22354F` border, `#8FA0B5` text), 27 Dec: both differ from or add to the frozen spec; it has no colour for form mistakes either (bold text now). **Chiranjeet's sign-off is still open** (you confirmed this 27 Dec): your "approved" was for building with central tokens, so a later change is a one-file edit. The spec's items stay Proposed until you say Chiranjeet has signed off.
 - **Left for the Food step:** the words "assumed" and "you set" after an amount (spec section 3); today only the line under the amount says it.
-- **Height in feet and inches** on `/setup`: its own small slice before real testers join (decided 27 Dec).
 - **Two weights for one day:** someone who logs a weight on the log page and then does step 2 on the same day has two readings for that day (stage 2 does not check for one). Known, not fixed.
 - **Design handoff of 27 Dec** (from the "Iron Path frontend design" chat, checked against the repo the same day). The canvas stays frozen; the shared look came with step 1.
   - **Answered for the bodyweight, band, hold and carry logger (not drawn, not built):** a live clock for timed holds, the number can be edited afterwards; reps counted per leg; bands labelled Light, Medium and Heavy. The band label needs a backend field. Steps on `main`: +2 reps up to 20, +10 s up to 90 s (†).

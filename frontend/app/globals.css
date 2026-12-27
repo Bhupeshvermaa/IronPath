@@ -4,6 +4,7 @@
   color-scheme: light;
   --page: #edf2f2; --surface: #ffffff; --inset: #edf2f2; --field: #ffffff; --ink: #13233a; --muted: #52637a;
   --line: #d3dde0; --divider: #c9d4d8; --control: #b9c6cc;
+  --tab-bar: 76px; /* its height: pages with the bar end above it */
   --action: #2fbf8a; --on-action: #13233a; --link: #0a6b4b;
   --picked: #ffffff; --on-picked: #13233a; --picked-line: #13233a;
   --segment: #ffffff; --on-segment: #13233a; /* how hard something was: white when chosen, on dark pages */

@@ -43,7 +43,7 @@ describe("the page", () => {
   });
   test("every link goes to a page that exists, and logging is always one tap away", async () => {
     await open();
-    expect(screen.getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual(["/", "/food", "/coach", "/log", "/workout", "/food/log?day=2026-12-23", "/food", "/log"]);
+    expect(screen.getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual(["/log", "/workout", "/food/log?day=2026-12-23", "/food", "/log", "/", "/food", "/workout", "/coach"]);
   });
   test("supportive mode: no figure for food or weight, and both can still be logged", async () => {
     await open({ food: { state: "supportive", meals_logged: 2 }, progress: { weight: { state: "withheld" }, waist: null } as never });

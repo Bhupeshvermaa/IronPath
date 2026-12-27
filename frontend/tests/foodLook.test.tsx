@@ -135,7 +135,7 @@ describe("the page", () => {
     await open(counted([chat.meal, lunch.meal], { uncounted: missing }));
     expect([...document.querySelectorAll("h1, h2, h3")].map((h) => h.textContent)).toEqual(["Food", "Eaten today", "Not counted (2)", "Meals", "Breakfast", "Lunch"]);
     expect(within(screen.getByRole("banner")).getByRole("link", { name: "Log a meal" }).getAttribute("href")).toBe("/food/log?day=2026-12-23");
-    expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull(); // on Today only
   });
   test("each entry that isn't counted leads to its own meal", async () => {
     await open(counted([chat.meal, lunch.meal], { uncounted: missing }));

@@ -18,7 +18,7 @@ export default function SetupPage() {
   const page = useServer(profile, { once: true });
   const { data } = page;
   return (
-    <Shell title="Set up your plan" here="/setup" page={page}>
+    <Shell title="Set up your plan" back="/" here="/setup" page={page}>
       {/* A new sign-in, or steps finished meanwhile, starts it again from what the server has. */}
       {data && <Steps key={String(isFinished(data))} first={data} ended={page.ended} reload={page.load} />}
     </Shell>

@@ -74,7 +74,7 @@ function LogPage() {
   }
 
   return (
-    <Shell title="Sleep and weight" here="/" page={page} top={said?.asked === asked && <p role="status" className={css.told}>{said.text}</p>}>
+    <Shell title="Sleep and weight" back="/" here="/" page={page} top={said?.asked === asked && <p role="status" className={css.told}>{said.text}</p>}>
       {data && (
         <div className={css.all} key={data.date}>
           <DayNav day={data.date} today={data.today} page="/log" />

@@ -1,3 +1,4 @@
+.tabs { padding-bottom: calc(var(--tab-bar) + 24px); } /* the page ends above the bar */
 .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
 .head > :first-child { flex: 1; }
 .head > .tile { flex: none; }
@@ -7,9 +8,6 @@
 .today { flex-wrap: nowrap; justify-content: flex-start; }
 .today h1 { flex: 1; font-size: 1.1875rem; font-weight: 600; line-height: 1.35; }
 .tile { display: flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--action); color: var(--on-action); font-size: 1.125rem; font-weight: 800; }
-.nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; margin-bottom: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-.nav a { display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 9px; font-weight: 600; color: var(--muted); text-decoration: none; }
-.nav a[aria-current] { background: var(--inset); color: var(--link); }
 .problem { display: grid; gap: 14px; justify-items: start; padding-top: 24px; }
 .waiting { display: grid; gap: 12px; justify-items: start; padding: 14px 16px; margin-bottom: 20px; border: 1.5px solid var(--control); border-radius: 12px; background: var(--surface); }
 .waiting div { display: flex; flex-wrap: wrap; gap: 12px; }

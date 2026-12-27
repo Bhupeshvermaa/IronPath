@@ -1,5 +1,5 @@
-/* The Coach screen (canvas, 23 Dec 2026). The page is at least as tall as the screen, so the box to write in is always at its foot. */
-main:has(.foot) { display: flex; flex-direction: column; min-height: 100dvh; padding-bottom: 0; }
+/* The Coach screen (canvas, 23 Dec 2026). The page is at least as tall as the screen, so the box to write in always stands on the tab bar. */
+main:has(.foot) { display: flex; flex-direction: column; min-height: 100dvh; padding-bottom: var(--tab-bar); }
 .all { flex: 1; display: flex; flex-direction: column; gap: 20px; }
 /* What is brought into view stops above the box, also with five lines and a mistake in it. */
 .all > :not(.foot), .all > :not(.foot) * { scroll-margin-bottom: 220px; }
@@ -15,7 +15,7 @@ main:has(.foot) { display: flex; flex-direction: column; min-height: 100dvh; pad
 .box { display: grid; gap: 12px; justify-items: start; padding: 14px 16px; border: 1.5px solid var(--control); border-radius: 16px; background: var(--surface); }
 .does { display: flex; flex-wrap: wrap; gap: 10px; }
 .note { color: var(--muted); font-size: 0.9375rem; }
-.foot { position: sticky; bottom: 0; z-index: 1; display: grid; gap: 10px; margin: auto -20px 0; padding: 10px 20px 14px; background: var(--page); }
+.foot { position: sticky; bottom: var(--tab-bar); z-index: 1; display: grid; gap: 10px; margin: auto -20px 0; padding: 10px 20px 14px; background: var(--page); }
 .write { display: flex; align-items: flex-end; gap: 10px; }
 /* One line that grows to five. A browser without field-sizing shows the three rows of the textarea itself. */
 .write textarea { flex: 1; min-width: 0; field-sizing: content; min-height: 52px; max-height: 145px; padding: 12px 14px; border: 2px solid var(--ink); border-radius: 12px; background: var(--field); color: inherit; font: inherit; font-size: 1.0625rem; resize: none; }
