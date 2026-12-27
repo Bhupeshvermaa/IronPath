@@ -473,6 +473,20 @@ async def test_onboarding_body_stage(db, redis, settings):
                     {k: v for k, v in body.items() if k != "weighed"}, {**body, "waist_cm": 5}):
             assert (await client.patch("/api/v1/profile", json=bad, headers=h)).status_code == 422, bad
 
+        # supportive mode: the weight is never sent back, neither on reading nor in the answer to a save
+        async with user_tx(db.engine, uid) as c:
+            await c.fetchval("SELECT enter_supportive_mode($1)", uid)
+        hidden = {"sex_for_energy": "undisclosed", "height_cm": 160.5, "weight_kg": None, "weighed": "other", "waist_cm": None,
+                  "weight_hidden": True}
+        assert (await client.get("/api/v1/profile", headers=h)).json()["body"] == hidden
+        r = await client.patch("/api/v1/profile", json={**changed, "weight_kg": 61.0}, headers=h)
+        assert (r.status_code, r.json()["body"]) == (200, hidden) and "61" not in r.text
+        assert [float(m["value"]) for m in await rows("measurements") if m["supersedes_id"] == fixed["id"]] == [61.0]
+        async with user_tx(db.api, uid) as c:
+            await c.execute("UPDATE measurements SET voided_at = now() WHERE metric = 'body_weight' AND voided_at IS NULL")
+        gone = (await client.get("/api/v1/profile", headers=h)).json()["body"]                    # none left: nothing is hidden
+        assert gone["weight_kg"] is None and "weight_hidden" not in gone
+
 
 async def test_onboarding_training_stage(db, redis, settings):
     app.state.deps = Deps(db=db, redis=redis, provider=dev_provider(), status=StatusBus(redis),

@@ -348,6 +348,8 @@ guarantees.
   A lost answer is neither success nor failure: the way on is a new code and signing in, never the same request again. India time unless the user picks the device's. The consent wording is for testing with made-up people only: real testers need a reviewed privacy notice, and all onboarding stages. A row in `signup.test.tsx` for every change.
 - **Setting up the plan starts with the goal** (decided 27 Dec; `/setup`, `GoalForm`, `lib/setup.ts`, onboarding stage 1). Linked from Today's card while no plan is started. Nothing is preselected; a save sends the whole stage, so an answer left out is taken back. An answer this version has no words for shows "Update needed" and no form, or saving would replace it unseen.
   The server alone decides whether the date is after today, in the profile's timezone: the page sets no limit from the device's clock. No answer: the same save may go again (it writes nothing new). Once all five stages are answered the page has no form and points to the coach. A row in `setup.test.tsx` for every change.
+- **Step 2 asks for the body and works nothing out** (decided 27 Dec; `BodyStageForm`, onboarding stage 2). Height (cm only for now), weight, when it was taken, the formula for energy needs, an optional waist; no BMI, no figure, no comment. The page's limits are the server's (`BodyStage`: change both together). A missing part is asked for again, never filled in.
+  In supportive mode `GET` and `PATCH /profile` leave the weight out and send `weight_hidden`; the box then starts empty. Changing the goal keeps what was typed here. A row in `setup.test.tsx` for every change.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -404,7 +406,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 773), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 807), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)
@@ -453,7 +455,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (onboarding stages 2 to 5 and starting a plan; in chat: older messages, edit and undo of saved facts, answering recommendations, "based on"), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (onboarding stages 3 to 5, height in feet and inches, and starting a plan; in chat: older messages, edit and undo of saved facts, answering recommendations, "based on"), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until

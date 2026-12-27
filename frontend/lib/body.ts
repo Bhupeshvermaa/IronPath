@@ -14,7 +14,7 @@ export const hours = (n: number) => `${amount(n)} ${n === 1 ? "hour" : "hours"}`
 /** The number typed, or what is wrong with it. decimals: how many the server keeps, so nothing is rounded unseen. */
 export function readNumber(typed: string, [low, high]: [number, number], unit: string, decimals: 1 | 2): number | string {
   const said = typed.trim().replace(",", ".");
-  if (!/^\d+(\.\d+)?$/.test(said)) return `Use a number, like ${unit === "kg" ? "71.4" : "7.5"}.`;
+  if (!/^\d+(\.\d+)?$/.test(said)) return `Use a number, like ${unit === "kg" ? "71.4" : unit === "cm" ? "163" : "7.5"}.`;
   if ((said.split(".")[1] ?? "").length > decimals) return `Use at most ${decimals} decimal${decimals === 1 ? "" : "s"}.`;
   const n = Number(said);
   return n < low || n > high ? `Use ${amount(low)} to ${amount(high)} ${unit}.` : n;

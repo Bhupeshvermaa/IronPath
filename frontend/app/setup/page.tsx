@@ -2,24 +2,25 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
+import { BodyStageForm } from "../../components/BodyStageForm";
 import { GoalForm } from "../../components/GoalForm";
 import { Shell } from "../../components/Shell";
 import { UpdateNeeded } from "../../components/UpdateNeeded";
 import card from "../../components/card.module.css";
-import { ApiError, profile, saveGoal } from "../../lib/api";
+import { ApiError, profile, saveBodyStage, saveGoal } from "../../lib/api";
 import { readSession } from "../../lib/session";
-import { dateWords, type Goal, GOALS, isKnownGoal, type Profile, SUCCESS } from "../../lib/setup";
+import { type Body, dateWords, type Goal, GOALS, isKnownBody, isKnownGoal, isWhole, type Profile, SEX, size, SUCCESS } from "../../lib/setup";
 import { useServer } from "../../lib/useServer";
 import css from "./page.module.css";
 
-/** Setting up the plan, one step at a time (spec §3 Screen 1). Only the first of the five is here so far. */
+/** Setting up the plan, one step at a time (spec §3 Screen 1). The first two of the five are here so far. */
 export default function SetupPage() {
   const page = useServer(profile, { once: true });
   const { data } = page;
   return (
     <Shell title="Set up your plan" here="/setup" page={page}>
       {/* A new sign-in, or steps finished meanwhile, starts it again from what the server has. */}
-      {data && <GoalStep key={String(isFinished(data))} first={data} ended={page.ended} reload={page.load} />}
+      {data && <Steps key={String(isFinished(data))} first={data} ended={page.ended} reload={page.load} />}
     </Shell>
   );
 }
@@ -33,23 +34,24 @@ function whyNot({ status, detail }: ApiError): string {
   return "This couldn't be saved. Please check your answers and try again.";
 }
 
-function GoalStep({ first, ended, reload }: { first: Profile; ended: (e: unknown, token: string) => boolean; reload: () => Promise<void> }) {
+function Steps({ first, ended, reload }: { first: Profile; ended: (e: unknown, token: string) => boolean; reload: () => Promise<void> }) {
   const [now, setNow] = useState(first); // what the server has
-  const [changing, setChanging] = useState(false);
+  const [goalOpen, setGoalOpen] = useState(!first.goal); // its form is shown, and step 2 waits behind it with what was typed
+  const [bodyOpen, setBodyOpen] = useState(!isWhole(first.body));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sending = useRef(false);
-  const { goal } = now;
+  const { goal, body, onboarding_stages: of } = now;
 
-  async function save(wanted: Goal) {
+  async function save(send: (token: string) => Promise<Profile>, close: (open: boolean) => void) {
     if (sending.current) return;
     sending.current = true;
     setBusy(true);
     setError(null);
     const token = readSession()?.token ?? "";
     try {
-      setNow(await saveGoal(token, wanted));
-      setChanging(false);
+      setNow(await send(token));
+      close(false);
     } catch (e) {
       const why = e instanceof ApiError ? e : new ApiError(0);
       if (why.status === 409 && why.detail.includes("finished")) await reload();
@@ -58,35 +60,51 @@ function GoalStep({ first, ended, reload }: { first: Profile; ended: (e: unknown
     sending.current = false;
     setBusy(false);
   }
+  const show = (set: (open: boolean) => void, open: boolean) => {
+    set(open);
+    setError(null);
+  };
 
   if (goal && !isKnownGoal(goal)) return <UpdateNeeded title="Your goal" />;
   if (isFinished(now)) {
     return (
       <div className={css.step}>
-        <p role="status">You&apos;ve answered all {now.onboarding_stages} steps. The coach can change your goal now.</p>
-        {goal && <Saved goal={goal} />}
+        <p role="status">You&apos;ve answered all {of} steps. The coach can change your goal now.</p>
+        {goal && <SavedGoal goal={goal} />}
         <Link className={card.open} href="/coach">Open the coach</Link>
       </div>
     );
   }
   return (
-    <div className={css.step}>
-      <h2>Step 1 of {now.onboarding_stages}: Your goal</h2>
-      {goal && !changing ? (
-        <>
-          <Saved goal={goal} />
-          <div><button type="button" className="quiet" onClick={() => setChanging(true)}>Change</button></div>
-          <p role="status">Your goal is saved. The next step isn&apos;t in the app yet.</p>
-        </>
-      ) : (
-        <GoalForm goal={goal} error={error} busy={busy} save={(g) => void save(g)}
-          cancel={goal ? () => { setChanging(false); setError(null); } : undefined} />
+    <>
+      {goalOpen && (
+        <div className={css.step}>
+          <h2>Step 1 of {of}: Your goal</h2>
+          <GoalForm goal={goal} error={error} busy={busy} save={(g) => void save((token) => saveGoal(token, g), setGoalOpen)} cancel={goal ? () => show(setGoalOpen, false) : undefined} />
+        </div>
       )}
-    </div>
+      {goal && (
+        <div hidden={goalOpen} className={goalOpen ? undefined : css.step}>
+          <SavedGoal goal={goal} busy={busy} change={() => show(setGoalOpen, true)} />
+          {body && !isKnownBody(body) ? <UpdateNeeded title="Your body" /> : bodyOpen || !isWhole(body) ? (
+            <>
+              <h2>Step 2 of {of}: Your body</h2>
+              <BodyStageForm body={body} error={error} busy={busy} save={(answers) => void save((token) => saveBodyStage(token, answers), setBodyOpen)}
+                cancel={isWhole(body) ? () => show(setBodyOpen, false) : undefined} />
+            </>
+          ) : (
+            <>
+              <SavedBody body={body} change={() => show(setBodyOpen, true)} />
+              <p role="status">Your answers are saved. The next step isn&apos;t in the app yet.</p>
+            </>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 
-function Saved({ goal }: { goal: Goal }) {
+function SavedGoal({ goal, busy, change }: { goal: Goal; busy?: boolean; change?: () => void }) {
   const list = (keys: string[], said: Record<string, string>) => keys.map((k) => said[k]).join(", ");
   return (
     <section className={card.card} aria-label="Your goal">
@@ -95,6 +113,20 @@ function Saved({ goal }: { goal: Goal }) {
       {goal.secondary_goals.length > 0 && <p className={card.line}>Also: {list(goal.secondary_goals, GOALS)}</p>}
       {goal.success.length > 0 && <p className={card.line}>Success: {list(goal.success, SUCCESS)}</p>}
       {goal.target_date && <p className={card.line}>Working towards: {dateWords(goal.target_date)}</p>}
+      {change && <div className={css.change}><button type="button" className="quiet" disabled={busy} onClick={change}>Change your goal</button></div>}
+    </section>
+  );
+}
+
+function SavedBody({ body, change }: { body: Body; change: () => void }) {
+  return (
+    <section className={card.card} aria-label="Your body">
+      <h2>Your body</h2>
+      <p className={card.line}>Height: {size(body.height_cm!, "cm")}</p>
+      <p className={card.line}>Weight: {body.weight_kg === null ? "saved" : `${size(body.weight_kg, "kg")}${body.weighed === "morning_before_food" ? ", in the morning before food" : ""}`}</p>
+      {body.waist_cm !== null && <p className={card.line}>Waist: {size(body.waist_cm, "cm")}</p>}
+      <p className={card.line}>Formula for energy needs: {SEX[body.sex_for_energy!]}</p>
+      <div className={css.change}><button type="button" className="quiet" onClick={change}>Change your answers</button></div>
     </section>
   );
 }

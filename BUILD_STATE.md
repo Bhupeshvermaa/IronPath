@@ -6,14 +6,14 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 ## Resume here (updated 27 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for the next onboarding slice (stage 2, the body, in the browser; the backend is built) and wait for my "Build it" before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for the next onboarding slice (stage 3, training, in the browser; the backend is built) and wait for my "Build it" before writing any code.
 
-**Where we stopped.** Onboarding stage 1 is built in the browser: "Set up your plan" on Today opens `/setup`, where the goal is saved, shown again and changed. Frontend only. 773 frontend tests; types, lint and build are clean. The backend is unchanged since its last full run (3408 tests, 24 Dec).
-Checked live in Chrome with made-up people. Dev database on migration 0031, prompt 1.26, rules 1.57.0. Stages 2 to 5, targets and starting a plan are not in the app yet.
+**Where we stopped.** Onboarding stage 2 is built in the browser: after the goal, `/setup` asks for height, weight, when it was taken, the formula for energy needs and an optional waist. One small backend fix with it: in supportive mode `/profile` no longer sends the weight. 807 frontend tests and 3408 backend tests (27 Dec); types, lint and build are clean.
+Checked live in Chrome with a made-up person. Dev database on migration 0031, prompt 1.26, rules 1.57.0. Stages 3 to 5, targets and starting a plan are not in the app yet.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes: none.** Slices 4b, 4c, 4d, 4d-2, 4e-1, 4e-2, Coach slice 1, sign-up slice 1 and onboarding stage 1 are committed on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
+**Uncommitted changes: none**, apart from the design zip in `docs/`, which stays out of git. Slices 4b, 4c, 4d, 4d-2, 4e-1, 4e-2, Coach slice 1, sign-up slice 1 and onboarding stages 1 and 2 are committed on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
 on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still gives older frontend counts, so take `main`'s when it is merged.
 
 **Files of the Today cards**
@@ -22,7 +22,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
 - `/Users/bhupesh/Downloads/ironpath/backend/app/api/routes.py`: `GET /dashboard`, `_readiness_card`, `_coach_note`. The note's words: `/Users/bhupesh/Downloads/ironpath/backend/app/domain/coach_note.py`. Tests: `/Users/bhupesh/Downloads/ironpath/backend/tests/test_coach_note.py`.
 
 **Files of setting up the plan**
-- `/Users/bhupesh/Downloads/ironpath/frontend/app/setup/page.tsx`: the page and saving. `/Users/bhupesh/Downloads/ironpath/frontend/components/GoalForm.tsx`: the form. `/Users/bhupesh/Downloads/ironpath/frontend/lib/setup.ts`: the words. Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/setup.test.tsx`.
+- `/Users/bhupesh/Downloads/ironpath/frontend/app/setup/page.tsx`: the page and saving. `/Users/bhupesh/Downloads/ironpath/frontend/components/GoalForm.tsx` and `BodyStageForm.tsx` beside it: the forms. `/Users/bhupesh/Downloads/ironpath/frontend/lib/setup.ts`: the words. Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/setup.test.tsx`.
 
 **Files of sign-up**
 - `/Users/bhupesh/Downloads/ironpath/frontend/app/signin/page.tsx`: email, code, and what follows. `/Users/bhupesh/Downloads/ironpath/frontend/components/SignUpForm.tsx`. Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/signup.test.tsx`.
@@ -71,7 +71,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Frontend (not running when we stopped), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
   First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
-- Frontend checks, from `frontend/`: `npm test` (expect 773), `npm run typecheck`, `npm run build`.
+- Frontend checks, from `frontend/`: `npm test` (expect 807), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
   TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3408) and `.venv/bin/python -m pyflakes app tests`.
@@ -464,6 +464,9 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
   live in the browser at phone width: a session with kg, two dumbbells, lb, a slab and a plank, opened by keyboard, and no targets on a tired day. No chat message was sent.
 - Slice 4c, pain on a set and swaps (24 Dec; you approved: scores from 1, swaps for pain only, a swap needs a signal, neutral style for the pain questions). Checked: 34 new frontend and 4 new backend tests; 49 deliberate breaks, all caught in the end (3 needed stronger tests, 1 was a needless argument, removed);
   live at phone width with a made-up user: a swap, 9/10 pain with the signal cut, the stop message on both pages, the hold after reconnecting, and an edit with still one hold. No chat message. Not done live: a refused swap, and 4 to 8 pain on a set. Found on the way: the stop message was above the screen, so it now takes the focus.
+- Onboarding stage 2, the body, in the browser (27 Dec; you approved: the wording, height in cm only for now, the weight hidden in supportive mode). No package, no migration.
+  34 new tests in `setup.test.tsx`, one extended backend test; 47 deliberate breaks, all caught (two after closing test gaps). Live on your dev server in a throwaway Chrome: a wrong height refused, the goal opened midway without losing what was typed, save, reload, the same answers again (no new rows),
+  a changed weight (one current, the old one kept and linked), the waist taken off, no kg on the page in supportive mode (set by hand in the dev database), no chat messages. Not done live: a lost answer, a removed weight, Safari.
 - Onboarding stage 1, the goal, in the browser (27 Dec; you approved: the labels, neutral styling, supportive mode's goal wording left as it is and put on the † list; the server alone checks the date). Frontend only, no package.
   `/setup`: main goal, up to 3 others, success choices, an optional date; resume, change, all five stages finished. 32 tests in `setup.test.tsx`; 44 deliberate breaks, all caught (two after adding tests). Live on the built app in a throwaway Chrome with three made-up accounts: save, reload, today's date refused by the server, the same answers again (no new rows),
   another main goal (only the new one current, the old ones kept as history and linked to it), no chat messages. Not done live: a lost answer, finished onboarding, an unknown goal, Safari.
@@ -689,6 +692,15 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
      and stage 4 fasting days (card and medical wording not approved; nothing may say "missed meal").
 
 ## Later / Skip For Now
+- **Height in feet and inches** on `/setup`: its own small slice before real testers join (decided 27 Dec).
+- **Two weights for one day:** someone who logs a weight on the log page and then does step 2 on the same day has two readings for that day (stage 2 does not check for one). Known, not fixed.
+- **Design handoff of 27 Dec** (from the "Iron Path frontend design" chat, checked against the repo the same day). Styling stays neutral and the canvas stays frozen.
+  - **Answered for the bodyweight, band, hold and carry logger (not drawn, not built):** a live clock for timed holds, the number can be edited afterwards; reps counted per leg; bands labelled Light, Medium and Heavy. The band label needs a backend field. Steps on `main`: +2 reps up to 20, +10 s up to 90 s (†).
+  - **Chiranjeet's checklist, still open:** IP tile, green and navy; the five tabs with the centre button; colours; Anek Latin; the FACT, REC and EST styles; the plate as the Today card (or weight stack, or chalk marks) and on the weekly review;
+    the dumbbell and machine logger looks; the food screens of 23 Dec with their medical, supportive, paused and earlier-day states; the fasting card and its † wording.
+  - **Still held:** oil or ghee control, fasting card, calorie preview for one meal. The canvas's Starting point screen shows a step target, and its Food rules screen asks about fasting: neither is built as drawn.
+  - **Outdated in the handoff:** don't rebase `ironpath-workout-logger.patch`; the logger on `main` (22 Dec) replaced it. The pain pause is 9/10 on `main`, awaiting the doctor's sign-off (†), not 8/10.
+  - The canvas has no screens for onboarding stages 1, 2, 3 and 5. It was saved again on 27 Dec at 20:57 (version `1798385236-b0d6`), and eleven screens differ by a few bytes from the version before; what changed is unknown.
 - **A meal told in chat and logged on the phone is stored twice** unless the phone replaces it (`replaces_id`): the client must offer that.
 - **Only 54 foods**: no sabzi, banana, tea, bread, idli, dosa, poha, oil or ghee, so many meals will have foods typed by name, with no values.
 - **A walk told in chat and logged on the phone is stored twice** (22 Dec): both go into `cardio_sessions` and nothing matches them, so the weekly

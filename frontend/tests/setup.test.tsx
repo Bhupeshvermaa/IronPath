@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, describe, expect, test, vi } from "vitest";
 import SetupPage from "../app/setup/page";
 import { readSession, saveSession } from "../lib/session";
-import { GOALS, SUCCESS } from "../lib/setup";
+import { GOALS, SEX, SUCCESS, WEIGHED } from "../lib/setup";
 import { api, fresh, router, SESSION } from "./helpers";
 
 vi.mock("next/navigation", async () => {
@@ -23,7 +23,7 @@ const date = () => screen.getByLabelText(/date you're working towards/) as HTMLI
 const alert = async () => (await screen.findByRole("alert")).textContent!;
 
 const GOAL = { primary_goal: "fat_loss", secondary_goals: ["strength"], success: ["smaller_waist", "more_energy"], target_date: "2027-06-01" };
-const has = (goal: unknown, stage = goal ? 1 : 0): Answer => [200, { onboarding_stage: stage, onboarding_stages: 5, goal, body: null, training: null, food: null, health: null }];
+const has = (goal: unknown, stage = goal ? 1 : 0, body: unknown = null): Answer => [200, { onboarding_stage: stage, onboarding_stages: 5, goal, body, training: null, food: null, health: null }];
 async function open(...answers: Answer[]) {
   saveSession(SESSION);
   const spy = api(...answers);
@@ -55,7 +55,7 @@ test("only a main goal: the rest is sent as left out", async () => {
   const { spy, sent } = await open(has(null), has({ primary_goal: "endurance", secondary_goals: [], success: [], target_date: null }));
   fireEvent.click(main("Improve endurance"));
   press("Save");
-  await screen.findByText(/Your goal is saved. The next step isn't in the app yet/);
+  await screen.findByRole("heading", { name: "Step 2 of 5: Your body" });
   expect(sent()).toEqual([{ stage: "goal", primary_goal: "endurance", secondary_goals: [], success: [], target_date: null }]);
   expect(spy.mock.calls[1][0]).toBe("http://127.0.0.1:8000/api/v1/profile");
   expect(spy.mock.calls[1][1]).toMatchObject({ headers: { Authorization: "Bearer tok-1" } });
@@ -95,26 +95,26 @@ test("the main goal is never also an other goal, and three others are the most",
 describe("coming back", () => {
   test("the saved answers are shown, and Change starts from them", async () => {
     const { sent } = await open(has(GOAL), has({ ...GOAL, primary_goal: "recomposition", secondary_goals: [], target_date: null }));
-    expect(screen.queryByRole("form")).toBeNull();
-    press("Change");
+    expect(screen.queryByRole("form", { name: "Your goal" })).toBeNull();
+    press("Change your goal");
     expect([main("Lose fat").checked, other("Get stronger")!.checked, success("Smaller waist").checked, success("More energy").checked, success("How I look").checked, date().value])
       .toEqual([true, true, true, true, false, "2027-06-01"]);
     fireEvent.click(main("Lose fat and build muscle"));
     fireEvent.click(other("Get stronger")!);
     fireEvent.change(date(), { target: { value: "" } });
     press("Save");
-    await waitFor(() => expect(screen.queryByRole("form")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("form", { name: "Your goal" })).toBeNull());
     expect(sent()).toEqual([{ stage: "goal", primary_goal: "recomposition", secondary_goals: [], success: ["smaller_waist", "more_energy"], target_date: null }]);
     expect(text()).not.toMatch(/Also:|Working towards/);
   });
   test("Keep it as it was sends nothing, and an old refusal is gone", async () => {
     const { spy } = await open(has(GOAL), [422, { detail: "the target date must be after today" }]);
-    press("Change");
+    press("Change your goal");
     press("Save");
     await screen.findByRole("alert");
     press("Keep it as it was");
     expect(screen.getByText("Also: Get stronger")).toBeTruthy();
-    press("Change");
+    press("Change your goal");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(spy).toHaveBeenCalledTimes(2);
   });
@@ -123,15 +123,19 @@ describe("coming back", () => {
   ])("an answer this version doesn't know (%#): no form, so nothing can replace it", async (goal) => {
     await open(has(goal));
     expect(text()).toContain("Update needed");
-    expect(button("Change")).toBeNull();
+    expect(button("Change your goal")).toBeNull();
     expect(screen.queryByRole("form")).toBeNull();
     expect(text()).not.toMatch(/marathon|thinner|toString/);
   });
   test.each([
-    [{}], [{ onboarding_stage: 1, onboarding_stages: 5 }], [{ onboarding_stages: 5, goal: null }], [{ onboarding_stage: 0, goal: null }],
-    [{ onboarding_stage: 1, onboarding_stages: 5, goal: { primary_goal: "strength" } }],
-    [{ onboarding_stage: 1, onboarding_stages: 5, goal: { ...GOAL, target_date: "soon" } }],
-    [{ onboarding_stage: 1, onboarding_stages: 5, goal: { primary_goal: "strength", target_date: null } }],
+    [{}], [{ onboarding_stage: 1, onboarding_stages: 5 }], [{ onboarding_stages: 5, goal: null, body: null }], [{ onboarding_stage: 0, goal: null, body: null }],
+    [{ onboarding_stage: 1, onboarding_stages: 5, goal: { primary_goal: "strength" }, body: null }],
+    [{ onboarding_stage: 1, onboarding_stages: 5, goal: { ...GOAL, target_date: "soon" }, body: null }],
+    [{ onboarding_stage: 1, onboarding_stages: 5, goal: { primary_goal: "strength", target_date: null }, body: null }],
+    [{ onboarding_stage: 2, onboarding_stages: 5, goal: GOAL }],
+    [{ onboarding_stage: 2, onboarding_stages: 5, goal: GOAL, body: { height_cm: 163 } }],
+    [{ onboarding_stage: 2, onboarding_stages: 5, goal: GOAL, body: { height_cm: 163, weight_kg: "62", weighed: "other", sex_for_energy: "male", waist_cm: null } }],
+    [{ onboarding_stage: 2, onboarding_stages: 5, goal: GOAL, body: { height_cm: 163, weight_kg: 62, weighed: 1, sex_for_energy: "male", waist_cm: null } }],
   ])("an answer that can't be read (%#) is never shown as an empty form", async (answer) => {
     await open([200, answer]);
     expect(await alert()).toContain("can't read the answer");
@@ -145,7 +149,7 @@ describe("all five steps answered", () => {
     expect(text()).toContain("You've answered all 5 steps");
     expect(screen.getByText("Also: Get stronger")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open the coach" }).getAttribute("href")).toBe("/coach");
-    expect(button("Change")).toBeNull();
+    expect(button("Change your goal")).toBeNull();
     expect(screen.queryByRole("form")).toBeNull();
   });
   test("with no goal left, still no form", async () => {
@@ -155,7 +159,7 @@ describe("all five steps answered", () => {
   });
   test("finished in another tab meanwhile: what the server has is loaded", async () => {
     await open(has(GOAL), [409, { detail: "onboarding is finished: make changes in chat" }], has({ ...GOAL, secondary_goals: [] }, 5));
-    press("Change");
+    press("Change your goal");
     press("Save");
     await screen.findByText(/You've answered all 5 steps/);
     expect(text()).not.toContain("Also:");
@@ -180,7 +184,7 @@ describe("a save that fails", () => {
     expect(await alert()).toMatch(said);
     KEPT();
     press("Save");
-    await screen.findByText(/Your goal is saved/);
+    await screen.findByRole("heading", { name: "Step 2 of 5: Your body" });
     expect(screen.queryByRole("alert")).toBeNull();
     expect(sent()[1]).toEqual(sent()[0]);
   });
@@ -202,14 +206,14 @@ describe("a save that fails", () => {
     await screen.findByRole("alert");
     press("Save");
     expect(screen.queryByRole("alert")).toBeNull();
-    await screen.findByText(/Your goal is saved/);
+    await screen.findByRole("heading", { name: "Step 2 of 5: Your body" });
   });
   test("a double tap sends once", async () => {
     const { sent } = await open(has(null), has(GOAL));
     fireEvent.click(main("Lose fat"));
     const go = button("Save")!;
     act(() => { go.click(); go.click(); });
-    await screen.findByText(/Your goal is saved/);
+    await screen.findByRole("heading", { name: "Step 2 of 5: Your body" });
     expect(sent()).toHaveLength(1);
   });
 });
@@ -224,4 +228,181 @@ test("coming back to the tab never clears what is being chosen", async () => {
 test("the labels are the approved ones", () => {
   expect(Object.values(GOALS)).toEqual(["Lose fat", "Lose fat and build muscle", "Build muscle", "Get stronger", "Improve endurance", "General fitness"]);
   expect(Object.values(SUCCESS)).toEqual(["Smaller waist", "Getting stronger", "More energy", "Better fitness", "How I look"]);
+});
+
+describe("step 2, the body", () => {
+  const BODY = { height_cm: 163, weight_kg: 62.4, weighed: "morning_before_food", sex_for_energy: "female", waist_cm: 78 };
+  const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const box = (label: RegExp) => (screen.getByLabelText(label) as HTMLInputElement).value;
+  const radio = (name: string) => screen.getByRole("radio", { name }) as HTMLInputElement;
+  const fill = () => {
+    type(/Height/, "163");
+    type(/Weight in kg/, "62.4");
+    fireEvent.click(radio("Morning, before food"));
+    fireEvent.click(radio("Female"));
+  };
+  const bodyForm = () => screen.queryByRole("form", { name: "Your body" });
+
+  test("a first visit: empty, nothing chosen, and no verdict on any number", async () => {
+    await open(has(GOAL));
+    expect(screen.getByText("Lose fat")).toBeTruthy();
+    expect([box(/Height/), box(/Weight in kg/), box(/Waist/)]).toEqual(["", "", ""]);
+    expect(screen.getAllByRole("radio").map((r) => [r.parentElement!.textContent, (r as HTMLInputElement).checked]))
+      .toEqual([...Object.values(WEIGHED), ...Object.values(SEX)].map((w) => [w, false]));
+    expect(button("Keep it as it was")).toBeNull();
+    expect(text()).toContain("saved under today's date");
+    fill();
+    expect(text()).not.toMatch(/bmi|kcal|calorie|overweight|healthy/i);
+  });
+  test("saved as a whole, then what the server stored is shown", async () => {
+    const { spy, sent } = await open(has(GOAL), has(GOAL, 2, BODY));
+    fill();
+    type(/Waist/, " 78 ");
+    press("Save");
+    await screen.findByText(/Your answers are saved. The next step isn't in the app yet/);
+    expect(sent()).toEqual([{ stage: "body", ...BODY }]);
+    expect(spy.mock.calls[1][1]).toMatchObject({ headers: { Authorization: "Bearer tok-1" } });
+    expect([...screen.getByRole("region", { name: "Your body" }).querySelectorAll("p")].map((p) => p.textContent))
+      .toEqual(["Height: 163 cm", "Weight: 62.4 kg, in the morning before food", "Waist: 78 cm", "Formula for energy needs: Female"]);
+    expect(bodyForm()).toBeNull();
+    expect(localStorage.length).toBe(1);
+  });
+  test("the waist can be left out, and taken back later", async () => {
+    const { sent } = await open(has(GOAL, 2, BODY), has(GOAL, 2, { ...BODY, waist_cm: null, weighed: "other" }));
+    press("Change your answers");
+    expect([box(/Height/), box(/Weight in kg/), box(/Waist/), radio("Morning, before food").checked, radio("Female").checked]).toEqual(["163", "62.4", "78", true, true]);
+    type(/Waist/, " ");
+    fireEvent.click(radio("Another time"));
+    press("Save");
+    await waitFor(() => expect(bodyForm()).toBeNull());
+    expect(sent()).toEqual([{ stage: "body", ...BODY, waist_cm: null, weighed: "other" }]);
+    expect(text()).toContain("Weight: 62.4 kg");
+    expect(text()).not.toMatch(/Waist|before food/);
+  });
+  test.each([
+    [/Height/, "", /^Height: Use a number, like 163/], [/Height/, "5.4", /^Height: Use 120 to 230 cm/], [/Height/, "231", /^Height: Use 120 to 230/], [/Height/, "163.25", /^Height: Use at most 1 decimal/],
+    [/Weight in kg/, "29.9", /^Weight: Use 30 to 300 kg/], [/Weight in kg/, "301", /^Weight: Use 30 to 300/], [/Weight in kg/, "sixty", /^Weight: Use a number, like 71.4/],
+    [/Waist/, "39", /^Waist: Use 40 to 200 cm/], [/Waist/, "201", /^Waist: Use 40 to 200/],
+  ])("%s %s: said, and nothing is sent", async (label, typed, said) => {
+    const { spy } = await open(has(GOAL));
+    fill();
+    type(label, typed);
+    press("Save");
+    expect(await alert()).toMatch(said);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+  test("the limits themselves are taken, and a mistake is gone once put right", async () => {
+    const { sent } = await open(has(GOAL), has(GOAL, 2, BODY));
+    fill();
+    type(/Height/, "119");
+    press("Save");
+    await screen.findByRole("alert");
+    type(/Height/, "120");
+    type(/Weight in kg/, "300");
+    type(/Waist/, "40");
+    press("Save");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(sent()).toMatchObject([{ height_cm: 120, weight_kg: 300, waist_cm: 40 }]));
+  });
+  test.each([["Morning, before food", /when you weighed/], ["Female", /formula/]])("without %s nothing is sent", async (left, said) => {
+    const { spy } = await open(has(GOAL));
+    type(/Height/, "163");
+    type(/Weight in kg/, "62.4");
+    for (const name of ["Morning, before food", "Female"]) if (name !== left) fireEvent.click(radio(name));
+    fireEvent.submit(bodyForm()!);
+    expect(await alert()).toMatch(said);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  describe("supportive mode", () => {
+    const HIDDEN = { ...BODY, weight_kg: null, weight_hidden: true };
+    test("the weight is said to be saved, never shown, and typed again for a change", async () => {
+      const { sent } = await open(has(GOAL, 2, HIDDEN), has(GOAL, 2, HIDDEN));
+      expect(screen.getByText("Weight: saved")).toBeTruthy(); // that alone
+      expect(text()).not.toMatch(/\bkg\b|62/);
+      press("Change your answers");
+      expect(box(/Weight in kg/)).toBe("");
+      expect(text()).toContain("Your saved weight isn't shown here");
+      expect(text()).not.toContain("today's date");
+      press("Save");
+      expect(await alert()).toMatch(/^Weight:/);
+      type(/Weight in kg/, "61");
+      press("Save");
+      await screen.findByText(/Your answers are saved/);
+      expect(sent()).toEqual([{ stage: "body", ...BODY, weight_kg: 61 }]);
+      expect(text()).not.toMatch(/61/);
+    });
+  });
+
+  test.each([
+    ["the weight was removed on the log page", { ...BODY, weight_kg: null, weighed: null }],
+    ["no height", { ...BODY, height_cm: null }], ["no formula", { ...BODY, sex_for_energy: null }],
+  ])("%s: asked again, with the rest kept", async (_n, body) => {
+    await open(has(GOAL, 2, body));
+    expect(bodyForm()).toBeTruthy();
+    expect(button("Keep it as it was")).toBeNull();
+    expect([box(/Height/), box(/Weight in kg/), box(/Waist/)]).toEqual([body.height_cm === null ? "" : "163", body.weight_kg === null ? "" : "62.4", "78"]);
+  });
+  test("the weight was removed in another tab while the goal was changed: it is asked for again", async () => {
+    await open(has(GOAL, 2, BODY), has(GOAL, 2, { ...BODY, weight_kg: null, weighed: null }));
+    press("Change your goal");
+    press("Save");
+    await waitFor(() => expect(bodyForm()).toBeTruthy());
+    expect([box(/Height/), box(/Weight in kg/)]).toEqual(["163", ""]);
+  });
+  test("a weight kept under another kind on the log page is shown, and the kind is asked for on a change", async () => {
+    await open(has(GOAL, 2, { ...BODY, weighed: null }));
+    expect(text()).toContain("Weight: 62.4 kg");
+    press("Change your answers");
+    expect([radio("Morning, before food").checked, radio("Another time").checked]).toEqual([false, false]);
+  });
+  test.each([[{ ...BODY, sex_for_energy: "x1" }], [{ ...BODY, weighed: "midnight" }]])("an answer this version doesn't know (%#): no form for it", async (body) => {
+    await open(has(GOAL, 2, body));
+    expect(text()).toContain("Update needed");
+    expect(bodyForm()).toBeNull();
+    expect(button("Change your answers")).toBeNull();
+    expect(text()).not.toMatch(/x1|midnight/);
+  });
+
+  test("changing the goal on the way keeps what was typed for the body", async () => {
+    const { sent } = await open(has(GOAL), has({ ...GOAL, primary_goal: "endurance" }));
+    fill();
+    press("Change your goal");
+    expect(bodyForm()).toBeNull(); // behind the goal
+    fireEvent.click(main("Improve endurance"));
+    press("Save");
+    await screen.findByText("Improve endurance");
+    expect(sent()).toMatchObject([{ stage: "goal" }]);
+    expect([box(/Height/), box(/Weight in kg/), radio("Female").checked]).toEqual(["163", "62.4", true]);
+  });
+  test.each([
+    [[500, {}], /can't tell whether this was saved/], ["down", /can't tell whether this was saved/],
+    [[422, { detail: [{ loc: ["body"] }] }], /check your answers/], [[409, { detail: "changed in chat at the same moment: send it again" }], /changed somewhere else/],
+  ] as [Answer, RegExp][])("not saved (%#): said, kept, and the same goes again", async (answer, said) => {
+    const { sent } = await open(has(GOAL), answer, has(GOAL, 2, BODY));
+    fill();
+    press("Save");
+    expect(await alert()).toMatch(said);
+    press("Save");
+    await screen.findByText(/Your answers are saved/);
+    expect(sent()[1]).toEqual(sent()[0]);
+  });
+  test("Keep it as it was sends nothing", async () => {
+    const { spy } = await open(has(GOAL, 2, BODY));
+    press("Change your answers");
+    type(/Height/, "170");
+    press("Keep it as it was");
+    expect(text()).toContain("Height: 163 cm");
+    press("Change your answers");
+    expect(box(/Height/)).toBe("163");
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+  test("while the body is being saved the goal can't be opened, so an error never lands on the wrong form", async () => {
+    await open(has(GOAL), [500, {}]);
+    fill();
+    press("Save");
+    expect(button("Change your goal")!.disabled).toBe(true);
+    await screen.findByRole("alert");
+    expect(button("Change your goal")!.disabled).toBe(false);
+  });
 });

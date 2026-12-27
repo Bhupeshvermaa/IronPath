@@ -366,7 +366,8 @@ async def _save_onboarding_measurement(conn, user: UUID, metric: str, value: flo
 
 
 async def _profile(conn, user: UUID) -> dict[str, Any]:
-    stage = await conn.fetchval("SELECT onboarding_stage FROM users WHERE id = $1", user)
+    u = await conn.fetchrow("SELECT onboarding_stage, nutrition_mode = 'supportive' AS supportive FROM users WHERE id = $1", user)
+    stage = u["onboarding_stage"]
     goals = await conn.fetch(
         "SELECT goal_type, target_date FROM goals WHERE user_id = $1 AND voided_at IS NULL AND status = 'active' "
         "ORDER BY priority, recorded_at", user)
@@ -388,6 +389,8 @@ async def _profile(conn, user: UUID) -> dict[str, Any]:
                 "weight_kg": float(weight["value"]) if weight else None,
                 "weighed": {v: k for k, v in WEIGHED_SERIES.items()}.get(weight["series"]) if weight else None,
                 "waist_cm": float(waist["value"]) if waist else None}
+        if weight and u["supportive"]:      # no kg in supportive mode, as on the log page (decided 27 Dec); the page must know there is one
+            body |= {"weight_kg": None, "weight_hidden": True}
     training = None
     if "training_location" in facts or "experience_level" in facts:
         kit = facts.get("equipment")
