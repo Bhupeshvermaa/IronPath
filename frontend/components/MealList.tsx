@@ -6,6 +6,7 @@ import { clock } from "../lib/day";
 import { amountText, dietNotes, slotName } from "../lib/meal";
 import type { DayMeal, LogMeal } from "../lib/types";
 import css from "./MealList.module.css";
+import { Assumed, Fact } from "./Provenance";
 
 /** meal: from GET /day, the only one whose words are shown as they are. log: the same meal from GET /food-logs. */
 export function MealItemCard({ meal, log, supportive, day, tz, remove }: {
@@ -41,7 +42,7 @@ export function MealItemCard({ meal, log, supportive, day, tz, remove }: {
           {meal.foods.map((f) => (
             <li key={f.ref}>
               <span>{f.name}</span>
-              <span>{amountText(f) ?? "no amount given"}</span>
+              <span>{f.quantity === null ? "no amount given" : f.quantity_provenance === "user_fact" ? <Fact>{amountText(f)}</Fact> : <Assumed>{amountText(f)}</Assumed>}</span>
             </li>
           ))}
         </ul>

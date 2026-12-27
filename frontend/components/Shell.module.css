@@ -1,13 +1,13 @@
 .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
-.head h1 { font-size: 1.6rem; line-height: 1.2; }
+.head h1 { font-size: 1.75rem; line-height: 1.1; }
 .head p { color: var(--muted); }
 .nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; margin-bottom: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-.nav a { display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 9px; font-weight: 600; color: var(--ink); text-decoration: none; }
-.nav a[aria-current] { background: var(--ink); color: var(--page); }
+.nav a { display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 9px; font-weight: 600; color: var(--muted); text-decoration: none; }
+.nav a[aria-current] { background: var(--inset); color: var(--link); }
 .problem { display: grid; gap: 14px; justify-items: start; padding-top: 24px; }
-.waiting { display: grid; gap: 12px; justify-items: start; padding: 14px 16px; margin-bottom: 20px; border: 1px solid var(--control); border-radius: 12px; background: var(--surface); }
+.waiting { display: grid; gap: 12px; justify-items: start; padding: 14px 16px; margin-bottom: 20px; border: 1.5px solid var(--control); border-radius: 12px; background: var(--surface); }
 .waiting div { display: flex; flex-wrap: wrap; gap: 12px; }
-.waiting a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--ink); }
+.waiting a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--link); }
 .messages { display: grid; gap: 20px; }
 .messages > :last-child { margin-bottom: 20px; }
 .stop { margin-bottom: 20px; }

@@ -78,7 +78,7 @@ test("start, log, edit, delete, finish: the whole way, and the summary", async (
   tap("Finish workout");
   tap("Yes, finish");
   const done = await screen.findByRole("region", { name: "Workout summary" });
-  expect(done.textContent).toBe("Workout summary1 set180 kg lifted in total (weight times reps)Goblet squat: 1 of 3 setsNext time: 17.5 kg, 3 sets of 8 to 12 reps");
+  expect(done.textContent).toBe("Workout summary1 set180 kg lifted in total (weight times reps)Goblet squat: 1 of 3 setsCoach Next time: 17.5 kg, 3 sets of 8 to 12 reps");
   expect(text()).toContain("Workout done for today");
   const sent = s.changes();
   expect(sent.map((c) => c.method)).toEqual(["POST", "PUT", "PUT", "PUT", "DELETE", "POST"]);

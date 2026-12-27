@@ -5,13 +5,15 @@ import { useRef, useState } from "react";
 import { amountText } from "../lib/meal";
 import { foodHidden, hiddenFoods, lastUsed, nameHidden } from "../lib/saved";
 import type { SavedItem, SavedMeal } from "../lib/types";
+import { Assumed, Fact } from "./Provenance";
 import css from "./SavedMeals.module.css";
 
 function Amount({ item, supportive }: { item: SavedItem; supportive: boolean }) {
   const text = amountText({ ...item, quantity_provenance: item.amount_is === "yours" ? "user_fact" : "estimate" });
   // Supportive mode shows no totals, so nothing is said about being in them
   const how = [item.amount_is === "assumed" && "assumed", item.custom && !supportive && "not counted"].filter(Boolean).join(", ");
-  return <span>{text ?? (how ? "no amount given," : "no amount given")}{how && <span className={css.how}> {how}</span>}</span>;
+  const amount = text && (item.amount_is === "yours" ? <Fact>{text}</Fact> : <Assumed>{text}</Assumed>);
+  return <span>{amount ?? (how ? "no amount given," : "no amount given")}{how && <span className={item.amount_is === "assumed" ? css.how : css.note}> {how}</span>}</span>;
 }
 
 /** One saved meal. Its names are shown as the server words them, and there is never a figure for calories or macros. */

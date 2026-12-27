@@ -12,7 +12,7 @@ export function PainFields({ id, pain, rules, had, from = "this set", put }: { i
   if (!pain) {
     return (
       <div className={css.field}>
-        <div><button type="button" className="quiet" onClick={() => put({ score: "", region: "", side: "", quality: "" })}>Something hurt?</button></div>
+        <div><button type="button" className="quiet pain" onClick={() => put({ score: "", region: "", side: "", quality: "" })}>Something hurt?</button></div>
         {had && <p className={css.hint}>The pain will be removed from {from}. If it paused your training, the pause stays until a doctor has checked you.</p>}
       </div>
     );

@@ -2,11 +2,12 @@ import Link from "next/link";
 import { type CountedFood, type Food, NUTRIENTS, type Range, type SupportiveFood } from "../lib/types";
 import type { ReactNode } from "react";
 import css from "./card.module.css";
+import { CoachTag, Estimate } from "./Provenance";
 import { UpdateNeeded } from "./UpdateNeeded";
 
 const TARGET_STATES = ["all", "calories_only", "paused", "not_started"];
 const n = (x: number) => x.toLocaleString("en-IN");
-const about = (r: Range, unit: string) => `≈ ${n(r.value)} ${unit} (${n(r.low)} to ${n(r.high)})`;
+const about = (r: Range, unit: string) => <><Estimate>{`≈ ${n(r.value)} ${unit}`}</Estimate>{` (${n(r.low)} to ${n(r.high)})`}</>;
 const meals = (count: number) => (count === 0 ? "No meals logged" : `${count} ${count === 1 ? "meal" : "meals"} logged`);
 const isSupportive = (f: Food): f is SupportiveFood => f.state === "supportive";
 
@@ -48,10 +49,10 @@ function Counted({ title, food, open }: { title: string; food: CountedFood; open
       {missed > 0 && <p className={css.line}>{missed === 1 ? "1 entry isn't counted." : `${missed} entries aren't counted.`}</p>}
       {left && left.length > 0 && (
         <ul className={css.list} aria-label="Left of today's coach target">
-          {left.map(({ k, text, target }) => (
-            <li key={k}>
-              {text}
-              {k === "kcal" && ` (coach target ${n(target)} kcal)`}
+          {left.map(({ k, text, target }, i) => (
+            <li key={k} className={css.row}>
+              <span>{text}{k === "kcal" && ` (coach target ${n(target)} kcal)`}</span>
+              {i === 0 && <CoachTag />}
             </li>
           ))}
         </ul>

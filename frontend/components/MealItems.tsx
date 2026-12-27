@@ -35,7 +35,7 @@ function Item({ item, units, wrong, change, remove }: {
           {choices.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </div>
-      {item.assumed && <p className={css.hint}>≈ Our guess. Change it if you had a different amount.</p>}
+      {item.assumed && <p className={css.assumed}>≈ Our guess. Change it if you had a different amount.</p>}
       {item.unit === "g" && item.weight_is && WEIGHED.includes(item.weight_is) && <p className={css.hint}>Weight {item.weight_is}.</p>}
       {typed && !wrong && <p className={css.hint}>The amount is optional.</p>}
       {wrong && <p className={css.error}>{wrong}</p>}

@@ -1,6 +1,7 @@
 import { cardioWords } from "../lib/cardio";
 import type { Finished } from "../lib/types";
 import css from "./card.module.css";
+import { CoachTag } from "./Provenance";
 
 const count = (n: number, one: string) => `${n.toLocaleString("en-IN", { maximumFractionDigits: 1 })} ${one}${n === 1 ? "" : "s"}`;
 
@@ -21,7 +22,7 @@ export function WorkoutSummary({ done }: { done: Finished }) {
         {rows.map(({ name, did, of, next }, i) => (
           <li key={i}>
             <p><strong>{name}</strong>: {of === null ? count(did, "set") : `${did} of ${count(of, "set")}`}</p>
-            {next && <p className={css.mark}>{next.decision === "swap" ? next.words.join(" ") : `Next time: ${next.text}`}</p>}
+            {next && <p className={css.mark}>{next.decision === "swap" ? next.words.join(" ") : <><CoachTag /> {`Next time: ${next.text}`}</>}</p>}
           </li>
         ))}
         {done.cardio?.map((c) => <li key={c.id}>{cardioWords({ modality: c.modality, duration_min: c.duration_min, intensity: c.intensity })}</li>)}

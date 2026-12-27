@@ -285,8 +285,8 @@ guarantees.
   name only through `config.environment_name()`.
 - **The frontend shows, it never decides** (decided 23 Dec; `frontend/`): no figure or health rule is worked out there. A state it does not know shows
   "Update needed", never a session or a figure; reason codes never reach the screen (`SafetyBanner`: a new S1 code needs its words there); supportive mode is
-  checked before any figure. Only `lib/api.ts` calls the API, from the browser. No third-party scripts (the token is in `localStorage`). Brand colours, typeface
-  and tab bar are still proposed: neutral styling until approved. A test in `frontend/tests/` for every change.
+  checked before any figure. Only `lib/api.ts` calls the API, from the browser. No third-party scripts (the token is in `localStorage`). The look is the
+  entry below; the tab bar is not switched yet. A test in `frontend/tests/` for every change.
 - **A meal in the browser is sent once and shown safely** (decided 23 Dec; `frontend/lib/meal.ts`). No answer: only the same request may go again; other content is a
   new id. An edit resends the note and `saved_meal_id` with `replaces_id`, or they are lost. An untouched amount stays `assumed`; a typed food gets no guess.
   Names, chat text and diet notes are shown as `GET /day` words them: `GET /food-logs` can hold a figure in supportive mode. "Keep it" stands where Delete was.
@@ -350,6 +350,9 @@ guarantees.
   The server alone decides whether the date is after today, in the profile's timezone: the page sets no limit from the device's clock. No answer: the same save may go again (it writes nothing new). Once all five stages are answered the page has no form and points to the coach. A row in `setup.test.tsx` for every change.
 - **Step 2 asks for the body and works nothing out** (decided 27 Dec; `BodyStageForm`, onboarding stage 2). Height (cm only for now), weight, when it was taken, the formula for energy needs, an optional waist; no BMI, no figure, no comment. The page's limits are the server's (`BodyStage`: change both together). A missing part is asked for again, never filled in.
   In supportive mode `GET` and `PATCH /profile` leave the weight out and send `weight_hidden`; the box then starts empty. Changing the goal keeps what was typed here. A row in `setup.test.tsx` for every change.
+- **One look, from the spec** (27 Dec; `frontend/app/globals.css`, `Provenance.tsx`, step 1 of the brand switch; still Proposed until Chiranjeet signs off). Every colour is a token there, copied from `docs/ui-spec-canvas-2026-12-23.md`; a missing size or colour is asked for, never invented. No shadows. Everyday pages are always light; pages under `app/workout/`
+  are always dark (`.night`, in `app/workout/layout.tsx`), whatever the device says. Sindoor (`--stop`) is for a stop or a hold only: a form mistake is bold text. A target has the "Coach" tag, an estimate a dotted line with its ≈, a logged amount bold. Anek Latin is served from `app/fonts/` (the second file is only the ≈); its settings in `app/layout.tsx`
+  must be literals, and every page names both files, so `sw.js` keeps them. A row in `look.test.tsx` for every change.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -406,7 +409,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 807), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 824), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)

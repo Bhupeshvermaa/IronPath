@@ -1,0 +1,4 @@
+.fact, .assumed { color: var(--ink); font-weight: 700; }
+.coach { display: inline-block; flex: none; padding: 1px 8px; border: 1.5px solid var(--coach-line); border-radius: 6px; color: var(--coach); font-size: 0.875rem; font-weight: 700; }
+.estimate { border-bottom: 2px dotted var(--guess-line); }
+.assumed { border-bottom: 2px dotted var(--assumed-line); }

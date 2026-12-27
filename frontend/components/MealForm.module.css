@@ -2,29 +2,31 @@
 .form label, .form legend { font-weight: 600; }
 .slots { border: 0; min-width: 0; }
 .slots div { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-top: 8px; }
-.slots label { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border: 1px solid var(--control); border-radius: 10px; background: var(--surface); }
-.slots input { flex: none; width: 18px; min-height: 0; height: 18px; accent-color: var(--ink); }
+.slots label { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border: 1.5px solid var(--control); border-radius: 12px; background: var(--field); }
+.slots label:has(input:checked) { background: var(--picked); color: var(--on-picked); border-color: var(--picked-line); }
+.slots input { flex: none; width: 18px; min-height: 0; height: 18px; accent-color: var(--on-picked); }
 .search { display: grid; gap: 8px; }
 .found { list-style: none; display: grid; gap: 6px; max-height: 320px; overflow-y: auto; padding: 4px; }
 .found button { width: 100%; text-align: left; font-weight: 500; }
-.hint { color: var(--muted); font-size: 0.95rem; }
+.hint { color: var(--muted); font-size: 0.9375rem; }
+.assumed { color: var(--assumed); font-size: 0.875rem; }
 .items { list-style: none; display: grid; gap: 12px; }
 .items li { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 10px; }
-.name { font-weight: 600; overflow-wrap: anywhere; }
+.name { font-size: 1.0625rem; font-weight: 700; overflow-wrap: anywhere; }
 .amount { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; }
-.amount select, .form textarea { width: 100%; min-height: 48px; padding: 0 10px; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--control); border-radius: 10px; }
+.amount select, .form textarea { width: 100%; min-height: 48px; padding: 0 10px; font: inherit; color: inherit; background: var(--field); border: 1.5px solid var(--control); border-radius: 12px; }
 .form textarea { padding: 10px 14px; resize: vertical; }
 .items button { justify-self: start; }
-.error { color: var(--stop); }
+.error { font-weight: 700; }
 .field { display: grid; gap: 8px; }
 .does { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.does a { display: inline-flex; align-items: center; min-height: 48px; color: var(--ink); font-weight: 600; }
+.does a { display: inline-flex; align-items: center; min-height: 48px; color: var(--link); font-weight: 600; }
 .said { display: grid; gap: 14px; justify-items: start; }
 .said p { white-space: pre-line; overflow-wrap: anywhere; }
-.stop { padding: 16px; border: 2px solid var(--stop); border-radius: 12px; background: var(--stop-surface); }
+.stop { padding: 14px 16px; border-radius: 16px; background: var(--stop); color: var(--on-stop); }
 .scale div { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .scale label { justify-content: center; padding: 0 4px; gap: 6px; }
 .takeOut { justify-self: start; }
-.pick { width: 100%; min-height: 48px; padding: 0 10px; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--control); border-radius: 10px; }
+.pick { width: 100%; min-height: 48px; padding: 0 10px; font: inherit; color: inherit; background: var(--field); border: 1.5px solid var(--control); border-radius: 12px; }
 .tick { display: flex; align-items: center; gap: 10px; min-height: 48px; }
-.tick input { flex: none; width: 18px; min-height: 0; height: 18px; accent-color: var(--ink); }
+.tick input { flex: none; width: 18px; min-height: 0; height: 18px; accent-color: var(--on-picked); }

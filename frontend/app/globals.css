@@ -1,21 +1,39 @@
-/* Neutral on purpose: the brand colours, typeface and tab bar are still proposed (docs/spec-v1.1.md, Pending Appendix). */
+/* Every colour of the app is here and nowhere else, copied from docs/ui-spec-canvas-2026-12-23.md (tests/look.test.tsx checks it).
+   Everyday pages are always light. Training pages (app/workout) are always dark: they sit in .night. The device's own dark mode changes nothing. */
 :root {
-  color-scheme: light dark;
-  --page: #f4f5f6; --surface: #ffffff; --ink: #1a1d21; --muted: #555c65; --line: #d5d9de; --control: #868e98;
-  --stop: #a61b1b; --on-stop: #ffffff; --stop-surface: #fdf1f0;
+  color-scheme: light;
+  --page: #edf2f2; --surface: #ffffff; --inset: #edf2f2; --field: #ffffff; --ink: #13233a; --muted: #52637a;
+  --line: #d3dde0; --divider: #c9d4d8; --control: #b9c6cc;
+  --action: #2fbf8a; --on-action: #13233a; --link: #0a6b4b;
+  --picked: #ffffff; --on-picked: #13233a; --picked-line: #13233a;
+  --off: #f4f7f7; --off-line: #d3dde0; --off-ink: #52637a;
+  --coach: #7a4e00; --coach-line: #8a5a00; --coach-card: #d79a1e;
+  --guess-line: #52637a; --assumed: #7a4e00; --assumed-line: #8a5a00;
+  --ring: #f2b233; --night: #13233a;
+  /* Sindoor: pain and stop only */
+  --stop: #b3261e; --on-stop: #ffffff; --stop-line: #e9a19c; --call: #ffffff; --on-call: #8c1a14;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --page: #121417; --surface: #1c1f23; --ink: #eef0f2; --muted: #a9b0b8; --line: #343a41; --control: #7b848e;
-    --stop: #ff9a92; --on-stop: #2b0705; --stop-surface: #2c1716;
-  }
+.night {
+  color-scheme: dark;
+  --page: var(--night); --surface: #0b1728; --inset: #22354f; --field: #22354f; --ink: #ffffff; --muted: #c3cfdd;
+  --line: #22354f; --divider: #22354f; --control: #8fa0b5; --link: #2fbf8a;
+  --picked: #2fbf8a; --picked-line: #2fbf8a;
+  --off: #22354f; --off-line: #22354f; --off-ink: #c3cfdd;
+  --coach: #f2b233; --coach-line: #f2b233; --coach-card: #f2b233;
+  --pain: #ffb4a8; --pain-line: #ff9a8a;
+  min-height: 100dvh; background: var(--page); color: var(--ink);
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
-body { background: var(--page); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; }
-main { max-width: 560px; margin: 0 auto; padding: 24px 16px 48px; }
-button, input { font: inherit; color: inherit; min-height: 48px; border-radius: 10px; }
-button { cursor: pointer; padding: 0 20px; font-weight: 600; background: var(--ink); color: var(--page); border: 1px solid var(--ink); }
+/* --anek-more holds only the ≈ sign, which the main file lacks. It comes first, or a device font would draw it. */
+body { background: var(--page); color: var(--ink); font: 400 1rem/1.35 var(--anek-more), var(--anek), system-ui, sans-serif; }
+body:has(.night) { background: var(--night); }
+main { max-width: 560px; margin: 0 auto; padding: 24px 20px 48px; }
+h1, h2, h3, strong { font-weight: 700; }
+a { color: var(--link); }
+button, input { font: inherit; color: inherit; min-height: 48px; border-radius: 12px; }
+button { cursor: pointer; padding: 0 20px; font-weight: 700; background: var(--action); color: var(--on-action); border: 1.5px solid var(--action); }
 button.quiet { background: transparent; color: var(--ink); border-color: var(--control); }
-button:disabled { opacity: 0.6; cursor: default; }
-input { width: 100%; padding: 0 14px; background: var(--surface); border: 1px solid var(--control); }
-:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+button.pain { color: var(--pain); border-color: var(--pain-line); }
+button:disabled, input:disabled { background: var(--off); color: var(--off-ink); border: 2px solid var(--off-line); cursor: default; }
+input { width: 100%; padding: 0 14px; background: var(--field); border: 1.5px solid var(--control); }
+:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }

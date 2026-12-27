@@ -24,14 +24,14 @@ test("ready: each exercise in order, in the server's words", async () => {
   expect(spy.mock.calls[1][0]).toBe("http://127.0.0.1:8000/api/v1/workouts/today");
   expect(text()).toContain("Full body B38 min, 2 exercises");
   expect(names()).toEqual(["Goblet squat", "Plank"]);
-  expect(block("Goblet squat")).toBe("Goblet squat17.5 kg, 3 sets of 8 to 12 repsStop each set with about 2 reps left in you. Rest 90 seconds between sets."
+  expect(block("Goblet squat")).toBe("Goblet squatCoach 17.5 kg, 3 sets of 8 to 12 repsStop each set with about 2 reps left in you. Rest 90 seconds between sets."
     + `You reached the top of the range, so the weight goes up a step.${LAST}`);
-  expect(block("Plank")).toBe("Plank2 sets of 20 secondsRest 60 seconds between sets.");
+  expect(block("Plank")).toBe("PlankCoach 2 sets of 20 secondsRest 60 seconds between sets.");
 });
 
 test("a slab number starts its line like a sentence", async () => {
   await show(workout({ planned: { plan_session_id: "ps", name: "A", est_minutes: 30, exercises: [planned("Leg curl", { next: next({ text: "slab 6, 2 sets of 10 to 15 reps" }) })] } }));
-  expect(block("Leg curl")).toContain("Leg curlSlab 6, 2 sets");
+  expect(block("Leg curl")).toContain("Leg curlCoach Slab 6, 2 sets");
 });
 
 test("it can be started, and nothing can be logged before that", async () => {
@@ -53,7 +53,7 @@ test("an open session: its own exercises with the sets logged, not today's plan"
   expect(text()).toContain("Workout in progress");
   expect(text()).not.toContain("Full body B");
   expect(names()).toEqual(["Goblet squat", "Plank", "Band row"]);
-  expect(block("Goblet squat")).toMatch(/^Goblet squat17.5 kg.*Set 1: 16 kg, 12 repsSynced.*Set 2: 16 kg/);
+  expect(block("Goblet squat")).toMatch(/^Goblet squatCoach 17.5 kg.*Set 1: 16 kg, 12 repsSynced.*Set 2: 16 kg/);
   expect(block("Plank")).toContain("Set 1: ");
   expect(block("Band row")).toBe("Band rowNo sets loggedLog a set"); // one the user added has no target
 });
