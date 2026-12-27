@@ -139,7 +139,8 @@ export type DayFood = {
   quantity_provenance: string | null; // user_fact, estimate, or null when no amount was given
 };
 export type DayMeal = { ref: string; eaten_at: string; meal_slot: string | null; text: string | null; foods: DayFood[] };
-export type Uncounted = { ref: string; name: string | null; why: string };
+/** type: "meal" for one told in chat, "food" for a typed one. */
+export type Uncounted = { type: string; ref: string; name: string | null; meal_ref: string; meal_slot: string | null; why: string };
 export type SupportiveDay = { date: string; meals: DayMeal[] };
 export type CountedDay = SupportiveDay & Pick<CountedFood, "estimated" | "target_state" | "remaining" | "notes"> & { uncounted: Uncounted[] };
 export type Day = SupportiveDay | CountedDay;

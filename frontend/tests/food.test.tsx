@@ -43,27 +43,29 @@ describe("Food", () => {
     expect(meal.getByText(/Paneer may not suit you/)).toBeTruthy();
     expect(meal.queryByRole("alert")).toBeNull();
     expect(text()).toContain("Your note: at work");
-    expect(text()).toContain("≈ 321 kcal (288 to 354)");
-    expect(text()).toContain("About 1,529 kcal left (coach target 1,850 kcal)");
+    expect(text()).toContain("≈ 321 kcalLikely 288 to 354 kcal");
+    expect(text()).toContain("About 1,529 kcal leftCoachToday's target: 1,850 kcal");
     expect(meal.getByRole("link", { name: "Edit" }).getAttribute("href")).toBe("/food/log?day=2026-12-23&edit=m1");
     expect(screen.queryByRole("link", { name: "Open food" })).toBeNull();
   });
   test("nothing logged", async () => {
     await open(counted([], { estimated: null, notes: ["Nothing is logged for this day yet."] }), []);
-    expect(text()).toContain("No meals logged");
+    expect(text().match(/Nothing is logged for this day yet/g)).toHaveLength(1);
+    expect(text()).not.toContain("≈");
     expect(screen.queryByRole("article")).toBeNull();
   });
   test("partial: what isn't counted is listed with why", async () => {
     const f = food();
-    await open(counted([lunch.meal, chat.meal], { estimated: { ...f.estimated!, partial: true }, uncounted: [{ ref: "m2", name: "dosa at a wedding", why: "Told in chat, with no amounts to count." }],
+    await open(counted([lunch.meal, chat.meal], { estimated: { ...f.estimated!, partial: true }, uncounted: [{ type: "meal", ref: "m2", meal_ref: "m2", meal_slot: "dinner", name: "dosa at a wedding", why: "Told in chat, with no amounts to count." }],
       remaining: { kcal: { target: 1850, text: "Up to about 1,562 kcal left" } } }), [lunch, chat]);
-    expect(screen.getByRole("list", { name: "Not counted" }).textContent).toBe("dosa at a weddingTold in chat, with no amounts to count.");
+    expect(screen.getByRole("list", { name: "Not counted" }).textContent).toBe("“dosa at a wedding”Dinner. Told in chat, with no amounts to count.Add amounts");
     expect(text()).toContain("Up to about 1,562 kcal left");
     expect(screen.getByRole("link", { name: "List its foods" }).getAttribute("href")).toBe("/food/log?day=2026-12-23&edit=m2");
   });
   test("nothing countable is never 0", async () => {
-    await open(counted([chat.meal], { estimated: null, remaining: null, uncounted: [{ ref: "m2", name: "dosa", why: "Told in chat." }] }), [chat]);
-    expect(text()).toContain("1 meal logged");
+    await open(counted([chat.meal], { estimated: null, remaining: null, uncounted: [{ type: "meal", ref: "m2", meal_ref: "m2", meal_slot: "dinner", name: "dosa", why: "Told in chat." }] }), [chat]);
+    expect(screen.getByRole("region", { name: "Eaten today" }).textContent).toBe("Eaten today");
+    expect(screen.queryByRole("img")).toBeNull();
     expect(text()).not.toMatch(/kcal|\b0\b/);
   });
   test.each([
@@ -73,7 +75,7 @@ describe("Food", () => {
     await open(counted([lunch.meal], { target_state, remaining, notes: ["Your targets are paused."] }));
     expect(text()).toContain(said);
     expect(text()).not.toMatch(/g of (protein|carbs|fat) left/);
-    if (!remaining) expect(text()).not.toContain("coach target");
+    if (!remaining) expect(text()).not.toMatch(/Today's target|above/);
   });
   test("a state it doesn't know shows no figure, and still shows the meals", async () => {
     await open(counted([lunch.meal], { target_state: "fasting" }));
@@ -109,7 +111,6 @@ describe("Food", () => {
     press("Yes, delete");
     await waitFor(() => expect(screen.queryByRole("article")).toBeNull());
     expect(spy.mock.calls.filter(([, i]) => i.method === "DELETE").map(([u]) => u.split("/").at(-1))).toEqual(["m1"]);
-    expect(text()).toContain("No meals logged");
   });
   test("a delete that didn't go through says so and keeps the meal; one already gone is fine", async () => {
     const answers: unknown[] = ["down", [404, { detail: "Not Found" }]];
@@ -353,9 +354,9 @@ describe("earlier days", () => {
     days();
     await show("2026-12-22");
     expect(text()).toContain("YesterdayTuesday, 22 December");
-    expect(screen.getByRole("region", { name: "Food that day" }).textContent).toContain("≈ 321 kcal");
+    expect(screen.getByRole("region", { name: "Eaten that day" }).textContent).toContain("≈ 321 kcal");
     expect(screen.getByRole("article", { name: "Dinner" }).textContent).toMatch(/9:00.pm/i);
-    expect(text()).not.toMatch(/left|coach target|Food today|Update needed/);
+    expect(text()).not.toMatch(/kcal left|of (protein|carbs|fat) left|Today's target|Eaten today|Update needed/);
     expect([link("Previous day"), link("Next day"), link("Log a meal"), link("Edit")]).toEqual(
       ["/food?day=2026-12-21", "/food", "/food/log?day=2026-12-22", "/food/log?day=2026-12-22&edit=d1"]);
   });
@@ -375,7 +376,7 @@ describe("earlier days", () => {
     const m = stored("d1", [{ id: "x1", name: "500 kcal shake", shown: "a food the user added" }], { notes: "500 calories" });
     days({ [DAY]: (path: string) => ({ date: path.includes("date=") ? "2026-12-22" : "2026-12-23", meals: [m.meal] }), [LOGS]: { meals: [m.log] } });
     await show("2026-12-22");
-    expect(screen.getByRole("region", { name: "Food that day" }).textContent).toBe("Food that day1 meal logged");
+    expect(screen.getByRole("region", { name: "Food that day" }).textContent).toBe("Regular meals and snacks matter most.I'm not showing any numbers for food right now.");
     expect(everything()).not.toMatch(/500|kcal|calori|protein|carbs|target/i);
   });
   test("an earlier day with a target state it doesn't know shows no figure", async () => {

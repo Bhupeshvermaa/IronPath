@@ -1,0 +1,9 @@
+.bar { position: relative; height: 26px; }
+.bar::before { content: ""; position: absolute; inset: 6px 0; border-radius: 4px; background: var(--line); }
+.scale { position: absolute; inset: 0; }
+.scale i { position: absolute; top: 6px; height: 14px; }
+.room { right: 44px; } /* for what isn't counted */
+.scale .band { min-width: 4px; border-radius: 4px; background: var(--band); }
+.scale .more { width: 44px; border: 2px dashed var(--guess-line); border-left: 0; border-radius: 0 4px 4px 0; }
+.scale .mark { width: 4px; margin-left: -2px; background: var(--link); }
+.scale .tick { top: 0; width: 3px; height: 26px; margin-left: -1px; background: var(--ink); }

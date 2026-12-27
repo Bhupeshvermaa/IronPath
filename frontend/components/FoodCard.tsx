@@ -1,19 +1,19 @@
 import Link from "next/link";
+import { TARGET_STATES } from "../lib/meal";
 import { type CountedFood, type Food, NUTRIENTS, type Range, type SupportiveFood } from "../lib/types";
 import type { ReactNode } from "react";
 import css from "./card.module.css";
 import { CoachTag, Estimate } from "./Provenance";
+import { RangeBar, whole as n } from "./RangeBar";
 import { UpdateNeeded } from "./UpdateNeeded";
 
-const TARGET_STATES = ["all", "calories_only", "paused", "not_started"];
-const n = (x: number) => x.toLocaleString("en-IN");
 const about = (r: Range, unit: string) => <><Estimate>{`≈ ${n(r.value)} ${unit}`}</Estimate><span className={css.range}>{` (${n(r.low)} to ${n(r.high)})`}</span></>;
 const meals = (count: number) => (count === 0 ? "No meals logged" : `${count} ${count === 1 ? "meal" : "meals"} logged`);
 const isSupportive = (f: Food): f is SupportiveFood => f.state === "supportive";
 
-/** href: where the card leads, on a page that is not already there. log: the meal form for that day, on the Today screen. past: an earlier day, which has no "what is left". */
-export function FoodCard({ food, href, log, past = false }: { food: Food; href?: string; log?: string; past?: boolean }) {
-  const title = past ? "Food that day" : "Food today";
+/** Today's food on the Today screen. href: the Food page. log: the meal form for today. The Food page itself has Eaten.tsx. */
+export function FoodCard({ food, href, log }: { food: Food; href?: string; log?: string }) {
+  const title = "Food today";
   const look = log ? `${css.card} ${css.titled}` : css.card;
   const head = log ? <div className={css.head}><h2>{title}</h2><Link className={css.button} href={log}>Log a meal</Link></div> : <h2>{title}</h2>;
   const open = href && <Link className={css.open} href={href}>Open food</Link>;
@@ -27,7 +27,7 @@ export function FoodCard({ food, href, log, past = false }: { food: Food; href?:
       </section>
     );
   }
-  if (!["logged", "empty"].includes(food.state) || !(past ? ["not_today"] : TARGET_STATES).includes(food.target_state)) return <UpdateNeeded title={title} />;
+  if (!["logged", "empty"].includes(food.state) || !TARGET_STATES.includes(food.target_state)) return <UpdateNeeded title={title} />;
   return <Counted title={title} food={food} look={look} head={head} open={open} />;
 }
 
@@ -40,6 +40,7 @@ function Counted({ title, food, look, head, open }: { title: string; food: Count
       <p className={est ? `${css.main} ${css.total}` : css.main}>{est ? about(est.kcal, "kcal") : meals(food.meals_logged)}</p>
       {est && (
         <>
+          {remaining?.kcal && <div className={css.bar}><RangeBar kcal={est.kcal} target={remaining.kcal.target} partial={est.partial} /></div>}
           <p className={css.line}>
             {meals(food.meals_logged)}. {est.partial ? "Estimate for the foods we can count." : "Estimate."}
           </p>

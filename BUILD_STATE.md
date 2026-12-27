@@ -6,14 +6,14 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 ## Resume here (updated 27 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for step 3 of the brand switch (the Food screen, from `docs/ui-spec-canvas-2026-12-23.md` and the canvas) and wait for my "Build it" before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for step 4 of the brand switch (the meal form and Saved meals, from `docs/ui-spec-canvas-2026-12-23.md` and the canvas) and wait for my "Build it" before writing any code.
 
-**Where we stopped.** Step 2 of the brand switch, the Today screen, is built in the frontend: the date as title, readiness as a plain row, the dark session card, and Coach note, Food and Progress as white cards, all with live data only. 843 frontend tests (27 Dec); types and build are clean. No backend change: its last full run was 3408 tests on 27 Dec.
-Dev database on migration 0031, prompt 1.26, rules 1.57.0. Next: the Food screen. Onboarding stages 3 to 5 wait until the screens are styled; the personalized plan flow is parked under Later and needs decisions first.
+**Where we stopped.** Step 3 of the brand switch, the Food screen, is built in the frontend: "Log a meal" in the header, the day's total with its range bar and tiles, the Not counted card with a way to fix each entry, and meal cards that say where each amount comes from. Today's Food card has the same bar. 868 frontend tests (27 Dec); types and build are clean. No backend change: its last full run was 3408 tests on 27 Dec.
+Dev database on migration 0031, prompt 1.26, rules 1.57.0. Next: the meal form and Saved meals, then Coach and the workout logger. Onboarding stages 3 to 5 wait until the screens are styled; the personalized plan flow is parked under Later and needs decisions first.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes: none**, apart from the design zip in `docs/`, which stays out of git. Slices 4b, 4c, 4d, 4d-2, 4e-1, 4e-2, Coach slice 1, sign-up slice 1, onboarding stages 1 and 2 and steps 1 and 2 of the brand switch are committed on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
+**Uncommitted changes: none**, apart from the design zip in `docs/`, which stays out of git. Slices 4b, 4c, 4d, 4d-2, 4e-1, 4e-2, Coach slice 1, sign-up slice 1, onboarding stages 1 and 2 and steps 1 to 3 of the brand switch are committed on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
 on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still gives older frontend counts, so take `main`'s when it is merged.
 
 **Files of the Today cards**
@@ -71,7 +71,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Frontend (not running when we stopped), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
   First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
-- Frontend checks, from `frontend/`: `npm test` (expect 843), `npm run typecheck`, `npm run build`.
+- Frontend checks, from `frontend/`: `npm test` (expect 868), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
   TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3408) and `.venv/bin/python -m pyflakes app tests`.
@@ -464,6 +464,10 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
   live in the browser at phone width: a session with kg, two dumbbells, lb, a slab and a plank, opened by keyboard, and no targets on a tired day. No chat message was sent.
 - Slice 4c, pain on a set and swaps (24 Dec; you approved: scores from 1, swaps for pain only, a swap needs a signal, neutral style for the pain questions). Checked: 34 new frontend and 4 new backend tests; 49 deliberate breaks, all caught in the end (3 needed stronger tests, 1 was a needless argument, removed);
   live at phone width with a made-up user: a swap, 9/10 pain with the signal cut, the stop message on both pages, the hold after reconnecting, and an edit with still one hold. No chat message. Not done live: a refused swap, and 4 to 8 pain on a set. Found on the way: the stop message was above the screen, so it now takes the focus.
+- Step 3, the Food screen (27 Dec; you approved the plan and its three choices: the bar's scale widens for a very high day, no bar without a target, the same bar on Today). Frontend only, no package, no model call.
+  25 new tests (`foodLook.test.tsx`), about 34 deliberate breaks, all caught (one after closing a test gap). Live in a throwaway Chrome on the built app at 375 px with made-up people: part not counted, all counted, above the target, nothing countable, a medical limit, paused (a 1,550 kcal target, then a pregnancy), no target, supportive mode, yesterday; the first and supportive mode also at 1280 and 320 px.
+  Without signal no old figure stays; nothing under 44 px, no request to another site, 0 chat messages and 0 model attempts. The meal "told in chat" was put in the database by hand. Kept though the canvas doesn't draw them: Delete, "Your note", Sign out, Previous and Next. Not checked live: a failed delete, a finished copy, an unknown state (tests only), Safari, a real phone.
+  For the dietitian (†): the supportive mode sentences "Regular meals and snacks matter most. I'm not showing any numbers for food right now." come from the canvas and nobody qualified has read them.
 - Step 2, the Today screen (27 Dec; you approved the plan and its three choices, and changed two things of step 1: a navy focus ring on light pages, a `#0B1728` disabled button on dark). Frontend only, no package, no model call.
   19 new tests (`todayLook.test.tsx`), 30 deliberate breaks, all caught (one after closing a test gap). Live in a throwaway Chrome on the built app with four made-up people, at 375 px and 1280 px: ready day, rest day, open session (375 px only), supportive mode (no food or weight figure), a hold; then without signal (no old figures, the saved workout one tap away);
   nothing under 44 px, no request to another site, 0 chat messages and 0 model attempts. The larger 112 button also reaches Coach and the workout stop box. Not checked live: a finished workout, a day waiting for a doctor, a coach note, a filled readiness row or weight trend, Safari, a real phone.
@@ -708,7 +712,6 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
   no expert has reviewed it, and our catalog has its own ids and pain tags. (d) The API takes `beginner`, `intermediate` and `advanced`, not `true_beginner`. (e) Without a model answer (failed, slow or invalid) the fixed-rules plan is the obvious fallback.
 - **Weight plate on Today:** needs sessions done and planned this week from `GET /dashboard`; comes with the Week card (its own backend slice). To settle then: past days not done (never "missed"), extra sessions, a plan started midweek, a paused week.
 - **Bottom tab bar:** its own slice; Today, Food, Train and Coach have pages, Progress and Profile have none.
-- **Food range bar on Today:** comes with the Food screen, because both share `FoodCard`.
 - **For Chiranjeet, from step 1:** you changed the focus ring to navy on light pages (yellow has a contrast of only 1.7 to 1.9 there) and chose the disabled button on dark pages (`#0B1728`, `#22354F` border, `#8FA0B5` text), 27 Dec: both differ from or add to the frozen spec; it has no colour for form mistakes either (bold text now). **Chiranjeet's sign-off is still open** (you confirmed this 27 Dec): your "approved" was for building with central tokens, so a later change is a one-file edit. The spec's items stay Proposed until you say Chiranjeet has signed off.
 - **Left for the Food step:** the words "assumed" and "you set" after an amount (spec section 3); today only the line under the amount says it.
 - **Height in feet and inches** on `/setup`: its own small slice before real testers join (decided 27 Dec).

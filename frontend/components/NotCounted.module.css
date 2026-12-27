@@ -1,0 +1,8 @@
+.card { display: grid; gap: 10px; padding: 14px 16px; border: 1.5px solid var(--control); border-radius: 16px; background: var(--surface); }
+.card h2 { font-size: 1.125rem; }
+.card ul { list-style: none; display: grid; gap: 10px; }
+.card li { display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.card li div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.name { font-weight: 700; }
+.why { color: var(--muted); font-size: 0.875rem; }
+.card a { display: flex; align-items: center; flex: none; min-height: 44px; padding: 0 12px; border: 1.5px solid var(--control); border-radius: 12px; color: var(--ink); font-weight: 700; text-decoration: none; }

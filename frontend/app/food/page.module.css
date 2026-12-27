@@ -1,8 +1,11 @@
 .all { display: grid; gap: 14px; }
-.add { display: flex; align-items: center; justify-content: center; min-height: 52px; border-radius: 12px; background: var(--action); color: var(--on-action); font-weight: 700; text-decoration: none; }
-.all h2 { font-size: 1.125rem; margin-top: 8px; }
-.missed { list-style: none; display: grid; gap: 8px; }
-.missed li { overflow-wrap: anywhere; }
-.missed span { display: block; color: var(--muted); font-size: 0.9375rem; }
+.add { display: flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 12px; background: var(--action); color: var(--on-action); font-weight: 700; text-decoration: none; }
+.all > h2 { font-size: 1.125rem; margin-top: 8px; }
+.all > .title { margin-top: 0; }
+/* Side by side; the open copy form takes the whole width */
+.hooks { display: flex; flex-wrap: wrap; gap: 8px; }
+.hooks > * { flex: 1 1 140px; }
+.hooks > section { flex-basis: 100%; }
+.empty { color: var(--muted); }
 .saved { display: flex; align-items: center; justify-content: center; min-height: 48px; border: 1.5px solid var(--control); border-radius: 12px; font-weight: 700; color: var(--ink); text-decoration: none; }
 .told { margin-bottom: 14px; }

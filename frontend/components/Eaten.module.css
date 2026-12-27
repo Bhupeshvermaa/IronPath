@@ -1,0 +1,15 @@
+/* Edge to edge on a phone, as wide as the page's column on a larger screen */
+.eaten { display: grid; gap: 10px; margin: 0 -20px; padding: 16px 20px; background: var(--surface); }
+.eaten h2 { font-size: 1rem; }
+.eaten ul { list-style: none; }
+.total { display: flex; align-items: baseline; gap: 10px; font-size: 2.125rem; font-weight: 700; font-stretch: 112%; line-height: 1.1; }
+.total small { font-size: 1.125rem; }
+.total b { color: var(--muted); font-size: 1rem; font-stretch: 100%; }
+.muted { color: var(--muted); }
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tiles li { padding: 8px 10px; border-radius: 10px; background: var(--inset); font-size: 0.875rem; }
+.tiles .value { font-size: 1.25rem; font-weight: 700; }
+.left { display: grid; gap: 4px; padding-top: 10px; border-top: 1px solid var(--divider); }
+.first { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 1.125rem; font-weight: 700; }
+.target { margin-top: 4px; color: var(--muted); font-size: 0.9375rem; }
+.none { padding-top: 10px; border-top: 1px solid var(--divider); color: var(--muted); }

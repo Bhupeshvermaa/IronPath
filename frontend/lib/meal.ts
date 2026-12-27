@@ -140,13 +140,8 @@ export function amountText(f: Pick<DayFood, "quantity" | "unit" | "portion" | "q
   return f.quantity_provenance === "user_fact" ? text : `≈ ${text}`;
 }
 
-/** The Food card's own shape, so the Food page and Today show the same totals with the same words. */
-export function cardOf(day: Day): Food {
-  const meals_logged = day.meals.length;
-  if (!("estimated" in day)) return { state: "supportive", meals_logged };
-  const { estimated, target_state, remaining, notes, uncounted } = day;
-  return { state: meals_logged ? "logged" : "empty", meals_logged, estimated, uncounted_count: uncounted.length, target_state, remaining, notes };
-}
+/** What today's target can be, as far as this version knows. Anything else shows no figure. */
+export const TARGET_STATES = ["all", "calories_only", "paused", "not_started"];
 
 /** A meal's diet and allergy notes, naming each food only as GET /day does: a typed name can hold a figure. */
 export function dietNotes(meal: LogMeal | undefined, shown: DayFood[]): string[] {

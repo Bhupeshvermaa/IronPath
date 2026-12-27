@@ -8,7 +8,7 @@
   --picked: #ffffff; --on-picked: #13233a; --picked-line: #13233a;
   --off: #f4f7f7; --off-border: 2px solid #d3dde0; --off-ink: #52637a; --soft: #52637a;
   --coach: #7a4e00; --coach-line: #8a5a00; --coach-card: #d79a1e;
-  --guess-line: #52637a; --assumed: #7a4e00; --assumed-line: #8a5a00;
+  --guess-line: #52637a; --band: #7ccfb0; --assumed: #7a4e00; --assumed-line: #8a5a00;
   --ring: #13233a; --ring-on-dark: #f2b233; --night: #13233a; /* navy on light: the yellow one can hardly be seen there (decided 27 Dec) */
   /* Sindoor: pain and stop only */
   --stop: #b3261e; --on-stop: #ffffff; --stop-line: #e9a19c; --call: #ffffff; --on-call: #8c1a14;

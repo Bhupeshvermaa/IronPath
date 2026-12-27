@@ -1,0 +1,3 @@
+.info { display: flex; gap: 8px; color: var(--muted); font-size: 0.9375rem; }
+.info svg { flex: none; margin-top: 3px; }
+.info span { min-width: 0; overflow-wrap: anywhere; }

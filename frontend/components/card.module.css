@@ -2,6 +2,7 @@
 .card h2 { font-size: 0.9375rem; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
 .main { font-size: 1.25rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 .line { margin-top: 6px; }
+.bar { margin-top: 8px; }
 .note { margin-top: 10px; color: var(--muted); font-size: 0.9375rem; }
 .list { list-style: none; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); display: grid; gap: 6px; }
 .exercises { list-style: none; display: grid; gap: 14px; }

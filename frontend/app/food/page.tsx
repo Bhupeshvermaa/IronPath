@@ -5,12 +5,13 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback } from "react";
 import { CopyPanel, CopyResult } from "../../components/CopyMeal";
 import { DayNav } from "../../components/DayNav";
-import { FoodCard } from "../../components/FoodCard";
+import { Eaten } from "../../components/Eaten";
 import { MealItemCard } from "../../components/MealList";
+import { NotCounted } from "../../components/NotCounted";
 import { Shell } from "../../components/Shell";
 import { ApiError, day, deleteMeal, foodLogs, timezone } from "../../lib/api";
 import { chosenDay } from "../../lib/day";
-import { cardOf, isSupportive } from "../../lib/meal";
+import { isSupportive } from "../../lib/meal";
 import { readSession } from "../../lib/session";
 import { useCopy } from "../../lib/useCopy";
 import { useNews } from "../../lib/useQueue";
@@ -31,6 +32,8 @@ function FoodPage() {
   useNews(page);
   const copy = useCopy(page);
   const { data } = page;
+  const uncounted = data && "uncounted" in data.shown ? data.shown.uncounted : [];
+  const past = data !== null && data.shown.date !== data.today;
 
   /** Null when it is gone, also when it already was; else what to say. */
   async function remove(id: string): Promise<string | null> {
@@ -48,33 +51,25 @@ function FoodPage() {
   }
 
   return (
-    <Shell title="Food" here="/food" page={page}
+    <Shell title="Food" here="/food" page={page} action={data && <Link className={css.add} href={`/food/log?day=${data.shown.date}`}>Log a meal</Link>}
       top={<CopyResult copy={copy} words={data !== null && !isSupportive(data.shown)} />}>
       {data && (
         <div className={css.all}>
           <DayNav day={data.shown.date} today={data.today} />
-          <Link className={css.add} href={`/food/log?day=${data.shown.date}`}>Log a meal</Link>
-          <FoodCard food={cardOf(data.shown)} past={data.shown.date !== data.today} />
-          {"uncounted" in data.shown && data.shown.uncounted.length > 0 && (
-            <>
-              <h2 id="missed">Not counted</h2>
-              <ul className={css.missed} aria-labelledby="missed">
-                {data.shown.uncounted.map((u) => (
-                  <li key={u.ref}>{u.name ?? "A meal"}<span>{u.why}</span></li>
-                ))}
-              </ul>
-            </>
-          )}
-          {data.shown.date === data.today && (
-            <>
+          <Eaten day={data.shown} past={past} />
+          {uncounted.length > 0 && <NotCounted list={uncounted} day={data.shown.date} canEdit={(meal) => data.logs.some((l) => l.id === meal)} />}
+          {(!past || data.shown.meals.length > 0 || isSupportive(data.shown)) && <h2 className={css.title}>{past ? "Meals that day" : "Meals"}</h2>}
+          {!past && (
+            <div className={css.hooks}>
               <CopyPanel copy={copy} today={data.today} tz={data.tz} meals={data.shown.meals} />
               <Link className={css.saved} href="/food/saved">Saved meals</Link>
-            </>
+            </div>
           )}
-          {data.shown.meals.length > 0 && <h2>Meals</h2>}
+          {/* On a day with figures the server's own note says this above */}
+          {isSupportive(data.shown) && data.shown.meals.length === 0 && <p className={css.empty}>Nothing is logged for this day yet.</p>}
           {data.shown.meals.map((m) => (
             <MealItemCard key={m.ref} meal={m} log={data.logs.find((l) => l.id === m.ref)} supportive={isSupportive(data.shown)}
-              day={data.shown.date} tz={data.tz} remove={remove} />
+              day={data.shown.date} tz={data.tz} uncounted={uncounted.map((u) => u.ref)} remove={remove} />
           ))}
         </div>
       )}
