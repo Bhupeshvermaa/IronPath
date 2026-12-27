@@ -5,3 +5,8 @@
 .notice { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .more { display: flex; flex-wrap: wrap; gap: 10px; }
 .page h1 { font-size: 1.6rem; line-height: 1.2; }
+.choice { display: grid; gap: 10px; border: 0; min-width: 0; }
+.choice legend { font-weight: 600; margin-bottom: 10px; }
+.choice label, .consent { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; }
+.form .choice label, .form .consent { font-weight: 400; }
+.choice input, .consent input { flex: none; width: 18px; min-height: 0; height: 18px; margin-top: 3px; accent-color: var(--ink); }

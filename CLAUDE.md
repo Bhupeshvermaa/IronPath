@@ -344,6 +344,8 @@ guarantees.
 - **Chat in the browser lifts a pause, and nothing is recorded twice** (decided 25 Dec; `frontend/app/coach`, `lib/chat.ts`, `ConfirmCard`, Coach slice 1). Text and key stay on the device (`ironpath.chat`, this sign-in only) until the reply is read; "Send again" is always a tap and reuses the key. A `degraded` reply has answered its key: the words go back in the box and get a new one.
   The stream is opened again when cut or silent for 20 seconds (5 more times). Only the server ends a pause: no answer leaves it on screen, and a lost Confirm is never called saved. A red reply drops the saved workout before anything else is read. An unknown card kind can't be confirmed (`KINDS`: add a new one there). Replies are text, never HTML.
   Once a lift is confirmed and no hold is left, an unread "paused" message of a note goes too. Older messages are not shown yet: old replies can hold figures that supportive mode hides. A row in `chat.test.tsx` for every change.
+- **Sign-up in the browser goes on from the sign-in page** (decided 25 Dec; `app/signin/page.tsx`, `SignUpForm`, slice 1). The emailed code is reused; an unknown email is shown first, so a typing mistake never makes an account. The server decides on age, invite and code; the page reads its refusal texts (`whyNoAccount`: change both together). Nothing of the form is kept on the device.
+  A lost answer is neither success nor failure: the way on is a new code and signing in, never the same request again. India time unless the user picks the device's. The consent wording is for testing with made-up people only: real testers need a reviewed privacy notice, and all onboarding stages. A row in `signup.test.tsx` for every change.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -400,7 +402,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 716), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 741), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)
@@ -449,7 +451,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (onboarding and sign-up; in chat: older messages, edit and undo of saved facts, answering recommendations, "based on"), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (the five onboarding stages and starting a plan; in chat: older messages, edit and undo of saved facts, answering recommendations, "based on"), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until

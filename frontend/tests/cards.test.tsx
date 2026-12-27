@@ -26,10 +26,17 @@ describe("Today's session", () => {
     expect(text()).toContain(said);
     expect(text()).toContain("Full body B: 38 min");
   });
-  test.each([["rest_day", "Rest day"], ["not_started", "No plan started yet"]])("%s", (state, said) => {
-    render(<TodayCard today={today({ state, planned: null, notes: ["Start your plan first."] })} />);
-    expect(text()).toContain(said);
-    expect(text()).toContain("Start your plan first.");
+  test("a rest day, with the server's note", () => {
+    render(<TodayCard today={today({ state: "rest_day", planned: null, notes: ["The server's note."] })} />);
+    expect(text()).toContain("Rest day");
+    expect(text()).toContain("The server's note.");
+    expect(text()).not.toContain("isn't in the app yet");
+  });
+  test("no plan: never told to do what the app can't do yet", () => {
+    render(<TodayCard today={today({ state: "not_started", planned: null, notes: ["Start your plan first."] })} />);
+    expect(text()).toContain("No plan started yet");
+    expect(text()).toContain("Setting up your plan isn't in the app yet.");
+    expect(text()).not.toContain("Start your plan first.");
   });
   test.each([
     ["on_hold", "Training is paused"], ["clearance_pending", "Waiting for a doctor's OK"],

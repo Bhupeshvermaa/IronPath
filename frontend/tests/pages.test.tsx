@@ -38,7 +38,6 @@ describe("Sign in", () => {
   });
   test.each([
     [401, "the code is wrong or has expired", /wrong or has expired/],
-    [404, "no_account", /no account with this email/],
     [429, "too many wrong codes for this email; try again tomorrow", /try again tomorrow/],
     [422, [{ loc: ["body"] }], /6 digits/],
     [500, "x", /couldn't reach/],

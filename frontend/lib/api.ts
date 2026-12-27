@@ -55,6 +55,13 @@ async function call(method: string, path: string, { token, body }: { token?: str
 
 export const requestCode = (email: string) => call("POST", "/auth/code", { body: { email } });
 export const login = (email: string, code: string) => call("POST", "/auth/login", { body: { email, code } }) as Promise<Session>;
+export type SignUp = { email: string; code: string; invite_code: string; birth_date: string; timezone: string; health_data_consent: true };
+/** Makes the account and signs in. No readable answer: it may have been made all the same. */
+export async function signUp(body: SignUp): Promise<Session> {
+  const got = (await call("POST", "/auth/signup", { body })) as Session | null;
+  if (typeof got?.token !== "string" || typeof got.expires_at !== "string") throw new ApiError(0);
+  return got;
+}
 export const logout = (token: string) => call("POST", "/auth/logout", { token });
 
 /** Thrown when the answer is not one this version can read. */
