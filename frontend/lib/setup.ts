@@ -1,4 +1,4 @@
-// The words for the onboarding answers of backend/app/api/routes.py (GoalStage, BodyStage, TrainingStage, FoodStage). The labels were approved on 27 and 28 Dec 2026.
+// The words for the onboarding answers of backend/app/api/routes.py (GoalStage, BodyStage, TrainingStage, FoodStage, HealthStage). The labels were approved on 27 and 28 Dec 2026.
 import { amount, readNumber } from "./body";
 
 export const GOALS: Record<string, string> = {
@@ -19,7 +19,7 @@ export const SUCCESS: Record<string, string> = {
 export const MOST_OTHERS = 3; // the server refuses more
 
 export type Goal = { primary_goal: string; secondary_goals: string[]; success: string[]; target_date: string | null };
-export type Profile = { onboarding_stage: number; onboarding_stages: number; goal: Goal | null; body: Body | null; training: Training | null; food: Food | null };
+export type Profile = { onboarding_stage: number; onboarding_stages: number; goal: Goal | null; body: Body | null; training: Training | null; food: Food | null; health: Health | null };
 
 export const WEIGHED: Record<string, string> = { morning_before_food: "Morning, before food", other: "Another time" };
 export const SEX: Record<string, string> = { female: "Female", male: "Male", undisclosed: "Prefer not to say" };
@@ -287,5 +287,82 @@ export function readFood(f: {
     weekday_rules: vegDays.length ? [{ pattern: "vegetarian", weekdays: vegDays }] : [],
     ...(f.cooks !== null && { who_cooks: f.cooks }), ...(f.meals !== null && { meals_per_day: f.meals }), ...(f.budget !== null && { food_budget: f.budget }),
     supplements: f.supplements,
+  };
+}
+
+/** † Our own plain words, for the expert review: not the PAR-Q+ text. [what is asked, how the check page names a yes]. The keys are the server's
+ *  (PARQ_QUESTIONS in backend/app/domain/health.py; tests/setupHealth.test.tsx compares them, and REGIONS and MOVES). */
+export const QUESTIONS: Record<string, [asks: string, short: string]> = {
+  heart_condition_or_high_bp: ["Has a doctor ever said you have a heart condition or high blood pressure?", "heart condition or high blood pressure"],
+  chest_pain: ["Do you get chest pain, at rest, in daily life or when you are active?", "chest pain"],
+  dizziness_or_fainting: ["In the last 12 months, have you fainted, or lost your balance because you were dizzy?", "dizziness or fainting"],
+  other_chronic_condition: ["Has a doctor said you have another long-term condition, like diabetes, asthma or a thyroid problem?", "another long-term condition"],
+  prescribed_medication: ["Do you take prescribed medicine for a long-term condition?", "prescribed medicine"],
+  bone_joint_problem: ["Do you have a bone, joint or muscle problem that exercise could make worse?", "a bone, joint or muscle problem"],
+  supervised_activity_only: ["Has a doctor told you to exercise only under medical supervision?", "exercise only under medical supervision"],
+};
+export const PREGNANT: Record<string, string> = { no: "No", yes: "Yes", unsaid: "Prefer not to say" };
+export const REGIONS: Record<string, string> = {
+  neck: "Neck", shoulder: "Shoulder", elbow: "Elbow", wrist: "Wrist", hand: "Hand", upper_back: "Upper back", low_back: "Lower back", hip: "Hip", knee: "Knee", ankle: "Ankle", foot: "Foot",
+};
+/** † The exercise library's movement patterns, in everyday words. */
+export const MOVES: Record<string, string> = {
+  squat: "Squatting", lunge: "Lunges or step-ups", hinge: "Bending forward or lifting from the floor", horizontal_push: "Push-ups or bench press", vertical_push: "Pressing overhead",
+  horizontal_pull: "Rows", vertical_pull: "Pull-ups or pulldowns", carry: "Carrying weights", core: "Core work, like planks", conditioning: "Running or jumping",
+  isolation_upper: "Arm exercises, like curls", isolation_lower: "Leg machines, like leg curls",
+};
+export const STRESS = [1, 2, 3, 4, 5];
+export const MOST_INJURIES = 10;
+export const SEVERE_FROM = 9; // the server refuses these too (SEVERE_PAIN_FROM)
+export const PAIN_CHANGES_FROM = 4; // PAIN_FLAG_FROM: a milder pain changes the plan only by the movements ticked
+const SLEEP: [number, number] = [2, 14];
+export const isSevere = (score: number | null) => score !== null && score >= SEVERE_FROM;
+/** Pain of 0 is no pain, so it is only offered for an injury. */
+export const scoresOf = (kind: string) => Array.from({ length: 11 }, (_, i) => i).filter((n) => n > 0 || kind === "injury");
+export const SEVERE = "Pain this bad needs a doctor to look at it before you train. Tell the coach about it first. What you answered in this step is not kept when you leave the page. When you fill it in again, leave this pain out: the coach will know about it.";
+
+export type Injury = { region: string; kind: string; provoking_movements: string[]; intensity: number; onset_date?: string };
+export type HealthAnswers = { parq: Record<string, boolean>; has_injuries: boolean; injuries: Injury[]; pregnant?: boolean; sleep_typical_hours?: number; stress_typical?: number };
+/** Only what the page needs of what is stored: whether a doctor's OK is still waited for. */
+export type Health = { needs_doctor_clearance: boolean };
+
+/** "knee pain": what the server keeps one of. */
+export const injuryKey = (i: Pick<Injury, "region" | "kind">) => `${REGIONS[i.region].toLowerCase()} ${i.kind}`;
+export function injuryWords(i: Injury): string {
+  const key = injuryKey(i);
+  const moves = i.provoking_movements.map((m) => MOVES[m].toLowerCase());
+  return `${key.charAt(0).toUpperCase()}${key.slice(1)}: ${i.intensity}/10${moves.length ? `, brought on by: ${moves.join("; ")}` : ""}`;
+}
+/** What is typed. was: the one being changed (injuryKey), null for a new one. */
+export type InjuryDraft = { was: string | null; region: string; kind: string; score: number | null; moves: string[]; since: string };
+export const EMPTY_INJURY: InjuryDraft = { was: null, region: "", kind: "", score: null, moves: [], since: "" };
+export const openInjury = (i: Injury): InjuryDraft => ({ was: injuryKey(i), region: i.region, kind: i.kind, score: i.intensity, moves: i.provoking_movements, since: i.onset_date ?? "" });
+
+/** The list with the one typed added or changed, or the first thing wrong with it. The server decides about the date, in the profile's timezone. */
+export function addInjury(list: Injury[], d: InjuryDraft): Injury[] | string {
+  if (!Object.hasOwn(REGIONS, d.region)) return "Choose where it is.";
+  if (!d.kind) return "Choose whether it is pain or an injury.";
+  if (d.score === null) return "Choose how bad the pain is now.";
+  if (isSevere(d.score)) return SEVERE;
+  const made = { region: d.region, kind: d.kind, provoking_movements: Object.keys(MOVES).filter((m) => d.moves.includes(m)), intensity: d.score, ...(d.since && { onset_date: d.since }) };
+  if (list.some((i) => injuryKey(i) !== d.was && injuryKey(i) === injuryKey(made))) return `${injuryKey(made).replace(/^./, (c) => c.toUpperCase())} is in your list already. Change it there.`;
+  return d.was === null ? [...list, made] : list.map((i) => (injuryKey(i) === d.was ? made : i));
+}
+
+/** The answers, or the first question without one. pregnant: null when it isn't asked. */
+export function readHealth(h: {
+  parq: Record<string, boolean>; pregnant: string | null; has: boolean | null; injuries: Injury[]; draft: InjuryDraft | null; sleep: string; stress: number | null;
+}): HealthAnswers | string {
+  for (const [k, [asks]] of Object.entries(QUESTIONS)) if (h.parq[k] === undefined) return `Please answer: ${asks}`;
+  if (h.pregnant === "") return "Please answer: Are you pregnant?";
+  if (h.has === null) return "Please answer: Any injuries or pain now?";
+  if (h.has && h.draft) return "You started an injury or pain but didn't finish it. Finish it, or tap Cancel under it.";
+  if (h.has && !h.injuries.length) return "Add your injury or pain, or answer No.";
+  const sleep = h.sleep.trim() === "" ? null : readNumber(h.sleep, SLEEP, "hours", 2);
+  if (typeof sleep === "string") return `Sleep: ${sleep}`;
+  return {
+    parq: h.parq, has_injuries: h.has, injuries: h.has ? h.injuries : [],
+    ...(h.pregnant === "yes" || h.pregnant === "no" ? { pregnant: h.pregnant === "yes" } : {}),
+    ...(sleep !== null && { sleep_typical_hours: sleep }), ...(h.stress !== null && { stress_typical: h.stress }),
   };
 }

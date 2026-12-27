@@ -79,7 +79,7 @@ describe("a first visit", () => {
     expect(sent()).toEqual([{ stage: "food", diet_pattern: "vegetarian", has_allergies: false, allergies: [], excluded_foods: [], weekday_rules: [], supplements: [] }]);
     expect(spy.mock.calls[1][1]).toMatchObject({ headers: { Authorization: "Bearer tok-1" } });
     expect(card()).toEqual(["Vegetarian", "Allergies: none"]);
-    expect(text()).toContain("Your answers are saved. The next step isn't in the app yet.");
+    expect(text()).toContain("Step 5 of 5: Your health");
     expect(localStorage.length).toBe(1);
   });
   test("everything answered is sent whole and shown as stored", async () => {

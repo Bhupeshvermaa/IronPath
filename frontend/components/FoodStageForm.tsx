@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { addFood, ALLERGENS, BUDGETS, COOKS, DIETS, type Draft, type Food, type FoodAnswers, fromChat, IN_CHAT, MEALS, readFood, toggled, toldSupplements, VEG_DAYS_FOR, WEEKDAYS } from "../lib/setup";
+import card from "./card.module.css";
 import css from "./FoodStageForm.module.css";
 import form from "./MealForm.module.css";
 import { SupplementFields } from "./SupplementFields";
@@ -79,7 +80,7 @@ export function FoodStageForm({ food, done, quiet, error, busy, save, cancel }: 
       </fieldset>
       <Pick name="budget" asks="Food budget (optional)" choices={BUDGETS} now={budget ?? ""} set={setBudget} />
       <SupplementFields taken={supplements} set={setSupplements} draft={draft} type={(d) => { setDraft(d); setWrong(null); }} told={food && !quiet ? toldSupplements(food, supplements) : []} />
-      {said && <div className={form.error} role="alert">{said}{said === IN_CHAT && <> <Link href="/coach">Open the coach</Link></>}</div>}
+      {said && <div className={form.error} role="alert"><p>{said}</p>{said === IN_CHAT && <Link className={card.open} href="/coach">Open the coach</Link>}</div>}
       <div className={form.does}>
         <button type="submit" disabled={busy}>Save</button>
         {cancel && <button type="button" className="quiet" disabled={busy} onClick={cancel}>Keep it as it was</button>}

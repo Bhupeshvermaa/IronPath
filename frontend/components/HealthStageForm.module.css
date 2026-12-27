@@ -1,0 +1,7 @@
+/* Step 5: a question and its two answers on one line where there is room. */
+.start { justify-self: start; }
+.intro { display: grid; gap: 8px; }
+.check { display: grid; gap: 16px; }
+.check h3 { font-size: 1.125rem; outline: none; }
+.stress > div { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+fieldset.stress label { justify-content: center; padding: 0 4px; gap: 6px; }
