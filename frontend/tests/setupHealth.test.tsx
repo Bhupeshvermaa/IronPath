@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import SetupPage from "../app/setup/page";
 import { saveSession } from "../lib/session";
 import { addInjury, EMPTY_INJURY, type Injury, type InjuryDraft, injuryWords, MOST_INJURIES, MOVES, openInjury, PAIN_CHANGES_FROM, QUESTIONS, readHealth, REGIONS, SEVERE, SEVERE_FROM } from "../lib/setup";
-import { api, fresh, router, SESSION } from "./helpers";
+import { api, assessment, fresh, NO_FIGURES, noWeek, router, SESSION } from "./helpers";
 
 vi.mock("next/navigation", async () => {
   const { router } = await import("./helpers");
@@ -20,6 +20,9 @@ const FOOD = { diet_pattern: "vegetarian", has_allergies: false, allergies: [], 
   from_chat: { diet_patterns: [], weekday_rules: [], allergies: [], excluded_foods: [], supplements: [] } };
 const has = (over: object = {}, sex = "female"): Answer => [200, { onboarding_stage: 4, onboarding_stages: 5, goal: { primary_goal: "strength", secondary_goals: [], success: [], target_date: null },
   body: { height_cm: 163, weight_kg: 62.4, weighed: "other", sex_for_energy: sex, waist_cm: null }, training: { experience: "beginner", training_days: 3, session_minutes: 45, training_location: "gym", equipment: [] }, food: FOOD, health: null, ...over }];
+/** What the starting point is given once all steps are done. */
+const START: Answer[] = [[200, assessment({ state: "not_started", ...NO_FIGURES })], [200, noWeek("not_started")]];
+const WAITS: Answer[] = [[200, assessment({ state: "not_started", ...NO_FIGURES })], [200, noWeek("clearance_pending", { notes: ["Your plan comes after that."] })]];
 const done = (needs_doctor_clearance: boolean) => has({ onboarding_stage: 5, health: { parq: NONE, needs_doctor_clearance } });
 async function open(...answers: Answer[]) {
   saveSession(SESSION);
@@ -82,7 +85,7 @@ describe("the questions", () => {
 
 describe("read back, then sent once", () => {
   test("all no", async () => {
-    const sent = await open(has(), done(false));
+    const sent = await open(has(), done(false), ...START);
     noToAll();
     pick(PREGNANT, "No");
     pick(INJURIES, "No");
@@ -94,13 +97,13 @@ describe("read back, then sent once", () => {
     press("Finish");
     await screen.findByText(FINISHED);
     expect(sent()).toEqual([{ stage: "health", parq: NONE, has_injuries: false, injuries: [], pregnant: false }]);
-    expect(text()).toContain("Starting your plan isn't in the app yet.");
+    await screen.findByRole("form", { name: "How active your day is" });
     expect(text()).not.toMatch(/doctor/i);
     expect(button("Change your food")).toBeNull();
     expect(JSON.stringify(localStorage)).not.toMatch(/parq|chest|pregnan/);
   });
   test("a yes, a pregnancy, an injury, sleep and stress", async () => {
-    const sent = await open(has(), done(true));
+    const sent = await open(has(), done(true), ...WAITS);
     noToAll(["chest_pain", "prescribed_medication"]);
     pick(PREGNANT, "Yes");
     pick(INJURIES, "Yes");
@@ -124,13 +127,13 @@ describe("read back, then sent once", () => {
     await screen.findByText(FINISHED);
     expect(sent()).toEqual([{ stage: "health", parq: { ...NONE, chest_pain: true, prescribed_medication: true }, has_injuries: true, pregnant: true, sleep_typical_hours: 6.5, stress_typical: 4,
       injuries: [{ region: "low_back", kind: "injury", provoking_movements: ["squat", "hinge"], intensity: 5, onset_date: "2026-11-02" }] }]);
-    const wait = within(screen.getByRole("region", { name: "Before you train" }));
+    const wait = within(await screen.findByRole("region", { name: "Before you train" }));
     expect(wait.getByText("Waiting for a doctor's OK")).toBeTruthy();
     expect(wait.getByRole("link", { name: "Has a doctor checked you? Tell the coach." }).getAttribute("href")).toBe("/coach");
-    expect(text()).not.toMatch(/Starting your plan|plan after/); // in pregnancy there is none, also after a doctor's OK
+    expect(text()).not.toMatch(/plan (after|comes)/); // in pregnancy there is none, also after a doctor's OK
   });
   test("Change these answers goes back with everything still there; prefer not to say is sent as nothing", async () => {
-    const sent = await open(has(), done(false));
+    const sent = await open(has(), done(false), ...START);
     noToAll();
     pick(PREGNANT, "Prefer not to say");
     pick(INJURIES, "No");
@@ -173,7 +176,7 @@ describe("read back, then sent once", () => {
 
 describe("injuries and pain", () => {
   const start = async () => {
-    const sent = await open(has({}, "male"), done(false));
+    const sent = await open(has({}, "male"), done(false), ...START);
     noToAll();
     pick(INJURIES, "Yes");
     return sent;
@@ -307,13 +310,13 @@ describe("a save that fails", () => {
     return sent;
   };
   test("no answer: the same again, and already finished shows what was stored", async () => {
-    const sent = await ready("down", [409, { detail: "onboarding is finished: make changes in chat" }], done(true));
+    const sent = await ready("down", [409, { detail: "onboarding is finished: make changes in chat" }], done(true), ...WAITS);
     press("Finish");
     expect((await screen.findByRole("alert")).textContent).toContain("can't tell whether this was saved");
     press("Finish");
     await screen.findByText(FINISHED);
     expect(sent()[1]).toEqual(sent()[0]);
-    expect(screen.getByText("Waiting for a doctor's OK")).toBeTruthy();
+    expect(await screen.findByText("Waiting for a doctor's OK")).toBeTruthy();
   });
   test("while it is sent nothing else can be tapped", async () => {
     await ready([500, {}]);

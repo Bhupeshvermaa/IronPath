@@ -6,14 +6,14 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 ## Resume here (updated 28 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for onboarding stage 6 (your starting point and starting the plan) in `/setup` (the agreed order is under Next Up) and wait for my "Build it" before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for onboarding slice 6b (Adjust: the user's own calorie, protein and fat figures before starting) in `/setup` (the agreed order is under Next Up) and wait for my "Build it" before writing any code.
 
-**Where we stopped.** All five onboarding steps are built in the frontend; the last is health, read back before it is sent, because it closes all five. Starting a plan is not in the app yet. 1190 frontend tests (28 Dec); types and build are clean. No backend change: its last full run was 3408 tests on 27 Dec.
-Dev database on migration 0031, prompt 1.26, rules 1.57.0. Next: onboarding stage 6, then Coach slice 2 (Next Up). Step 6b-2, the dumbbell and machine loaders, waits for Chiranjeet's sign-off, and so does the Proposed look. The personalized plan flow is parked under Later.
+**Where we stopped.** All five onboarding steps are built in the frontend; the last is health, read back before it is sent, because it closes all five. After them the starting point shows the estimates, suggested targets and training week, and starts the plan. 1245 frontend tests (28 Dec); types and build are clean. No backend change: its last full run was 3408 tests on 27 Dec.
+Dev database on migration 0031, prompt 1.26, rules 1.57.0. Next: slice 6b (adjust the targets), holding back Food and Coach, then Coach slice 2 (Next Up). Step 6b-2, the dumbbell and machine loaders, waits for Chiranjeet's sign-off, and so does the Proposed look. The personalized plan flow is parked under Later.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
-**Uncommitted changes:** none. The design zip in `docs/` stays out of git. Committed: slices 4b, 4c, 4d, 4d-2, 4e-1, 4e-2, Coach slice 1, sign-up slice 1, onboarding stages 1 to 5 with supplements, height in feet and inches, and steps 1 to 6b-1 and the tab bar of the brand switch, on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
+**Uncommitted changes:** none. The design zip in `docs/` stays out of git. Committed: slices 4b, 4c, 4d, 4d-2, 4e-1, 4e-2, Coach slice 1, sign-up slice 1, onboarding stages 1 to 5 with supplements, stage 6a (starting point and Start), height in feet and inches, and steps 1 to 6b-1 and the tab bar of the brand switch, on local `main`; you push yourself (`git status -sb` shows what is not on GitHub yet). Nothing is stashed. The Groq, provider chain and `/llm` work (rules 1.54.0) is parked
 on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still gives older frontend counts, so take `main`'s when it is merged.
 
 **Files of the tab bar**
@@ -25,7 +25,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
 - `/Users/bhupesh/Downloads/ironpath/backend/app/api/routes.py`: `GET /dashboard`, `_readiness_card`, `_coach_note`. The note's words: `/Users/bhupesh/Downloads/ironpath/backend/app/domain/coach_note.py`. Tests: `/Users/bhupesh/Downloads/ironpath/backend/tests/test_coach_note.py`.
 
 **Files of setting up the plan**
-- `/Users/bhupesh/Downloads/ironpath/frontend/app/setup/page.tsx`: the page and saving. `/Users/bhupesh/Downloads/ironpath/frontend/components/GoalForm.tsx`, with `BodyStageForm.tsx`, `TrainingStageForm.tsx` and `FoodStageForm.tsx` (with `SupplementFields.tsx`) and `HealthStageForm.tsx` (with `InjuryFields.tsx`) beside it: the forms. `/Users/bhupesh/Downloads/ironpath/frontend/lib/setup.ts`: the words. Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/setup.test.tsx`, `setupHeight.test.tsx`, `setupTraining.test.tsx`, `setupFood.test.tsx`, `setupSupplements.test.tsx`, `setupHealth.test.tsx`.
+- `/Users/bhupesh/Downloads/ironpath/frontend/app/setup/page.tsx`: the page and saving. `/Users/bhupesh/Downloads/ironpath/frontend/components/GoalForm.tsx`, with `BodyStageForm.tsx`, `TrainingStageForm.tsx` and `FoodStageForm.tsx` (with `SupplementFields.tsx`) and `HealthStageForm.tsx` (with `InjuryFields.tsx`) beside it: the forms. `StartingPoint.tsx`, `ActivityForm.tsx` and `PlanWeek.tsx` there, with `/Users/bhupesh/Downloads/ironpath/frontend/lib/plan.ts`: the starting point. `/Users/bhupesh/Downloads/ironpath/frontend/lib/setup.ts`: the words. Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/setup.test.tsx`, `setupHeight.test.tsx`, `setupTraining.test.tsx`, `setupFood.test.tsx`, `setupSupplements.test.tsx`, `setupHealth.test.tsx`, `startingPoint.test.tsx`.
 
 **Files of sign-up**
 - `/Users/bhupesh/Downloads/ironpath/frontend/app/signin/page.tsx`: email, code, and what follows. `/Users/bhupesh/Downloads/ironpath/frontend/components/SignUpForm.tsx`. Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/signup.test.tsx`.
@@ -75,7 +75,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Frontend (not running when we stopped), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
   First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
-- Frontend checks, from `frontend/`: `npm test` (expect 1190), `npm run typecheck`, `npm run build`.
+- Frontend checks, from `frontend/`: `npm test` (expect 1245), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
   TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3408) and `.venv/bin/python -m pyflakes app tests`.
@@ -468,6 +468,9 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
   live in the browser at phone width: a session with kg, two dumbbells, lb, a slab and a plank, opened by keyboard, and no targets on a tired day. No chat message was sent.
 - Slice 4c, pain on a set and swaps (24 Dec; you approved: scores from 1, swaps for pain only, a swap needs a signal, neutral style for the pain questions). Checked: 34 new frontend and 4 new backend tests; 49 deliberate breaks, all caught in the end (3 needed stronger tests, 1 was a needless argument, removed);
   live at phone width with a made-up user: a swap, 9/10 pain with the signal cut, the stop message on both pages, the hold after reconnecting, and an edit with still one hold. No chat message. Not done live: a refused swap, and 4 to 8 pain on a set. Found on the way: the stop message was above the screen, so it now takes the focus.
+- Onboarding stage 6a, your starting point (28 Dec; you approved the plan and its three choices: the steps question asked as optional, exact figures with "≈", stay on the page after Start with a link to Today). Frontend only, no package. From the canvas's "Your starting point", without its step target and its "3 weeks" line; days open to show their exercises.
+  55 new tests (`startingPoint.test.tsx`). 114 deliberate breaks: 104 caught at first; six test gaps closed (one was supportive mode beginning while the questions are open) and four pieces of code that did nothing removed. Live in a throwaway Chrome on the built app with eight made-up people: the whole way with a lost answer on Start (started once), a health yes, a pregnancy and a medicine after a doctor's OK, no safe exercises, a pause,
+  supportive mode (no figure at any point, the plan started alone), and a pain told between seeing and starting (nothing started, squats and lunges left out of the new week). The same answers again wrote nothing. At 320, 375 and 1280 px nothing under 44 px and no sideways scrolling. No model call. The cleared, supportive and no-safe states were set in the database, not through chat. Not checked: Safari, a real phone.
 - Onboarding stage 5, your health (28 Dec; you approved the plan and its three choices: our own plain wording instead of the PAR-Q+ text, movements asked as optional, no photo or analytics consent until those features exist). Frontend only, no package. Not on the canvas: the page's own tiles, boxes and buttons.
   38 new tests (`setupHealth.test.tsx`), 67 deliberate breaks: 66 caught, after two test gaps were closed ("No" after adding an injury; step 5 hidden while food is changed); the last removes a guard and still ends in "Try again". Live in a throwaway Chrome on the built app with four made-up people: all no (by keyboard, with a lost answer: finished, nothing new stored), a yes, a pregnancy, a knee and a lower back.
   The database was compared each time; the server's plan state is `clearance_pending` for the yes and the pregnancy, and Today says "Waiting for a doctor's OK". A date in 2031 refused with nothing stored. At 320, 375 and 1280 px nothing under 44 px, no sideways scrolling, no request to another site, no model call.
@@ -683,7 +686,7 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
 
 ## Next Up
 **Agreed order after the tab bar (27 Dec; follow it without planning it again, each slice on your go):**
-1. **Onboarding:** stage 3, height in feet and inches, stage 4 with supplements and stage 5 are built (28 Dec). Next stage 6 in `/setup`, in the branded look, on the fixed-rules backend that exists; and Food and Coach held back until stages 4 and 5 are done.
+1. **Onboarding:** stage 3, height in feet and inches, stage 4 with supplements stage 5 and stage 6a (starting point and Start) are built (28 Dec). Next slice 6b: the Adjust button (`POST /plan/targets/adjust` exists). Then Food and Coach held back until stages 4 and 5 are done.
    To settle in that plan: Coach is where a user says a doctor has checked them, so holding it back must never leave someone on a safety hold with no way to have it lifted.
 2. **Coach slice 2:** older messages, the "Based on" drawer, and calorie figures hidden in supportive mode.
 
@@ -874,6 +877,8 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
 - † Stage 1 in supportive mode (before real testers join): `/setup` still offers "Lose fat" and "Smaller waist" to someone already in supportive mode, and the server accepts them (no calorie figures are given). Decided 27 Dec: left as it is until the expert review.
 - A health "yes" tapped by mistake can't be corrected after Finish: only a confirmed doctor's clearance ends the wait. The check page lowers the risk; a real correction needs backend work. A pregnancy can't be ended either.
 - Today's note for a pending clearance says "Your plan comes after that", also in pregnancy, where there is no plan afterwards. The words are the server's.
+- † Stage 6 in the app: what each activity level means (`ACTIVE` in `frontend/lib/plan.ts`), for the dietitian.
+- Once started, the plan and targets can't be changed in the app yet (both POST routes answer `plan_started`).
 - † Stage 5 in the app: our wording of the seven questions, the movements in everyday words, the pain texts and "call 112" need the expert review (`QUESTIONS`, `MOVES`, `SEVERE` in `frontend/lib/setup.ts`).
 - † Stage 5: the pain cut-off (9/10), the PAR-Q+ → constraint mapping, rule 20 and the CLEARANCE_PENDING wording.
 - No upper-limit table for supplements (spec §1B "never exceed an established upper limit", †): the coach is told

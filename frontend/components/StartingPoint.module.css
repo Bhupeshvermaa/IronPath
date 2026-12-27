@@ -1,0 +1,32 @@
+/* The starting point (canvas "Your starting point", 23 Dec 2026), without its step target. */
+.step { display: grid; gap: 20px; }
+.step > h2 { font-size: 1.375rem; }
+.muted { color: var(--muted); font-size: 0.9375rem; }
+.wrong { font-weight: 700; }
+.estimates { display: grid; gap: 14px; }
+.estimate { display: grid; gap: 6px; }
+.row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; }
+.big { font-size: 1.375rem; font-weight: 700; }
+.big small { font-size: 1rem; font-weight: 400; }
+.bar { position: relative; height: 12px; border-radius: 4px; background: var(--line); }
+.bar i { position: absolute; top: 0; height: 12px; }
+.bar .band { border-radius: 4px; background: var(--band); }
+.bar .mark { width: 4px; margin-left: -2px; background: var(--link); }
+/* Edge to edge on a phone, as wide as the page's column on a larger screen */
+.targets { display: grid; gap: 14px; margin: 0 -20px; padding: 16px 20px 18px; border-top: 3px solid var(--coach-card); background: var(--surface); }
+.head { display: flex; align-items: center; gap: 10px; }
+.head h3 { font-size: 1rem; }
+.kcal { font-size: 2.375rem; font-weight: 800; font-stretch: 118%; line-height: 1; }
+.kcal small { font-size: 1.125rem; font-weight: 600; font-stretch: 100%; }
+.macros { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.macros li { display: grid; }
+.macros strong { font-size: 1.5rem; line-height: 1.15; }
+.week { display: grid; gap: 10px; }
+.week .head h3 { font-size: 1.125rem; }
+.week details { border-bottom: 1px solid var(--divider); }
+.week summary { display: flex; align-items: center; gap: 14px; min-height: 44px; padding: 8px 0; cursor: pointer; }
+.week summary::after { content: ""; flex: none; width: 8px; height: 8px; margin: 0 4px 0 auto; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.week details[open] summary::after { transform: rotate(-135deg); }
+.day { flex: none; width: 84px; color: var(--muted); }
+.week ul { list-style: none; display: grid; gap: 10px; padding: 4px 0 14px; }
+.start { min-height: 52px; font-size: 1.125rem; }

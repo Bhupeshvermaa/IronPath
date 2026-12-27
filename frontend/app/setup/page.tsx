@@ -3,13 +3,12 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { BodyStageForm } from "../../components/BodyStageForm";
-import { DoctorLink } from "../../components/DoctorLink";
 import { FoodStageForm } from "../../components/FoodStageForm";
 import { GoalForm } from "../../components/GoalForm";
 import { HealthStageForm } from "../../components/HealthStageForm";
 import { Shell } from "../../components/Shell";
+import { StartingPoint } from "../../components/StartingPoint";
 import { TrainingStageForm } from "../../components/TrainingStageForm";
-import { BLOCKED } from "../../components/TodayCard";
 import { UpdateNeeded } from "../../components/UpdateNeeded";
 import card from "../../components/card.module.css";
 import { ApiError, profile, saveBodyStage, saveFood, saveGoal, saveHealth, saveTraining } from "../../lib/api";
@@ -18,7 +17,7 @@ import { type Body, BUDGETS, COOKS, dateWords, dayWords, DIETS, EXPERIENCE, type
 import { useServer } from "../../lib/useServer";
 import css from "./page.module.css";
 
-/** Setting up the plan, one step at a time (spec §3 Screen 1). Starting the plan itself is not here yet. */
+/** Setting up the plan, one step at a time (spec §3 Screen 1). After the last one: the starting point, and starting the plan. */
 export default function SetupPage() {
   const page = useServer(profile, { once: true });
   const { data } = page;
@@ -79,14 +78,7 @@ function Steps({ first, ended, reload }: { first: Profile; ended: (e: unknown, t
     return (
       <div className={css.step}>
         <p role="status">You&apos;ve answered all {of} steps. The coach can change your goal now.</p>
-        {now.health?.needs_doctor_clearance ? (
-          <section className={card.card} aria-label="Before you train">
-            <h2>Before you train</h2>
-            <p className={card.main}>{BLOCKED.clearance_pending}</p>
-            <p className={card.line}>Because of your health answers, please see a doctor before you start training.</p>
-            <DoctorLink />
-          </section>
-        ) : <p>Starting your plan isn&apos;t in the app yet.</p>}
+        <StartingPoint />
         {goal && <SavedGoal goal={goal} />}
         <Link className={card.open} href="/coach">Open the coach</Link>
       </div>

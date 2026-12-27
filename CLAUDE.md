@@ -359,8 +359,12 @@ guarantees.
 - **A supplement is kept as the label says it, and never commented on** (decided 28 Dec; `SupplementFields`, `addSupplement` in `lib/setup.ts`, step 4). The dose is for each time taken, never rounded; "60,000" is read, "1,5" is asked about. The label name is optional: left empty, what it is becomes the name, and the name is the server's key (one of each).
   The server keeps what it is in lower case, so a change opens with the name as typed. One not finished stops the save. Units and "how often" are compared with `SupplementIn` by a test: change both together. Names told in chat are read-only, and never listed in supportive mode (one could be a diet pill). "None" is never said: the server can't tell it from not answered. A row in `setupSupplements.test.tsx` for every change.
 - **Step 5 is read back before it is sent, because it closes all five steps** (decided 28 Dec; `HealthStageForm`, `InjuryFields`, onboarding stage 5). Every health question is asked for by name; what a yes means is said once, at the top, to everyone, and nothing reacts to an answer. Nothing of it is kept on the device. Pregnancy is asked unless step 2 says Male.
-  Pain of 9 or 10 can't be added: the text sends the user to the coach. An empty movement list is said as the server reads it: the whole area is left out, except for pain under 4/10, which changes nothing. "Already finished" loads what was stored. The result comes from `needs_doctor_clearance`, never from the answers typed, and never promises a plan (in pregnancy there is none).
+  Pain of 9 or 10 can't be added: the text sends the user to the coach. An empty movement list is said as the server reads it: the whole area is left out, except for pain under 4/10, which changes nothing. "Already finished" loads what was stored. What comes next is the server's starting point (the entry below), never worked out from the answers typed, and never promises a plan after a doctor's OK (in pregnancy there is none).
   † The questions are our own words, not the PAR-Q+ text. Questions, body parts, movements and limits are compared with the backend by tests: change both together. No photo or analytics consent is asked until those features exist. A row in `setupHealth.test.tsx` for every change.
+- **The starting point shows and starts only what the server says is current** (decided 28 Dec; `StartingPoint`, `ActivityForm`, `PlanWeek`, `lib/plan.ts`, onboarding stage 6, slice 6a). In `/setup` once all five steps are done. It asks how active the day is and, optional, the usual steps (the user's own answer, never a target); left empty takes an earlier answer back.
+  Supportive mode is checked before any figure: no question, no figure, the week can start alone. Out of date: no figures, only the questions again. A pause or pregnancy shows no week and no Start. Start sends the ids on screen, and after every send both answers are loaded again; a lost answer may be sent again. An error stands beside the button it belongs to (`at`).
+  While a doctor's OK is awaited our own words stand there, because the server's note promises a plan and in pregnancy there is none. Figures are the server's, exact with "≈"; only the bars are placed here. Not drawn from the canvas: the step target and "after 3 weeks of your own logs". † What each activity level means (`ACTIVE`) is for the dietitian.
+  `ACTIVE`, `MISSING` and the states are compared with the backend by a test. Adjusting the targets is slice 6b. A row in `startingPoint.test.tsx` for every change.
 - **One look, from the spec** (27 Dec; `frontend/app/globals.css`, `Provenance.tsx`, step 1 of the brand switch; still Proposed until Chiranjeet signs off). Every colour is a token there, copied from `docs/ui-spec-canvas-2026-12-23.md`; a missing size or colour is asked for, never invented. No shadows. Everyday pages are always light; pages under `app/workout/`
   are always dark (`.night`, in `app/workout/layout.tsx`), whatever the device says. Sindoor (`--stop`) is for a stop or a hold only: a form mistake is bold text. A target has the "Coach" tag, an estimate a dotted line with its ≈, a logged amount bold. Anek Latin is served from `app/fonts/` (the second file is only the ≈); its settings in `app/layout.tsx`
   must be literals, and every page names both files, so `sw.js` keeps them. A row in `look.test.tsx` for every change.
@@ -436,7 +440,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 1190), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 1245), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)
@@ -485,7 +489,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (onboarding stage 6: starting a plan; in chat: older messages, edit and undo of saved facts, answering recommendations, "based on"), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (onboarding stage 6: adjusting the targets; in chat: older messages, edit and undo of saved facts, answering recommendations, "based on"), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until

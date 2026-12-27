@@ -138,3 +138,25 @@ export function server(given: Record<string, unknown>) {
   vi.stubGlobal("fetch", spy);
   return spy;
 }
+
+/** The starting point as the dev server sent it for a made-up person, 28 Dec 2026. */
+export const assessment = (over: object = {}) => ({
+  state: "ready", started_on: null, notes: [], based_on: [], inputs: { occupation_activity: { value: "sedentary", kind: "FACT", ref: "o" }, avg_steps: null },
+  estimates: { bmr: { value: { value: 1444, low: 1299, high: 1588, unit: "kcal/day", method: "mifflin_st_jeor" }, kind: "EST", ref: "b" }, tdee: { value: { value: 1841, low: 1565, high: 2117, unit: "kcal/day", method: "tdee_formula" }, kind: "EST", ref: "t" } },
+  targets: { value: { kcal: 1850, protein_g: 85, fat_g: 50, carbs_g: 265, floor_applied: false, status: "proposed", suggested: null, rationale: "Based on your estimated daily energy use of about 1841 kcal (between 1565 and 2117) and your goal. Protein is 1.4 g per kg of 60 kg." }, kind: "REC", ref: "targets-1" },
+  ...over,
+});
+export const NO_FIGURES = { estimates: { bmr: null, tdee: null }, targets: null };
+const inWeek = (name: string, over: object = {}) => ({ exercise_id: name, name, sets: 3, rep_low: 10, rep_high: 15, target_seconds: null, per_side: false, target_rir: 3, rest_seconds: 60, load_kg: null, substitutes: [], ...over });
+export const training = (over: object = {}) => ({
+  state: "ready", started_on: null, left_out: [], notes: [], based_on: [],
+  plan: { kind: "REC", ref: "plan-1", value: { status: "proposed", split_type: "full_body", weekly_sets: {}, rationale: "Full body, 3 days a week, up to 38 minutes a session. Built from your goal, experience, time, equipment and any pain you told us about.",
+    sessions: [
+      { id: "s1", day_of_week: 1, name: "Full body A", est_minutes: 35, exercises: [inWeek("Goblet squat"), inWeek("Side plank", { sets: 2, rep_low: null, rep_high: null, target_seconds: 30, per_side: true })] },
+      { id: "s2", day_of_week: 3, name: "Full body B", est_minutes: 38, exercises: [inWeek("Dead bug", { sets: 1, rep_low: 8, rep_high: 8, per_side: true })] },
+      { id: "s3", day_of_week: 7, name: "Full body C", est_minutes: 31, exercises: [inWeek("Leg press (weight stack)")] },
+    ] } },
+  ...over,
+});
+/** A state with no week in it. */
+export const noWeek = (state: string, over: object = {}) => training({ state, plan: null, ...over });

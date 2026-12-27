@@ -1,5 +1,6 @@
 // The only file that talks to the API. The browser calls it directly, so health data never passes the Next.js server.
 import { heardOfPause } from "./copy";
+import type { Assessment, PlanAnswers, Start, Training } from "./plan";
 import type { Session } from "./session";
 import type { BodyAnswers, FoodAnswers, HealthAnswers, Goal, Profile, TrainingAnswers } from "./setup";
 import type { Answers, BodyDay, BodyRequest, Card, CopiedMeal, CopyRequest, Dashboard, Day, Existing, Finished, FoodSearch, LoggedCardio, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest, SwapOption, Workout } from "./types";
@@ -9,10 +10,11 @@ const TIMEOUT_MS = 15_000;
 
 /** status 0: no answer (offline, server down, or an unexpected 500, which the browser reports as a CORS error).
  *  code: the server's own word for a refusal, such as "replaces_gone". It is never shown.
+ *  missing: the facts the server says a plan lacks.
  *  copiedFrom, texts: the day and the user's own words that a refused copy names. existing: the entry already logged. */
 export class ApiError extends Error {
   constructor(readonly status: number, readonly detail: string = "", readonly code: string = "",
-    readonly copiedFrom: string | null = null, readonly texts: string[] = [], readonly existing: Existing | null = null) {
+    readonly copiedFrom: string | null = null, readonly texts: string[] = [], readonly existing: Existing | null = null, readonly missing: string[] = []) {
     super(`API ${status}`);
   }
 }
@@ -44,10 +46,10 @@ async function call(method: string, path: string, { token, body }: { token?: str
   const data = res.status === 204 ? null : await res.json().catch(() => undefined);
   if (!res.ok) {
     const detail = (data as { detail?: unknown } | undefined)?.detail;
-    const { code, copied_from_date: from, texts, existing } = (detail ?? {}) as { code?: unknown; copied_from_date?: unknown; texts?: unknown; existing?: Existing };
+    const { code, copied_from_date: from, texts, existing, missing } = (detail ?? {}) as { code?: unknown; copied_from_date?: unknown; texts?: unknown; existing?: Existing; missing?: unknown };
     if (typeof code === "string" && PAUSES.includes(code)) heardOfPause(code);
     throw new ApiError(res.status, typeof detail === "string" ? detail : "", typeof code === "string" ? code : "",
-      isDay(from) ? from : null, Array.isArray(texts) ? texts.filter((t) => typeof t === "string") : [], typeof existing?.id === "string" ? existing : null);
+      isDay(from) ? from : null, Array.isArray(texts) ? texts.filter((t) => typeof t === "string") : [], typeof existing?.id === "string" ? existing : null, words(missing) ? missing : []);
   }
   if (data === undefined) throw new ApiError(0);
   if (saysPaused(data)) heardOfPause();
@@ -238,6 +240,42 @@ export const saveHealth = async (token: string, answers: HealthAnswers) => readP
 export const saveFood = async (token: string, answers: FoodAnswers) => readProfile(await call("PATCH", "/profile", { token, body: { stage: "food", ...answers } }));
 /** Saves stage 3 as a whole, in the same way. For a gym the server takes the home equipment off the profile. */
 export const saveTraining = async (token: string, answers: TrainingAnswers) => readProfile(await call("PATCH", "/profile", { token, body: { stage: "training", ...answers } }));
+
+const isFigure = (x: unknown): x is number => Number.isFinite(x);
+const orNull = (x: unknown, ok: (v: unknown) => boolean) => x === null || ok(x);
+const isText = (x: unknown): x is string => typeof x === "string";
+/** An estimate or a target, null when the server shows none. */
+const isRated = (x: unknown, ok: (v: never) => boolean) => { const r = x as { value?: unknown; ref?: unknown } | null | undefined; return r === null || (isText(r?.ref) && Boolean(r.value) && ok(r.value as never)); };
+
+function readAssessment(x: unknown): Assessment {
+  const got = x as Partial<Assessment> | null;
+  const isEstimate = (v: Assessment["estimates"]["bmr"]) => isRated(v, (e: Record<string, unknown>) => [e.value, e.low, e.high].every(isFigure));
+  if (!isText(got?.state) || !words(got.notes) || !orNull(got.started_on, isDate) || !got.estimates || ![got.estimates.bmr, got.estimates.tdee].every(isEstimate)
+    || !orNull(got.inputs?.occupation_activity, (v) => isText((v as { value?: unknown } | undefined)?.value)) || !orNull(got.inputs?.avg_steps, (v) => isFigure((v as { value?: unknown } | undefined)?.value))
+    || !isRated(got.targets, (t: Record<string, unknown>) => isFigure(t.kcal) && [t.protein_g, t.carbs_g, t.fat_g].every((v) => orNull(v, isFigure)) && isText(t.rationale) && t.suggested !== undefined)) throw new UnreadableAnswer();
+  return got as Assessment;
+}
+
+function readTraining(x: unknown): Training {
+  const got = x as Partial<Training> | null;
+  const isExerciseOfPlan = (e: Record<string, unknown>) => [e.exercise_id, e.name].every(isText) && isFigure(e.sets) && typeof e.per_side === "boolean" && (isFigure(e.target_seconds) || (e.target_seconds === null && isFigure(e.rep_low) && isFigure(e.rep_high)));
+  const isSession = (s: Record<string, unknown>) => [s.id, s.name].every(isText) && [1, 2, 3, 4, 5, 6, 7].includes(s.day_of_week as number) && isFigure(s.est_minutes) && Array.isArray(s.exercises) && s.exercises.every(isExerciseOfPlan);
+  if (!isText(got?.state) || !words(got.notes) || !orNull(got.started_on, isDate) || !Array.isArray(got.left_out) || !got.left_out.every((l) => isText(l?.text))
+    || !isRated(got.plan, (p: Record<string, unknown>) => isText(p.rationale) && Array.isArray(p.sessions) && p.sessions.every(isSession))) throw new UnreadableAnswer();
+  if (PAUSES.includes(got.state)) heardOfPause(got.state); // the workout kept on this device may not know yet
+  return got as Training;
+}
+/** The starting point: estimates and targets, and the training week. */
+export async function startingPoint(token: string): Promise<Start> {
+  const [a, t] = await Promise.all([call("GET", "/plan/assessment", { token }), call("GET", "/plan/training", { token })]);
+  return { assessment: readAssessment(a), training: readTraining(t) };
+}
+/** Saves the answers and works the targets out. The same answers again write nothing. */
+export const workOut = (token: string, answers: PlanAnswers) => call("POST", "/plan/assessment", { token, body: answers });
+/** Makes the week from today's facts. The same facts again write nothing. */
+export const makeWeek = (token: string) => call("POST", "/plan/training", { token });
+/** Starts exactly the week and targets on screen, or nothing. The same call again starts nothing twice. */
+export const startPlan = (token: string, plan_id: string, targets_id: string | null) => call("POST", "/plan/start", { token, body: { plan_id, targets_id } });
 
 /** The profile's timezone: which day a meal belongs to is decided there. */
 export async function timezone(token: string): Promise<string> {
