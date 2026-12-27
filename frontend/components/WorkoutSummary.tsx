@@ -1,7 +1,7 @@
 import { cardioWords } from "../lib/cardio";
 import type { Finished } from "../lib/types";
-import css from "./card.module.css";
 import { CoachTag } from "./Provenance";
+import css from "./Training.module.css";
 
 const count = (n: number, one: string) => `${n.toLocaleString("en-IN", { maximumFractionDigits: 1 })} ${one}${n === 1 ? "" : "s"}`;
 
@@ -15,14 +15,14 @@ export function WorkoutSummary({ done }: { done: Finished }) {
     <section className={css.card} aria-label="Workout summary">
       <h2>Workout summary</h2>
       {r && <p className={css.main}>{[(r.sets > 0 || !r.cardio_minutes) && count(r.sets, "set"), r.cardio_minutes > 0 && `${count(r.cardio_minutes, "minute")} of cardio`].filter(Boolean).join(", ")}</p>}
-      {r && r.volume_kg > 0 && <p className={css.line}>{count(r.volume_kg, "kg").replace(/s$/, "")} lifted in total (weight times reps){slabs && ", without the sets marked in slabs"}</p>}
-      {typeof done.session_rpe === "number" && <p className={css.line}>Effort: {done.session_rpe} out of 10</p>}
-      {r?.words.map((w) => <p key={w} className={css.note}>{w}</p>)}
-      <ul className={css.list}>
+      {r && r.volume_kg > 0 && <p>{count(r.volume_kg, "kg").replace(/s$/, "")} lifted in total (weight times reps){slabs && ", without the sets marked in slabs"}</p>}
+      {typeof done.session_rpe === "number" && <p>Effort: {done.session_rpe} out of 10</p>}
+      {r?.words.map((w) => <p key={w} className={css.muted}>{w}</p>)}
+      <ul className={css.rows}>
         {rows.map(({ name, did, of, next }, i) => (
           <li key={i}>
             <p><strong>{name}</strong>: {of === null ? count(did, "set") : `${did} of ${count(of, "set")}`}</p>
-            {next && <p className={css.mark}>{next.decision === "swap" ? next.words.join(" ") : <><CoachTag /> {`Next time: ${next.text}`}</>}</p>}
+            {next && <p className={css.muted}>{next.decision === "swap" ? next.words.join(" ") : <><CoachTag /> {`Next time: ${next.text}`}</>}</p>}
           </li>
         ))}
         {done.cardio?.map((c) => <li key={c.id}>{cardioWords({ modality: c.modality, duration_min: c.duration_min, intensity: c.intensity })}</li>)}

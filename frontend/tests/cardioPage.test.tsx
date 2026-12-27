@@ -54,7 +54,9 @@ function cardio(minutes = "20", note = "") {
   tap(/^Add cardio/);
   pick("Walk");
   type("Minutes", minutes);
-  if (note) type("Note (optional)", note);
+  if (!note) return;
+  tap("Add a note to this cardio");
+  type("Note (optional)", note);
 }
 function hurts(score: string, region: string) {
   tap("Something hurt?");
@@ -72,7 +74,7 @@ describe("cardio outside a workout", () => {
     tap("Add cardio");
     pick("Walk");
     type("Minutes", "20");
-    tap("Save cardio");
+    tap("Save walk");
     await screen.findByText("Walk: 20 minutes");
     await clean();
     const { idempotency_key, ...body } = s.changes()[0].body;
@@ -115,10 +117,10 @@ describe("cardio outside a workout", () => {
     const s = await show(day({ state: "in_progress", open_session: { ...session(opened("Goblet squat", 0)), cardio: [] } }));
     s.keys.set("s1", "");
     expect(text()).toContain("Cardio logged here is kept apart from it.");
-    expect(link("Back to the workout")).toBe("/workout");
+    expect(link("Back")).toBe("/workout");
     s.offline = true;
     cardio();
-    tap("Save cardio");
+    tap("Save walk");
     await screen.findByText("Walk: 20 minutes");
     expect(read("u1").ops[0].sid).toBe(ALONE);
     reload(<WorkoutPage />);
@@ -147,11 +149,11 @@ describe("cardio outside a workout", () => {
     const s = await show();
     cardio();
     type("Started", `${shiftDay(DAY, -8)}T07:15`);
-    tap("Save cardio");
+    tap("Save walk");
     expect(screen.getByRole("alert").textContent).toContain("more than 7 days ago");
     expect(read("u1").ops).toEqual([]);
     type("Started", `${shiftDay(DAY, -6)}T07:15`);
-    tap("Save cardio");
+    tap("Save walk");
     await clean();
     expect(localAt(new Date(s.alone[0].started_at), TZ)).toEqual({ day: shiftDay(DAY, -6), time: "07:15" });
   });
@@ -172,14 +174,14 @@ describe("while training is paused", () => {
     tap("Add cardio you already did");
     pick("Walk");
     type("Minutes", "20");
-    tap("Save cardio");
+    tap("Save walk");
     await screen.findByText("Walk: 20 minutes");
     await clean();
   });
   test("the server's notice is kept over a reload until it is read, and the pause stays on the page", async () => {
     await show(day({ state: "on_hold", blocked: "on_hold" }));
     cardio();
-    tap("Save cardio");
+    tap("Save walk");
     await screen.findByText("Training is paused, says the server.");
     await clean();
     reload();
@@ -202,7 +204,7 @@ describe("pain", () => {
     s.offline = true;
     cardio();
     hurts("9", "knee");
-    tap("Save cardio");
+    tap("Save walk");
     const stop = await screen.findByRole("alert", { name: "Stop" });
     expect(document.activeElement).toBe(stop);
     expect(screen.getAllByRole("alert", { name: "Stop" })).toHaveLength(1);
@@ -222,7 +224,7 @@ describe("pain", () => {
     const s = await show();
     cardio();
     hurts("9", "knee");
-    tap("Save cardio");
+    tap("Save walk");
     await screen.findByText("Training is paused");
     await clean();
     expect(screen.getByRole("alert", { name: "Stop" })).toBeTruthy();
@@ -244,7 +246,7 @@ describe("pain", () => {
     await show();
     cardio();
     hurts("5", "knee");
-    tap("Save cardio");
+    tap("Save walk");
     await screen.findByText(/While it settles, says the server\./);
     expect(screen.queryByRole("alert", { name: "Stop" })).toBeNull();
   });
@@ -254,7 +256,7 @@ describe("notes", () => {
   test("a warning sign is kept until read; the same note with an edit says nothing again; a note can be taken off", async () => {
     const s = await show();
     cardio("20", "chest felt odd");
-    tap("Save cardio");
+    tap("Save walk");
     expect((await screen.findByRole("alert", { name: "Stop" })).textContent).toContain("Something in your note, says the server.");
     await clean();
     reload();
@@ -280,7 +282,7 @@ describe("notes", () => {
     await show();
     for (const n of [1, 2]) {
       cardio("20", `throw up ${n}`);
-      tap("Save cardio");
+      tap("Save walk");
       const said = await screen.findByRole("status", { name: "Support" });
       fireEvent.click(within(said).getByRole("button", { name: "OK" }));
       await clean();
@@ -295,12 +297,12 @@ describe("the queue", () => {
     const s = await show();
     s.refuse = (c) => (c.method === "PUT" ? [422, "bad_time"] : null);
     cardio();
-    tap("Save cardio");
+    tap("Save walk");
     const need = await box("Needs attention");
     expect(need.textContent).toContain("its start time is too long ago");
     expect(screen.queryByRole("link", { name: "See what needs attention" })).toBeNull();
     cardio("40");
-    tap("Save cardio");
+    tap("Save walk");
     expect(s.changes()).toHaveLength(1);
     s.refuse = null;
     tap("Check and send again");
@@ -312,7 +314,7 @@ describe("the queue", () => {
     const s = await show();
     s.loseNext = true;
     cardio();
-    tap("Save cardio");
+    tap("Save walk");
     await waitFor(() => expect(s.changes()).toHaveLength(1));
     online();
     await clean();
@@ -323,7 +325,7 @@ describe("the queue", () => {
     const s = await show();
     s.offline = true;
     cardio();
-    tap("Save cardio");
+    tap("Save walk");
     cleanup();
     stopSync();
     s.offline = false;
@@ -352,10 +354,10 @@ describe("the queue", () => {
     await show();
     cardio();
     const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
-    tap("Save cardio");
+    tap("Save walk");
     set.mockRestore();
     expect(screen.getAllByRole("alert").map((a) => a.textContent).join()).toContain("couldn't save");
-    expect(button("Save cardio")).toBeTruthy();
+    expect(button("Save walk")).toBeTruthy();
   });
   test("a delete this device can't store says so, and nothing changes", async () => {
     await show(day(), alone("a"));
@@ -375,7 +377,7 @@ describe("the queue", () => {
     await box("Today's session");
     s.offline = true;
     cardio();
-    tap("Save cardio");
+    tap("Save walk");
     s.offline = false;
     s.refuse = () => [503, "busy"]; // it stays waiting
     reload();

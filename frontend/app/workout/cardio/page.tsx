@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { Attention } from "../../../components/Attention";
 import { CardioList } from "../../../components/CardioList";
@@ -15,8 +14,8 @@ import type { LoggedCardio } from "../../../lib/types";
 import { usePageQueue } from "../../../lib/useQueue";
 import { useServer } from "../../../lib/useServer";
 import { readDay, savedDay, type WorkoutDay } from "../../../lib/workoutDay";
-import card from "../../../components/card.module.css";
-import css from "../../page.module.css";
+import css from "../../../components/Training.module.css";
+import { Wrong } from "../../../components/Wrong";
 
 const NOT_SAVED = "This device couldn't save that, so nothing changed. Your browser may be blocking storage, or it is full.";
 
@@ -27,7 +26,7 @@ export default function CardioPage() {
   const page = useServer(readDay, OFFLINE);
   const { data, unchecked, waiting } = page;
   return (
-    <Shell title="Cardio" day={data && (unchecked === null || localAt(new Date(), data.tz).day === data.today.local_date) ? data.today.local_date : undefined} here="/workout/cardio" page={page}>
+    <Shell title="Cardio" back="/workout" when={data && (unchecked === null || localAt(new Date(), data.tz).day === data.today.local_date) ? longDay(data.today.local_date) : undefined} here="/workout/cardio" page={page}>
       {data && <Week key={data.user} data={data} unchecked={unchecked} waiting={waiting} load={page.load} />}
     </Shell>
   );
@@ -64,22 +63,21 @@ function Week({ data, unchecked, waiting, load }: { data: WorkoutDay; unchecked:
   }
   const inWorkout = (c: ShownCardio) => Boolean(c.workout_session_id);
   const about = (c: ShownCardio) => (
-    <p className={card.mark}>
+    <p className={css.muted}>
       Started {clock(c.started_at, tz)}{inWorkout(c) ? ". Part of a workout" : c.capture_method && c.capture_method !== "form" ? ". Told in chat" : ""}
     </p>
   );
   return (
-    <div className={css.cards}>
+    <div className={css.page}>
       {unchecked && <Unchecked at={unchecked} tz={tz} waiting={waiting} goOn={true} />}
       {red && !queue.ops.some((o) => o.stop && o.state !== "sent") && <StopBox stop={{ text: rules.stop_text, number: rules.emergency_number }} />}
       <Attention user={user} queue={queue} rules={rules} view={view} tz={tz} />
       {blocked !== null && blocked !== "no_safe_exercises" && <TodayCard today={{ state: blocked, blocked, planned: null, notes: today.notes }} />}
       {view && <p>You have a workout open. Cardio logged here is kept apart from it. To add cardio to the workout, go back to it.</p>}
-      <p role="status" className={card.note}>{said}</p>
-      {error && <p role="alert">{error}</p>}
+      <p role="status" className={css.muted}>{said}</p>
+      {error && <Wrong alert>{error}</Wrong>}
       <CardioList user={user} sid={ALONE} entries={entries} days={days} about={about} fixed={inWorkout} queue={queue} rules={rules} blocked={paused} still={false} tz={tz} save={save} />
-      <p className={card.note}>{entries.length ? "This is your cardio of the last 7 days, with what you told the coach in chat." : "No cardio in the last 7 days."}</p>
-      <Link className={css.log} href="/workout">{view ? "Back to the workout" : "Back to today's session"}</Link>
+      <p className={css.muted}>{entries.length ? "This is your cardio of the last 7 days, with what you told the coach in chat." : "No cardio in the last 7 days."}</p>
     </div>
   );
 }

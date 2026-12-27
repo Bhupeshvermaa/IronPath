@@ -3,8 +3,9 @@
 import { type FormEvent, useId, useRef, useState } from "react";
 import { EMPTY, hands, isTimed, readSet, readWeight, type Typed } from "../lib/sets";
 import type { Lift, PainRules } from "../lib/types";
-import css from "./MealForm.module.css";
 import { PainFields } from "./PainFields";
+import css from "./Training.module.css";
+import { Wrong } from "./Wrong";
 
 const NOT_SAVED = "This device couldn't save it, so nothing was logged. Your browser may be blocking storage, or it is full.";
 const MARKS: Record<string, string> = { kg: "kg", lb: "lb", slab: "Numbered slabs" };
@@ -35,40 +36,42 @@ export function SetForm({ lift, rules, start, name, save, cancel }: {
   return (
     <form className={css.form} onSubmit={submit} noValidate aria-label={`${name}: ${lift.name}`}>
       {lift.load_mode !== null && (
-        <>
-          <fieldset className={css.slots}>
-            <legend>{lift.load_mode === "stack" ? "How is the stack marked?" : "Weight in"}</legend>
-            <div>
-              {(lift.load_mode === "stack" ? ["kg", "lb", "slab"] : ["kg", "lb"]).map((u) => (
-                <label key={u}><input type="radio" name={`${id}-unit`} checked={typed.unit === u} onChange={() => put({ unit: u, weight: "" })} />{MARKS[u]}</label>
-              ))}
-            </div>
-          </fieldset>
+        <fieldset className={css.choices}>
+          <legend>{lift.load_mode === "stack" ? "How is the stack marked?" : "Weight in"}</legend>
+          <div>
+            {(lift.load_mode === "stack" ? ["kg", "lb", "slab"] : ["kg", "lb"]).map((u) => (
+              <label key={u}><input type="radio" name={`${id}-unit`} checked={typed.unit === u} onChange={() => put({ unit: u, weight: "" })} />{MARKS[u]}</label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      <div className={css.cells}>
+        {lift.load_mode !== null && (
           <div className={css.field}>
             <label htmlFor={`${id}-weight`}>{slab ? "Slab number" : `${two ? "Weight in each hand" : lift.load_mode === "barbell" ? "Weight, bar included" : "Weight"}${typed.unit && ` (${typed.unit})`}`}</label>
             <input id={`${id}-weight`} ref={first} inputMode={slab ? "numeric" : "decimal"} autoComplete="off" value={typed.weight} onChange={(e) => put({ weight: e.target.value })} />
-            {typeof total !== "string" && <p className={css.hint}>{total.load} {total.load_unit} in total</p>}
           </div>
-        </>
-      )}
-      <div className={css.field}>
-        <label htmlFor={`${id}-count`}>{isTimed(lift) ? "Seconds" : "Reps"}{lift.per_side && " on each side"}</label>
-        <input id={`${id}-count`} ref={lift.load_mode === null ? first : undefined} inputMode="numeric" autoComplete="off" value={typed.count} onChange={(e) => put({ count: e.target.value })} />
-      </div>
-      {!isTimed(lift) && (
+        )}
         <div className={css.field}>
-          <label htmlFor={`${id}-rir`}>Reps left in you (optional)</label>
-          <select id={`${id}-rir`} className={css.pick} value={typed.rir} onChange={(e) => put({ rir: e.target.value })}>
-            <option value="">Not sure</option>
-            {[0, 1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n === 5 ? "5 or more" : n}</option>)}
-          </select>
+          <label htmlFor={`${id}-count`}>{isTimed(lift) ? "Seconds" : "Reps"}{lift.per_side && " on each side"}</label>
+          <input id={`${id}-count`} ref={lift.load_mode === null ? first : undefined} inputMode="numeric" autoComplete="off" value={typed.count} onChange={(e) => put({ count: e.target.value })} />
         </div>
-      )}
+        {!isTimed(lift) && (
+          <div className={css.field}>
+            <label htmlFor={`${id}-rir`}>Reps left in you (optional)</label>
+            <select id={`${id}-rir`} value={typed.rir} onChange={(e) => put({ rir: e.target.value })}>
+              <option value="">Not sure</option>
+              {[0, 1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n === 5 ? "5 or more" : n}</option>)}
+            </select>
+          </div>
+        )}
+      </div>
+      {typeof total !== "string" && <p className={css.muted}>{total.load} {total.load_unit} in total</p>}
       <label className={css.tick}><input type="checkbox" checked={typed.warmup} onChange={(e) => put({ warmup: e.target.checked })} />Warm-up set</label>
       <PainFields id={id} pain={typed.pain} rules={rules} had={start.pain !== null} put={(pain) => put({ pain })} />
-      {error && <p className={css.error} role="alert">{error}</p>}
+      {error && <Wrong alert>{error}</Wrong>}
       <div className={css.does}>
-        <button type="submit">{name}</button>
+        <button type="submit" className={css.go}>{name}</button>
         <button type="button" className="quiet" onClick={cancel}>Close</button>
       </div>
     </form>

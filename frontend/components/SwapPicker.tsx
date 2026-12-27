@@ -4,8 +4,8 @@ import { useState } from "react";
 import { ApiError, swapOptions } from "../lib/api";
 import { readSession } from "../lib/session";
 import type { SwapOption } from "../lib/types";
-import card from "./card.module.css";
-import css from "./MealForm.module.css";
+import css from "./Training.module.css";
+import { Wrong } from "./Wrong";
 
 const NO_SIGNAL = "The list needs a signal, because what is safe for you is checked each time. Try again when you have one.";
 
@@ -35,11 +35,11 @@ export function SwapPicker({ session, exercise, name, swap, ended, refused }: {
       setAsking(false);
     }
   }
-  if (options?.length === 0) return <p role="status" className={card.note}>Nothing else here is safe for you right now, so leave this one out today.</p>;
+  if (options?.length === 0) return <p role="status" className={css.muted}>Nothing else here is safe for you right now, so leave this one out today.</p>;
   if (options === null) {
     return (
-      <div className={css.field}>
-        {error && <p role="alert">{error}</p>}
+      <div className={css.form}>
+        {error && <Wrong alert>{error}</Wrong>}
         <div><button onClick={() => void ask()} disabled={asking} aria-label={`Swap ${name}`}>{asking ? "Loading…" : "Swap this exercise"}</button></div>
       </div>
     );
@@ -52,7 +52,7 @@ export function SwapPicker({ session, exercise, name, swap, ended, refused }: {
   }
   return (
     <div className={css.form}>
-      <fieldset className={css.slots}>
+      <fieldset className={css.choices}>
         <legend>Swap {name} for</legend>
         <div>
           {options.map((o) => (
@@ -60,9 +60,9 @@ export function SwapPicker({ session, exercise, name, swap, ended, refused }: {
           ))}
         </div>
       </fieldset>
-      {error && <p className={css.error} role="alert">{error}</p>}
+      {error && <Wrong alert>{error}</Wrong>}
       <div className={css.does}>
-        <button onClick={save}>Swap</button>
+        <button className={css.go} onClick={save}>Swap</button>
         <button className="quiet" onClick={() => { setOptions(null); setPicked(""); setError(null); }}>Close</button>
       </div>
     </div>

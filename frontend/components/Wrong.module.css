@@ -1,0 +1,4 @@
+.wrong { display: flex; align-items: flex-start; gap: 8px; font-weight: 700; }
+.bang { flex: none; }
+.wrong .bang { margin-top: 3px; }
+.bang path { stroke: var(--surface); }

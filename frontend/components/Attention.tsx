@@ -5,10 +5,11 @@ import { cardioAsLogged, cardioBody, cardioWords, typedCardio } from "../lib/car
 import { again, chain, deletes, drop, fix, type Op, type Queue, refusedOp, replaces, sync } from "../lib/queue";
 import { asLogged, nextIndex, setBody, type Shown, setWords, stopFor, typedFrom } from "../lib/sets";
 import type { PainRules } from "../lib/types";
-import card from "./card.module.css";
 import { CardioForm } from "./CardioForm";
 import { SetForm } from "./SetForm";
 import { BLOCKED } from "./TodayCard";
+import css from "./Training.module.css";
+import { Wrong } from "./Wrong";
 
 const GONE = ["session_closed", "session_unknown"];
 
@@ -81,11 +82,11 @@ export function Attention({ user, queue, rules, view, tz }: { user: string; queu
   }
   const inPlace = view?.session.exercises.find((e) => last.kind === "set" && e.id === last.body.session_exercise_id)?.sets ?? [];
   return (
-    <section className={`${card.card} ${card.ask}`} aria-label="Needs attention">
+    <section className={css.needs} aria-label="Needs attention">
       <h2>Needs attention</h2>
-      <p role="alert">{why(op)}</p>
-      {said.length > 0 && <ul className={card.list}>{said.map((s) => <li key={s.id}>{s.words}</li>)}</ul>}
-      {failed && <p role="alert">This device couldn&apos;t save that. Please try again.</p>}
+      <Wrong alert>{why(op)}</Wrong>
+      {said.length > 0 && <ul>{said.map((s) => <li key={s.id}>{s.words}</li>)}</ul>}
+      {failed && <Wrong alert>This device couldn&apos;t save that. Please try again.</Wrong>}
       {open === "edit" && editable ? (
         <SetForm key={op.id} lift={lift} rules={rules} start={typedFrom(asLogged(last), lift)} name="Send again" cancel={() => setOpen(null)}
           save={(set) => done(fix(user, op, setBody(set, op.body.session_exercise_id,
@@ -94,20 +95,20 @@ export function Attention({ user, queue, rules, view, tz }: { user: string; queu
         <CardioForm key={op.id} rules={rules} tz={tz} start={typedCardio(cardioAsLogged(last), tz)} old={cardioAsLogged(last)} name="Send again" cancel={() => setOpen(null)}
           save={(it) => done(fix(user, op, cardioBody(it, op.sid, op.body.replaces_id), stopFor(it.pain, rules)))} />
       ) : open === "remove" ? (
-        <div key="ask" className={card.does} role="group" aria-label="Remove from this device?">
+        <div key="ask" className={css.does} role="group" aria-label="Remove from this device?">
           <p>{whole ? `Remove this workout's changes from this device?${said.length ? " What is listed here will be lost." : ""}` : `Remove this ${op.kind === "note" ? "note" : op.kind === "cardio" ? "cardio" : "set"} from this device? It will be lost.`}{red && " The strong pain you told with it will be lost too, and won't pause your training here. Don't exercise until a doctor has checked it."}{noted && " Its note was never checked for warning signs. If it was about a symptom, ask a doctor before you exercise."}</p>
           <button key="keep" className="quiet" onClick={() => setOpen(null)}>Keep it</button>
           <button key="yes" onClick={() => done(drop(user, op, whole))}>Yes, remove</button>
         </div>
       ) : (
-        <div key="does" className={card.does}>
+        <div key="does" className={css.does}>
           {(editable || redo) && <button onClick={() => setOpen("edit")}>Check and send again</button>}
           {(op.kind === "start" || op.kind === "note" || deletes(op)) && !GONE.includes(op.code) && <button onClick={() => done(again(user, op))}>Try again</button>}
           {own || whole ? <button className="quiet" onClick={() => setOpen("remove")}>Remove</button>
             : <button className="quiet" onClick={() => done(drop(user, op))}>{op.kind === "delete" ? "Keep the set" : op.kind === "cardio_delete" ? "Keep the cardio" : "Go back to the workout"}</button>}
         </div>
       )}
-      {ids.size < queue.ops.filter((o) => o.state !== "sent").length && !whole && <p className={card.note}>Your later changes wait on this device until this is settled.</p>}
+      {ids.size < queue.ops.filter((o) => o.state !== "sent").length && !whole && <p className={css.muted}>Your later changes wait on this device until this is settled.</p>}
     </section>
   );
 }

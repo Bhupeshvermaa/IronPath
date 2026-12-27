@@ -15,9 +15,6 @@ main:has(.foot) { display: flex; flex-direction: column; min-height: 100dvh; pad
 .box { display: grid; gap: 12px; justify-items: start; padding: 14px 16px; border: 1.5px solid var(--control); border-radius: 16px; background: var(--surface); }
 .does { display: flex; flex-wrap: wrap; gap: 10px; }
 .note { color: var(--muted); font-size: 0.9375rem; }
-.wrong { display: flex; align-items: flex-start; gap: 8px; font-weight: 700; }
-.wrong svg { flex: none; margin-top: 3px; }
-.wrong path { stroke: var(--surface); }
 .foot { position: sticky; bottom: 0; z-index: 1; display: grid; gap: 10px; margin: auto -20px 0; padding: 10px 20px 14px; background: var(--page); }
 .write { display: flex; align-items: flex-end; gap: 10px; }
 /* One line that grows to five. A browser without field-sizing shows the three rows of the textarea itself. */

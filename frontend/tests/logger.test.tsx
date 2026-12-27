@@ -627,6 +627,9 @@ describe("signing out with changes waiting", () => {
     const s = await show(isOpen());
     s.offline = true;
     await log("Goblet squat", "20", "10");
+    cleanup();
+    stopSync();
+    render(<TodayPage />); // signing out is there, not on the training pages
     tap("Sign out");
     expect(text()).toContain("1 workout change is not sent yet. It stays on this device");
     tap("Stay signed in");

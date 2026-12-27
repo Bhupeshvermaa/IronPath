@@ -1,12 +1,13 @@
 "use client";
 
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import card from "../../components/card.module.css";
 import { ConfirmCard } from "../../components/ConfirmCard";
 import { DOCTOR_ENDS } from "../../components/DoctorLink";
 import { SafetyBanner } from "../../components/SafetyBanner";
 import { Shell } from "../../components/Shell";
 import { TodayCard } from "../../components/TodayCard";
+import { Wrong } from "../../components/Wrong";
 import { ApiError, confirmCard, dashboard, openCards, UnreadableAnswer } from "../../lib/api";
 import { converse, dropMessage, keepMessage, type Message, NoReply, waitingMessage } from "../../lib/chat";
 import { heardOfPause } from "../../lib/copy";
@@ -204,14 +205,6 @@ export default function CoachPage() {
     </Shell>
   );
 }
-
-/** What went wrong, in bold words with a mark of its own. Never red: that is for pain and stop only. */
-const Wrong = ({ alert = false, children }: { alert?: boolean; children: ReactNode }) => (
-  <p className={css.wrong} role={alert ? "alert" : undefined}>
-    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="currentColor" /><path d="M8 4v4.8M8 11.6v.2" strokeWidth="2" strokeLinecap="round" /></svg>
-    <span>{children}</span>
-  </p>
-);
 
 /** What was sent and what came back. Text only: a reply can never run as code. */
 function Turn({ text, reply }: { text: string; reply: Reply }) {

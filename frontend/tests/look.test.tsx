@@ -44,8 +44,8 @@ describe("one source for the look", () => {
     expect(rule(GLOBAL, "body")).toContain("var(--anek-more), var(--anek), system-ui"); // this order, or a device font draws the ≈
   });
   test("every control is at least 44px high", () => {
-    const rules = css.flatMap((f) => plain(f).split("}").map((r) => ({ at: `${f} ${r.split("{")[0].trim()}`, px: Number(/min-height:\s*(\d+)/.exec(r)?.[1] ?? NaN), small: /width: 18px/.test(r) })));
-    // Radio buttons and tick boxes are 18px, inside a label that is 44px or more
+    const rules = css.flatMap((f) => plain(f).split("}").map((r) => ({ at: `${f} ${r.split("{")[0].trim()}`, px: Number(/min-height:\s*(\d+)/.exec(r)?.[1] ?? NaN), small: /width: 18px|opacity: 0/.test(r) })));
+    // Radio buttons and tick boxes are 18px, or unseen and as large as their tile, inside a label that is 44px or more
     expect(rules.filter((r) => r.px < 44 && !r.small).map((r) => r.at)).toEqual([]);
     expect(rules.find((r) => r.at === `${GLOBAL} button, input`)?.px).toBe(48);
     expect(rules.filter((r) => r.px >= 44).length).toBeGreaterThan(15);

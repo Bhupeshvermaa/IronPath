@@ -361,6 +361,9 @@ guarantees.
   a tap makes the amount the user's own. Typing still works. In supportive mode nothing there speaks of totals or counting. Copying is not offered in the form, because a copy saves at once. `MealForm.module.css` is shared with the workout, body and goal forms: style the food rows in `MealRows.module.css`. A row in `mealLook.test.tsx` for every change.
 - **The Coach screen's look** (decided 27 Dec; `app/coach/page.module.css`, `ConfirmCard.module.css`, step 5 of the brand switch). The box to write in is sticky at the foot; `scroll-margin-bottom` keeps what is brought into view above it at its tallest, so raise it when the box grows. A mistake is bold with a "!" mark (`Wrong`), never red. A safety reply stays on Sindoor until the page is left, also after the hold is lifted.
   Never return a scroll call from an effect: in the newest Chrome `scrollIntoView()` gives a promise, and React then breaks the page. Edit, Undo, "Why this answer" and shortcuts are on the canvas but not built: draw none of them. A row in `coachLook.test.tsx` for every change.
+- **The training pages' look** (decided 27 Dec; `Training.module.css`, `CardioForm`, `WorkoutLogger`, `SyncMark`, `ActivityIcon`, `Wrong`, step 6a of the brand switch). Styles for `/workout` and `/workout/cardio` go in `Training.module.css`; `MealForm.module.css` and `card.module.css` are the light pages'. The cardio form presets nothing (the canvas draws Run, 30 and Moderate): − and + go by 5
+  from 1 to 600, and what is typed is saved as typed. A mistake in the closed details opens them. The save button names the activity, an edit says "Save change". The workout's footer sticks, and gives way to any open form, fieldset or `role="group"`, so it never covers "Save set": a new form there must be one of these. A radio covers its whole tile, unseen: keep its focus ring on the label.
+  White (`--segment`) is only for how hard something was. Plates, dumbbell and pin controls come in step 6b, with these plain inputs kept as the fallback. A row in `trainingLook.test.tsx` for every change.
 - **English only** (interface and replies, decided 19 Dec 2026; Hindi is dropped): users may write Hinglish, but S8 check 14 rejects a
   Hinglish or Hindi-script reply, because the other wording checks read English only.
 - **`load_kg` is the total weight in kg** in plans, sets and the engine: bar plus plates, both dumbbells
@@ -417,7 +420,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 916), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 952), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)

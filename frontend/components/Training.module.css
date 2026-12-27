@@ -1,0 +1,93 @@
+/* The training pages (canvas, 23 Dec 2026: Workout, Log cardio), always inside .night. MealForm.module.css and card.module.css are shared with the light pages. */
+.page { flex: 1; display: flex; flex-direction: column; gap: 14px; }
+main:has(.foot) { display: flex; flex-direction: column; min-height: 100dvh; padding-bottom: 0; }
+/* What is brought into view stops above a sticky footer. */
+.page :is(input, select, textarea, button, a, li, form), .ask { scroll-margin-bottom: 140px; }
+.muted { color: var(--muted); font-size: 0.9375rem; }
+.card { display: grid; gap: 12px; padding: 14px 16px; border-radius: 16px; background: var(--surface); }
+.card h2, .section h2 { font-size: 1.25rem; }
+.section { display: grid; gap: 12px; }
+.needs { display: grid; gap: 14px; padding: 14px 16px; border: 1.5px solid var(--control); border-radius: 16px; }
+.needs h2 { font-size: 1.25rem; }
+.needs ul { list-style: none; display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+.main { font-size: 1.25rem; font-weight: 700; overflow-wrap: anywhere; }
+
+/* Exercises and what is logged */
+.exercises, .rows { list-style: none; display: grid; gap: 14px; }
+.exercises > li { display: grid; gap: 6px; }
+.exercises h3 { font-size: 1.375rem; line-height: 1.15; overflow-wrap: anywhere; }
+.sets { display: grid; gap: 12px; margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+.rows { gap: 12px; }
+.rows > li { display: grid; gap: 6px; }
+.cardio > li { padding: 14px 16px; border-radius: 16px; background: var(--surface); }
+.said { font-weight: 700; overflow-wrap: anywhere; }
+.mark { display: flex; align-items: center; gap: 6px; font-size: 0.875rem; color: var(--muted); }
+.device { color: var(--ink); }
+.attention { color: var(--ink); font-weight: 700; }
+.day { display: grid; gap: 10px; }
+.day h3 { font-size: 1rem; }
+
+/* Forms */
+.form { display: grid; gap: 18px; min-width: 0; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.top p { font-size: 1.25rem; font-weight: 700; }
+.top button, .does button { min-height: 48px; }
+.does { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.does p { flex: 1 1 100%; }
+.does .go { flex: 1; min-height: 52px; font-size: 1.125rem; }
+.field { display: grid; gap: 4px; align-content: end; min-width: 0; }
+.field label { color: var(--muted); font-size: 0.875rem; }
+.field input, .field select { width: 100%; min-width: 0; min-height: 48px; padding: 0 10px; border: 1.5px solid var(--control); border-radius: 10px; background: var(--field); color: inherit; font: inherit; font-size: 1.125rem; font-weight: 700; }
+.field textarea { width: 100%; padding: 10px 14px; border: 1.5px solid var(--control); border-radius: 12px; background: var(--field); color: inherit; font: inherit; resize: vertical; }
+.cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px; }
+.cells input, .cells select { font-size: 1.25rem; text-align: center; }
+.tick { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.tick input { flex: none; width: 18px; min-height: 0; height: 18px; accent-color: var(--action); }
+.choices { border: 0; min-width: 0; }
+.choices legend { margin-bottom: 8px; font-weight: 700; }
+.choices legend span { color: var(--muted); font-weight: 400; }
+.choices > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px; }
+.choices label { position: relative; display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 4px 8px; border: 2px solid var(--control); border-radius: 12px; font-weight: 700; text-align: center; line-height: 1.15; cursor: pointer; }
+.choices label:has(input:checked) { border-color: var(--picked-line); background: var(--picked); color: var(--on-picked); }
+/* The radio itself covers its tile, unseen: it still takes the tap, the keyboard and the focus. */
+.choices input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; opacity: 0; cursor: pointer; }
+.choices label:has(input:focus-visible) { outline: 3px solid var(--ring); outline-offset: 2px; }
+.choices.three > div { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.choices.three label { padding: 4px 2px; font-size: 0.9375rem; }
+.choices.ten > div { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.choices.hard label:has(input:checked) { border-color: var(--segment); background: var(--segment); color: var(--on-segment); }
+.choices.tiles > div { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.choices.tiles label { flex-direction: column; gap: 4px; min-height: 74px; padding: 6px 2px; border-color: var(--field); background: var(--field); font-size: 0.875rem; line-height: 1.1; }
+.choices.tiles label:has(input:checked) { border-color: var(--action); background: var(--action); color: var(--on-action); }
+
+/* Minutes */
+.minutes { display: grid; gap: 12px; padding: 14px 16px; border-radius: 16px; background: var(--surface); }
+.stepper { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.stepper button { flex: none; width: 56px; min-height: 56px; padding: 0; border-color: var(--control); border-radius: 14px; background: var(--inset); color: var(--ink); font-size: 1.75rem; font-weight: 600; line-height: 1; }
+.stepper button:disabled { border: var(--off-border); background: var(--off); color: var(--off-ink); }
+.stepper div { flex: 1; min-width: 0; text-align: center; }
+.stepper input { min-height: 60px; padding: 0; border: 0; border-bottom: 1.5px solid var(--control); border-radius: 0; background: none; font-size: 3.5rem; font-weight: 800; font-stretch: 118%; line-height: 1; text-align: center; }
+.stepper label { color: var(--muted); text-transform: lowercase; }
+.quick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.quick button { min-height: 44px; padding: 0 4px; border-color: var(--control); background: none; color: var(--ink); }
+.quick button[aria-pressed="true"] { border-color: var(--action); }
+
+.details { display: grid; gap: 10px; }
+.details > button { display: flex; align-items: center; gap: 8px; justify-self: start; min-height: 44px; padding: 0; border: 0; background: none; color: var(--link); text-align: left; }
+.details > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pair { display: flex; flex-wrap: wrap; gap: 10px; }
+.pair button { flex: 1 1 120px; padding: 0 10px; }
+
+/* The cardio form's own footer, and the workout's. */
+.save, .foot { position: sticky; bottom: 0; z-index: 1; display: grid; gap: 10px; margin: 0 -20px; padding: 12px 20px 22px; border-top: 1px solid var(--line); background: var(--page); }
+.save button { min-height: 56px; border-radius: 14px; font-size: 1.1875rem; }
+.cardio .save { margin: 0 -16px -14px; padding: 12px 16px 14px; border-radius: 0 0 16px 16px; background: var(--surface); }
+.cardio .minutes { background: var(--page); }
+.needs .save { position: static; margin: 0; padding: 12px 0 0; }
+.foot { margin-top: auto; }
+.foot > div { display: flex; flex-wrap: wrap; gap: 10px; }
+.foot button { flex: 1 1 auto; min-height: 52px; padding: 0 8px; font-size: 1.0625rem; }
+.foot .quiet { font-size: 1rem; }
+/* It gives way to any open form or question, so it never covers "Save set" or stands under "Save run". */
+.page:has(form, fieldset, [role="group"]) .foot { position: static; }
+.ask { margin-bottom: 22px; }

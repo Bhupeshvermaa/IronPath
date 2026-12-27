@@ -36,7 +36,7 @@ test("a slab number starts its line like a sentence", async () => {
 
 test("it can be started, and nothing can be logged before that", async () => {
   await show(workout());
-  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Sign out", "Start workout"]);
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Start workout"]);
 });
 
 test("an exercise the pain rules out: swap it, and no target", async () => {

@@ -10,14 +10,15 @@ import { isKnown, TodayCard } from "../../components/TodayCard";
 import { Unchecked } from "../../components/Unchecked";
 import { WorkoutLogger } from "../../components/WorkoutLogger";
 import { WorkoutSummary } from "../../components/WorkoutSummary";
-import { localAt } from "../../lib/day";
+import { localAt, longDay } from "../../lib/day";
 import { add, ALONE, forgetFinished, type LocalSession, newKey, newOp, read as readQueue, sync } from "../../lib/queue";
 import { liftOf, painLevel, shown } from "../../lib/sets";
 import { usePageQueue } from "../../lib/useQueue";
 import { useServer } from "../../lib/useServer";
 import { readDay, savedDay, type WorkoutDay } from "../../lib/workoutDay";
-import card from "../../components/card.module.css";
-import css from "../page.module.css";
+import css from "../../components/Training.module.css";
+import { Wrong } from "../../components/Wrong";
+import shared from "../page.module.css";
 
 const OFFLINE = { saved: savedDay }; // the page works without signal
 
@@ -26,7 +27,7 @@ export default function WorkoutPage() {
   const page = useServer(readDay, OFFLINE);
   const { data, unchecked, waiting } = page;
   return (
-    <Shell title="Workout" day={data && (unchecked === null || localAt(new Date(), data.tz).day === data.today.local_date) ? data.today.local_date : undefined} here="/workout" page={page}>
+    <Shell title="Workout" back="/" when={data && (unchecked === null || localAt(new Date(), data.tz).day === data.today.local_date) ? longDay(data.today.local_date) : undefined} here="/workout" page={page}>
       {data && <Day key={data.user} data={data} unchecked={unchecked} waiting={waiting} load={page.load} ended={page.ended} />}
     </Shell>
   );
@@ -76,14 +77,15 @@ function Day({ data, unchecked, waiting, load, ended }: { data: WorkoutDay; unch
     ...today, planned: planned && { ref: "", name: planned.name, est_minutes: planned.est_minutes, exercise_count: planned.exercises.length },
   };
   const ready = known && !told && !view && !old && state === "ready";
+  const cardio = <Link className={shared.log} href="/workout/cardio">{view ? "Log cardio outside this workout" : "Log cardio"}</Link>;
   return (
-    <div className={css.cards}>
+    <div className={css.page}>
       {unchecked && <Unchecked at={unchecked} tz={tz} waiting={waiting} goOn={view !== null && !told && blocked === null} />}
       {paused && !queue.ops.some((o) => o.stop && o.state !== "sent") && <StopBox stop={{ text: rules.stop_text, number: rules.emergency_number }} />}
       <Attention user={user} queue={queue} rules={rules} view={view} tz={tz} />
       {(view || !old) && <TodayCard today={top} />}
-      {error && <p role="alert">{error}</p>}
-      {known && view && <WorkoutLogger key={view.session.id} user={user} view={view} queue={queue} rules={rules} blocked={blocked !== null || told !== undefined} targets={!old} tz={tz} ended={ended} load={load} />}
+      {error && <Wrong alert>{error}</Wrong>}
+      {known && view && <WorkoutLogger key={view.session.id} user={user} view={view} queue={queue} rules={rules} blocked={blocked !== null || told !== undefined} targets={!old} tz={tz} more={cardio} ended={ended} load={load} />}
       {ready && planned && (
         <>
           <button onClick={start}>Start workout</button>
@@ -91,8 +93,8 @@ function Day({ data, unchecked, waiting, load, ended }: { data: WorkoutDay; unch
         </>
       )}
       {summary && !view && <WorkoutSummary done={summary} />}
-      {summary && !view && state !== "ready" && <p className={card.note}>A finished workout can&apos;t be changed here.</p>}
-      <Link className={css.log} href="/workout/cardio">{view ? "Log cardio outside this workout" : "Log cardio"}</Link>
+      {summary && !view && state !== "ready" && <p className={css.muted}>A finished workout can&apos;t be changed here.</p>}
+      {!(known && view) && cardio}
     </div>
   );
 }

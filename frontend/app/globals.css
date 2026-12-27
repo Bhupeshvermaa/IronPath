@@ -6,6 +6,7 @@
   --line: #d3dde0; --divider: #c9d4d8; --control: #b9c6cc;
   --action: #2fbf8a; --on-action: #13233a; --link: #0a6b4b;
   --picked: #ffffff; --on-picked: #13233a; --picked-line: #13233a;
+  --segment: #ffffff; --on-segment: #13233a; /* how hard something was: white when chosen, on dark pages */
   --off: #f4f7f7; --off-border: 2px solid #d3dde0; --off-ink: #52637a; --soft: #52637a;
   --coach: #7a4e00; --coach-line: #8a5a00; --coach-card: #d79a1e;
   --guess-line: #52637a; --band: #7ccfb0; --assumed: #7a4e00; --assumed-line: #8a5a00;

@@ -87,8 +87,9 @@ describe("cardio in the workout", () => {
     pick("Easy"); // tapped again: cleared
     expect(checked()).toHaveLength(1);
     expect(screen.queryByLabelText(/^Incline \(/)).toBeNull();
+    tap("Distance or speed (optional)");
     type(/^Distance/, "2");
-    tap("Save cardio");
+    tap("Save walk");
     await synced();
     expect(s.changes()[0].path).toMatch(/^\/workouts\/cardio\/[0-9a-f-]{36}$/);
     const { idempotency_key, ...rest } = s.changes()[0].body;
@@ -121,7 +122,7 @@ describe("cardio in the workout", () => {
     s.offline = true;
     cardio();
     hurts("9", "knee");
-    tap("Save cardio");
+    tap("Save walk");
     const stop = await screen.findByRole("alert", { name: "Stop" });
     expect(stop.textContent).toContain("Stop this workout now, says the server.");
     expect(document.activeElement).toBe(stop);
@@ -141,13 +142,13 @@ describe("cardio in the workout", () => {
     s.offline = true;
     cardio();
     hurts("5", "knee");
-    tap("Save cardio");
+    tap("Save walk");
     await screen.findByText(/While it settles, says the server\. Which exercises to leave out is checked once this is sent/);
   });
   test("while training is paused: cardio already done can be added, and the server says why nothing changes", async () => {
     await show(isOpen({}, { blocked: "on_hold" }));
     cardio();
-    tap("Save cardio");
+    tap("Save walk");
     const said = await screen.findByText("Training is paused, says the server.");
     await synced();
     await screen.findByText("Walk: 20 minutes");
@@ -162,7 +163,7 @@ describe("cardio in the workout", () => {
     const s = await show(isOpen());
     s.refuse = (c) => (c.path.includes("cardio") ? [422, "bad_time"] : null);
     cardio();
-    tap("Save cardio");
+    tap("Save walk");
     const need = await box("Needs attention");
     expect(need.textContent).toContain("its start time is too long ago");
     expect(need.textContent).toContain("Walk: 20 minutes");
@@ -190,7 +191,7 @@ describe("cardio in the workout", () => {
     const s = await show(isOpen());
     s.offline = true;
     cardio();
-    tap("Save cardio");
+    tap("Save walk");
     note("felt odd");
     s.offline = false;
     s.today = { ...s.today, state: "done", open_session: null };
@@ -332,7 +333,7 @@ describe("the workout's note", () => {
     const need = await box("Needs attention");
     expect(need.textContent).toContain("Notes can't be saved right now.");
     cardio();
-    tap("Save cardio");
+    tap("Save walk");
     tap("Remove");
     tap("Yes, remove");
     await synced();
