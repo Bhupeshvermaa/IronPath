@@ -12,6 +12,7 @@ import re
 from typing import Any, Iterable, Mapping
 
 from . import allergens, eating, health, safety, supplements
+from . import foods
 from .diet import PATTERN_EXCLUDES, pattern_conflict, rule_foods
 from .nutrition_day import without_figures
 
@@ -51,6 +52,18 @@ def search(rows: Iterable[Mapping[str, Any]], q: str) -> list[Mapping[str, Any]]
             rank = 0 if said in names else 1 if any(n.startswith(said) for n in names) else 2
             found.append((rank, r))
     return [r for _, r in sorted(found, key=lambda x: x[0])]
+
+
+def named(rows: Iterable[Mapping[str, Any]], q: str) -> list[Mapping[str, Any]]:
+    """The foods of a whole meal typed at once ("2 roti boiled chicken and dal"), in the order they were typed. For when
+    search() finds nothing: it reads what was typed as one food."""
+    rows = list(rows)
+    known = {w for r in rows for a in r["aliases"] for w in _words(a)}
+    said = " ".join(w[:-1] if w not in known and w.endswith("s") and w[:-1] in known else w for w in _words(q))
+
+    def place(r: Mapping[str, Any]) -> int:
+        return min(m.start() for a in r["aliases"] if (m := re.search(rf"\b{re.escape(a.lower())}\b", said)))
+    return sorted(foods.named_in(said, rows), key=place)
 
 
 # ---------- diet notes ----------

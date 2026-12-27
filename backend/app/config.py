@@ -53,6 +53,13 @@ def environment_name(value: str | None = None) -> str:
     return (os.environ.get("IRONPATH_ENV", "") if value is None else value).strip().lower() or "development"
 
 
+def doctor_step() -> bool:
+    """Whether a yes on the health questions waits for a doctor's OK before training. Off for now in development (decided
+    28 Dec 2026); IRONPATH_DOCTOR_STEP=1 turns it on. Always on in every other environment, whatever that says. The yes is
+    stored either way, so it counts again the moment this is on. The one reader."""
+    return environment_name() != "development" or os.environ.get("IRONPATH_DOCTOR_STEP", "").strip() == "1"
+
+
 def cors_origins(raw: str | None = None, environment: str | None = None) -> tuple[str, ...]:
     """The web pages that may call this API from a browser: IRONPATH_CORS_ORIGINS, comma-separated. Not set: the local
     frontend in development, none anywhere else. app.auth.startup_problems refuses an unsafe list."""
@@ -132,7 +139,8 @@ class Settings:
     #         (1.54.0 is the parked Groq branch's.)
     # 1.56.0: a workout set edited with the same pain adds no second hold
     # 1.57.0: so does a cardio entry edited with the same pain
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.57.0"))
+    # 1.58.0: the doctor step (CLEARANCE_PENDING) can be off in development: config.doctor_step()
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.58.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))

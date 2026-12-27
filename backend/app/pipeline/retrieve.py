@@ -17,6 +17,7 @@ from uuid import UUID
 
 import asyncpg
 
+from ..config import doctor_step
 from ..domain import foods, health, meals, supplements
 from ..domain.diet import PATTERN_EXCLUDES, rule_foods
 from ..domain.energy import RULES as ENERGY_RULES
@@ -72,6 +73,8 @@ async def build_packet(conn: asyncpg.Connection, user_id: UUID, intents: list[st
     constraints = await conn.fetch(
             "SELECT id, constraint_type, body_region, provoking_movements, status, recorded_at "
             "FROM health_constraints WHERE user_id = $1 AND voided_at IS NULL AND status <> 'resolved'", user_id)
+    if not doctor_step():                                      # prompt rule 20 would hold back what S6 no longer does
+        constraints = [r for r in constraints if r["constraint_type"] != "parq_positive"]
     # a PAR-Q+ yes not yet cleared by a doctor: S6 adds no training or cardio (decide.CLEARANCE_REASON)
     pkt.guards["clearance_pending"] = any(r["constraint_type"] == "parq_positive" for r in constraints)
     pkt.guards["pregnant"] = any(r["constraint_type"] == "pregnancy" for r in constraints)     # S6: PREGNANCY_REVIEW

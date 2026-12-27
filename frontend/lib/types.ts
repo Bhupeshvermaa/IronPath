@@ -174,7 +174,7 @@ export type FoundFood = {
   start_with: { quantity: number; unit: string };
 };
 export type Limits = { max_grams: number; max_portions: number; max_count: number; max_items: number };
-export type FoodSearch = { foods: FoundFood[]; custom_units: string[]; limits: Limits };
+export type FoodSearch = { foods: FoundFood[]; several?: boolean; custom_units: string[]; limits: Limits };
 
 export type MealItem = { food_id?: string; name?: string; quantity?: number; unit?: string; assumed?: boolean };
 export type MealBody = {

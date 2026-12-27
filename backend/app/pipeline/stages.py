@@ -16,6 +16,7 @@ import asyncpg
 from pydantic import ValidationError
 
 from ..crypto import FieldCipher
+from ..config import doctor_step
 from ..domain import cardio, diet, eating, health, library, meals, progress, recovery, safety, training
 from ..domain.decide import DecideInputs, decide
 from ..domain.types import Decision, DomainDecision, Readiness
@@ -1028,7 +1029,7 @@ async def clearance_cards(conn: asyncpg.Connection, user_id: UUID, text: str, ex
     lift_hold_cards (safety.may_offer_lift; never on a red turn). Creating a card changes nothing: only
     apply_confirmation() resolves the parq_positive (0018 refuses any other way)."""
     mc = ex.medical_check if ex else None
-    if mc is None or mc.confidence < min_conf or not safety.may_offer_lift(
+    if not doctor_step() or mc is None or mc.confidence < min_conf or not safety.may_offer_lift(
             text, mc.span, mc.status, mc.subject, gate.level):
         return []
     rows = await conn.fetch(

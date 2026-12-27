@@ -26,7 +26,7 @@ const text = () => document.body.textContent ?? "";
 const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
 const press = (name: string | RegExp) => fireEvent.click(button(name));
 const amount = (name: string) => screen.getByLabelText(`Amount of ${name}`) as HTMLInputElement;
-const row = (name: string) => amount(name).closest("li")!;
+const row = (name: string) => screen.getByLabelText(`Unit for ${name}`).closest("li")!;
 const title = () => screen.getByRole("banner").textContent;
 const old = stored("m1", [{ id: "i1", name: "Paneer", food_id: "pan", quantity: 120, unit: "g", amount_is: "yours" }, { id: "i2", name: "Sabzi" }], { eaten_at: "2026-12-23T03:00:00+00:00" });
 
@@ -136,10 +136,28 @@ describe("a food's row", () => {
     await typeFood("Sabzi");
     expect(row("Sabzi").textContent).toContain("Your own food: not counted in totals");
     expect(row("Sabzi").textContent).toContain("The amount is optional. Choose a unit to add one.");
-    expect([button("Less Sabzi").disabled, button("More Sabzi").disabled]).toEqual([true, true]);
-    fireEvent.change(screen.getByLabelText("Unit for Sabzi"), { target: { value: "bowl" } });
+    expect(within(row("Sabzi")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Remove"]); // nothing that can't be used yet
+    expect(screen.queryByLabelText("Amount of Sabzi")).toBeNull();
+    const unit = (value: string) => fireEvent.change(screen.getByLabelText("Unit for Sabzi"), { target: { value } });
+    unit("bowl");
     press("More Sabzi");
     expect(amount("Sabzi").value).toBe("0.5");
+    unit("");
+    expect(screen.queryByLabelText("Amount of Sabzi")).toBeNull();
+    unit("bowl");
+    expect(amount("Sabzi").value).toBe(""); // taken back, not hidden
+  });
+  test("an amount takes digits only; a comma stays, to be asked about", async () => {
+    await open();
+    await pick("Paneer");
+    for (const [typed, kept] of [["i have to", "100"], ["15 g", "100"], ["12345678", "100"], ["1.5", "1.5"], ["1,5", "1,5"], ["", ""]]) {
+      fireEvent.change(amount("Paneer"), { target: { value: typed } });
+      expect(amount("Paneer").value).toBe(kept);
+    }
+    fireEvent.change(amount("Paneer"), { target: { value: "1,5" } });
+    choose("Lunch");
+    press("Log lunch");
+    expect(row("Paneer").textContent).toContain("Use a number, like 2 or 1.5.");
   });
 
   const it = (over: Partial<DraftItem>): DraftItem => ({ key: "k", food_id: "f", name: "x", sent_name: "x", quantity: "1", unit: "portion", assumed: true, portion: null, weight_is: null, ...over });
@@ -150,6 +168,71 @@ describe("a food's row", () => {
     ["no unit", { food_id: null, unit: "", quantity: "2" }, null, null], ["no number", { unit: "g", quantity: "lots" }, null, "25"], ["decimals", { unit: "cup", quantity: "0.7" }, "0.2", "1.2"],
   ])("steps: %s", (_, over, less, more) => {
     expect([stepped(it(over), -1, LIMITS), stepped(it(over), 1, LIMITS)]).toEqual([less, more]);
+  });
+});
+
+describe("finding foods", () => {
+  const find = (value: string) => fireEvent.change(screen.getByLabelText("Find a food"), { target: { value } });
+  const offered = () => within(screen.getByRole("list", { name: "Foods found" })).getAllByRole("button").map((b) => b.textContent);
+  const basket = () => within(screen.getByRole("list", { name: "Foods in this meal" })).getAllByRole("listitem").length;
+  const MEAL = "2 anda and moong dal";
+  const both = { "GET /nutrition/foods": (p: string) => (p.endsWith("q=") ? found(EGG, PANEER, DAL) : { ...found(EGG, DAL), several: true }) };
+  test("a whole meal typed at once: each food is tapped in turn, and the search ends with the last", async () => {
+    const spy = await open(both);
+    find(MEAL);
+    expect(await screen.findByText("Tap each food you ate.")).toBeTruthy();
+    expect(offered()).toEqual([EGG.name, "Moong dal"]);
+    press(EGG.name);
+    expect(offered()).toEqual(["Moong dal"]);
+    expect(screen.getByRole("status").textContent).toBe(`Added: ${EGG.name}.`);
+    expect(screen.getByRole("heading", { name: "In this meal (1)" })).toBeTruthy();
+    press("Moong dal");
+    expect((screen.getByLabelText("Find a food") as HTMLInputElement).value).toBe("");
+    expect(screen.queryByRole("list", { name: "Foods found" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "In this meal (2)" })).toBeTruthy();
+    press(`More ${EGG.name}`);
+    choose("Lunch");
+    press("Log lunch");
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(sent(spy)[0].items).toEqual([{ food_id: "egg", quantity: 2, unit: "portion" }, { food_id: "dal", quantity: 1, unit: "portion", assumed: true }]);
+  });
+  test("it can still be added as typed, which ends the search", async () => {
+    await open(both);
+    await typeFood(MEAL);
+    expect(row(MEAL).textContent).toContain("Your own food");
+    expect((screen.getByLabelText("Find a food") as HTMLInputElement).value).toBe("");
+  });
+  test("other words offer every food again", async () => {
+    await open(both);
+    find(MEAL);
+    await screen.findByText("Tap each food you ate.");
+    press(EGG.name);
+    find("2 anda with moong dal");
+    await waitFor(() => expect(offered()).toEqual([EGG.name, "Moong dal"]));
+    expect(screen.getByRole("status").textContent).toBe("Tap each food you ate."); // nothing of these is added yet
+    expect(screen.queryByRole("button", { name: "Show all foods" })).toBeNull();
+  });
+  test("the whole list opens on a tap, stays open for more, and closes", async () => {
+    await open();
+    expect(screen.queryByRole("list", { name: "Foods found" })).toBeNull();
+    press("Show all foods");
+    await waitFor(() => expect(offered()).toEqual([EGG.name, "Paneer", "Moong dal"]));
+    press("Paneer");
+    press("Paneer");
+    expect([offered().length, basket()]).toEqual([3, 2]);
+    expect(screen.getByRole("status").textContent).toBe("Added: Paneer.");
+    expect(screen.queryByRole("button", { name: /as typed/ })).toBeNull();
+    press("Close the list");
+    expect(screen.queryByRole("list", { name: "Foods found" })).toBeNull();
+    expect(button("Show all foods").getAttribute("aria-expanded")).toBe("false");
+  });
+  test("typing closes the whole list, and one food found ends the search as before", async () => {
+    await open();
+    press("Show all foods");
+    await waitFor(() => expect(offered()).toHaveLength(3));
+    await pick("Paneer");
+    expect(screen.queryByRole("list", { name: "Foods found" })).toBeNull();
+    expect(button("Show all foods")).toBeTruthy();
   });
 });
 
@@ -195,7 +278,7 @@ describe("the rest of the form", () => {
     expect(screen.getAllByRole("button").slice(-2).map((b) => b.textContent)).toEqual(["Save as a meal", "Log meal"]);
     choose("Dinner");
     press("Save as a meal");
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Save to saved meals", "Not now", "Log dinner"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Show all foods", "Save to saved meals", "Not now", "Log dinner"]);
     press("Not now");
     expect(button("Save as a meal")).toBeTruthy();
   });

@@ -43,6 +43,7 @@ def no_shell_model_config(monkeypatch):
                 "GOOGLE_API_KEY", "IRONPATH_LLM", "IRONPATH_ENV", "IRONPATH_CORS_ORIGINS", "IRONPATH_DEV_AUTH", "AUTH_PEPPER", "FERNET_KEY",
                 "SESSION_TTL_DAYS", "PRIVACY_POLICY_VERSION"):
             monkeypatch.delenv(key)
+    monkeypatch.setenv("IRONPATH_DOCTOR_STEP", "1")   # the rule itself; test_doctor_step.py also covers it switched off
 
 
 def _admin_dsn(dsn: str) -> tuple[str, str]:

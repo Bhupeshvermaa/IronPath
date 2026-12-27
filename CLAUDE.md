@@ -27,7 +27,9 @@ guarantees.
   only confirming lifts it. † Policy in `safety.may_offer_lift`, awaiting expert sign-off.
   A red from S2 alone while a hold is active still escalates but adds no second hold
   († `safety.adds_hold`): S2 reads the earlier symptom into harmless follow-ups.
-- **A PAR-Q+ yes waits for a doctor** (onboarding stage 5, `app/domain/health.py`). Any yes or a pregnancy writes
+- **The doctor step is off for now** (decided 28 Dec; `config.doctor_step()`, the one reader). In development a PAR-Q+ yes no longer holds back the plan, targets, workouts or chat; `IRONPATH_DOCTOR_STEP=1` turns it on, and it is always on in every other environment.
+  The yes is still stored (`parq_positive`) and counts again once it is on. Unchanged: safety holds, the pregnancy stop, the 10% deficit cap. While off, the packet leaves the constraint out (prompt rule 20 would hold back) and no clearance card is offered or listed. The suite runs with it on; `test_doctor_step.py` covers both. Step 5's sentence only asks to check with a doctor: before the step returns, word it for a wait again.
+- **A PAR-Q+ yes waits for a doctor** (when the doctor step is on; onboarding stage 5, `app/domain/health.py`). Any yes or a pregnancy writes
   `parq_positive`; while it is active S6 gives training and cardio maintain `CLEARANCE_PENDING` (prompt rule 20).
   Only a confirmed `confirm_clearance` card clears it (decided 19 Dec: the user confirms a card). Chat offers one per
   pending yes when the user says a doctor checked or cleared them (`stages.clearance_cards`, lift_hold's † policy);
@@ -290,6 +292,8 @@ guarantees.
 - **A meal in the browser is sent once and shown safely** (decided 23 Dec; `frontend/lib/meal.ts`). No answer: only the same request may go again; other content is a
   new id. An edit resends the note and `saved_meal_id` with `replaces_id`, or they are lost. An untouched amount stays `assumed`; a typed food gets no guess.
   Names, chat text and diet notes are shown as `GET /day` words them: `GET /food-logs` can hold a figure in supportive mode. "Keep it" stands where Delete was.
+- **A whole meal typed at once gives the foods in it** (decided 28 Dec; `meals.named()`, `several` in `GET /nutrition/foods`, `FoodSearch`, `MealItems`). Only when the search finds nothing for the words as one food. Each food is tapped by the user, never added by itself; a number typed there ("2 roti") is not read, so the amount starts assumed.
+  "Show all foods" opens the whole list. An amount box takes digits only (a comma stays and is asked about); a typed food shows no amount or − and + until it has a unit. Rows in `test_meal_logger.py` and `mealLook.test.tsx` for every change.
 - **A meal's day is the profile's, never the device's** (decided 23 Dec; `frontend/lib/day.ts`). Today comes from the server; times are read and shown in the timezone of
   `GET /me`. The browser opens today and the 6 days before it (`DAYS_BACK`: the server refuses a meal over 7 × 24 hours old); any other day in the address is today.
   An earlier day starts with no time and shows nothing about what is left. Every link to the form carries its day, so a page open past midnight never moves a meal.
@@ -421,7 +425,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 3413 passing when both are set. From midnight to about 1 am in India four workout tests fail (their session began yesterday): run them later.
+  Expect 3431 passing when both are set. From midnight to about 1 am in India four workout tests fail (their session began yesterday): run them later.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -444,7 +448,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 1281), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 1287), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)

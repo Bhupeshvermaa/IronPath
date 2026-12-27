@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..db import user_tx
+from ..config import doctor_step
 from ..domain import energy, health, library
 from ..domain import plan as planner
 from ..domain.assessment import (MEDICAL_NOTE, OUTDATED_NOTE, REVIEW_NOTE, SUPPORTIVE_NOTE, Assessment, Facts, adjust, assess,
@@ -298,7 +299,7 @@ async def _read_plan(conn, user: UUID) -> _PlanRead:
                                     "AND status = 'active'", user)
     kinds = {c["constraint_type"] for c in constraints}
     blocked = ("on_hold" if any(r["restriction"] == "safety_hold" or r["pattern"] is None for r in restrictions) else
-               "clearance_pending" if "parq_positive" in kinds else "pregnancy" if "pregnancy" in kinds else None)
+               "clearance_pending" if "parq_positive" in kinds and doctor_step() else "pregnancy" if "pregnancy" in kinds else None)
     active = await active_pain(conn, user)
     pain = {flag for a in active for flag in a["flags"]} | {r["pattern"] for r in restrictions if r["pattern"]}
     used = [i for a in active for i in a["report_ids"]] + [r["id"] for r in restrictions]

@@ -55,15 +55,18 @@ def _portion(food: Any) -> dict[str, Any] | None:
 @router.get("/foods")
 async def find_foods(q: str = Query("", max_length=60), user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> dict[str, Any]:
     """The food table by English or Hinglish name; without q all of it, so the phone can search offline. A food with no
-    household unit takes grams only. A food's note can speak of calories, so supportive mode leaves it out."""
+    household unit takes grams only. several: nothing is called what was typed, so these are the foods named in it, and the
+    user may have eaten each. A food's note can speak of calories, so supportive mode leaves it out."""
     async with user_tx(d.db.api, user) as conn:
         supportive = await _supportive(conn, user)
-        found = meals.search(await _foods(conn), q)
+        table = await _foods(conn)
+        found = meals.search(table, q)
+        several = not found and bool(found := meals.named(table, q))
     return {"foods": [{"id": str(f["id"]), "name": f["name"], "aliases": list(f["aliases"]), "category": f["category"],
                        "kind": f["kind"], "weight_is": f["state"], "portion": _portion(f),
                        "start_with": {"quantity": 1, "unit": "portion"} if _portion(f) else {"quantity": 100, "unit": "g"},
                        "note": None if supportive else f["note"]} for f in found],
-            "custom_units": list(meals.CUSTOM_UNITS), "limits": meals.RULES}
+            "several": several, "custom_units": list(meals.CUSTOM_UNITS), "limits": meals.RULES}
 
 
 async def _supportive(conn, user: UUID) -> bool:

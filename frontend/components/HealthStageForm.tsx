@@ -51,7 +51,7 @@ export function HealthStageForm({ asksPregnant, error, busy, save }: { asksPregn
       setChecking(typeof answers !== "string");
     }}>
       <div className={css.intro}>
-        <p>If you answer yes to any of the health questions, a doctor should check you before you get a training plan. Please answer them as they are.</p>
+        <p>If you answer yes to any of the health questions, please check with a doctor before you start training. Please answer them as they are.</p>
         <p>Chest pain or feeling faint right now? Don&apos;t fill this in: call 112.</p>
       </div>
       {Object.entries(QUESTIONS).map(([k, [asks]]) => yesNo(k, asks, parq[k], (yes) => setParq({ ...parq, [k]: yes })))}

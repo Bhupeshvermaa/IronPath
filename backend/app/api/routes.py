@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from ..auth import token_hash
 from ..db import user_tx
+from ..config import doctor_step
 from ..domain import coach_note, diet, eating, health, library, meals, progress, recovery, safety, supplements
 from ..domain.types import Readiness
 from .auth_routes import NO_USER, bearer
@@ -449,7 +450,7 @@ async def _profile(conn, user: UUID) -> dict[str, Any]:
                           key=lambda i: (i["region"] or "", i["kind"]))
         screen = {"parq": facts["parq_answers"],
                   # a PAR-Q+ yes waits for a doctor (spec §3); a confirmed confirm_clearance card resolves it (0018)
-                  "needs_doctor_clearance": any(c["constraint_type"] == "parq_positive" for c in constraints),
+                  "needs_doctor_clearance": doctor_step() and any(c["constraint_type"] == "parq_positive" for c in constraints),
                   "medical_flags": sorted({c["constraint_type"] for c in constraints
                                            if c["constraint_type"] in ("condition", "medication_flag", "pregnancy")}),
                   "has_injuries": bool(injuries), "injuries": injuries,
@@ -997,13 +998,13 @@ async def open_confirmations(user: UUID = Depends(current_user), d: Deps = Depen
             "WHERE p.user_id = $1 AND p.used_at IS NULL AND p.expires_at > now() "
             "  AND (p.kind <> 'lift_hold' OR EXISTS (SELECT 1 FROM movement_restrictions r "
             "       WHERE r.id = (p.payload->>'restriction_id')::uuid AND r.user_id = p.user_id AND r.status = 'active')) "
-            "  AND (p.kind <> 'confirm_clearance' OR EXISTS (SELECT 1 FROM health_constraints h "
+            "  AND (p.kind <> 'confirm_clearance' OR $2 AND EXISTS (SELECT 1 FROM health_constraints h "
             "       WHERE h.lineage_id = (p.payload->>'constraint_lineage_id')::uuid AND h.user_id = p.user_id "
             "         AND h.voided_at IS NULL AND h.constraint_type = 'parq_positive' AND h.status <> 'resolved')) "
             "  AND (p.kind <> 'end_supportive_mode' OR (u.nutrition_mode = 'supportive' AND NOT EXISTS ("
             "       SELECT 1 FROM coaching_events e WHERE e.user_id = p.user_id AND e.occurred_at >= p.created_at "
             "         AND e.domain_decisions @> '[{\"reason_codes\": [\"DISORDERED_EATING_SIGNAL\"]}]'::jsonb))) "
-            "ORDER BY p.created_at, p.id", user)
+            "ORDER BY p.created_at, p.id", user, doctor_step())
     return {"confirmations": [
         {"confirm_id": str(r["id"]), "kind": r["kind"], "summary": r["summary"], "event_id": str(r["event_id"]),
          "created_at": r["created_at"].isoformat(), "expires_at": r["expires_at"].isoformat()} for r in rows]}

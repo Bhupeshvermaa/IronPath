@@ -300,7 +300,7 @@ describe("editing", () => {
   });
   test("a bad amount is marked and nothing is sent", async () => {
     const spy = await edit();
-    fireEvent.change(screen.getByLabelText("Amount of Paneer"), { target: { value: "lots" } });
+    fireEvent.change(screen.getByLabelText("Amount of Paneer"), { target: { value: "1,5" } });
     press("Save changes");
     expect(text()).toContain("Use a number, like 2 or 1.5.");
     expect(puts(spy)).toEqual([]);

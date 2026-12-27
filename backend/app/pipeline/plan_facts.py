@@ -9,6 +9,7 @@ from uuid import UUID
 
 import asyncpg
 
+from ..config import doctor_step
 from ..domain import health
 from ..domain.assessment import Facts, still_fits
 from ..domain.energy import RULES as ENERGY_RULES
@@ -92,7 +93,7 @@ async def read_facts(conn: asyncpg.Connection, user: UUID) -> PlanFacts | None:
         age=_age(u["birth_date"], u["today"]), sex_for_energy=profile["sex_for_energy"]["value"],
         occupation_activity=profile["occupation_activity"]["value"], avg_steps=steps["value"] if steps else None,
         training_days=profile["training_days"]["value"], medical=frozenset(kinds - {"parq_positive"}),
-        parq_yes=any(profile["parq_answers"]["value"].values()), clearance_pending="parq_positive" in kinds,
+        parq_yes=any(profile["parq_answers"]["value"].values()), clearance_pending="parq_positive" in kinds and doctor_step(),
         supportive=u["supportive"])
     out.used = [goal["id"], weight["id"], *(profile[k]["id"] for k in checks), *([steps["id"]] if steps else [])]
     if out.facts.supportive or out.facts.clearance_pending or out.facts.medical:

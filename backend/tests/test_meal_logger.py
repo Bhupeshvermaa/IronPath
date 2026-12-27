@@ -49,6 +49,22 @@ def test_search_reads_english_and_hinglish(q, first):
     assert meals.search(ROWS, q)[0]["name"] == first
 
 
+@pytest.mark.parametrize("q, names", [
+    ("2 roti boiled chicken and dal", ["Roti (chapati), whole wheat", "Chicken breast, skinless, roasted", "Dal with ghee"]),
+    ("rotis, eggs and doodh", ["Roti (chapati), whole wheat", "Egg, whole, boiled", "Milk, whole"]),
+    ("soya paneer with rice", ["Tofu, firm", "Rice, white, cooked"]), ("aloo gobi", []), ("price of dalda", []), ("", [])])
+def test_a_whole_meal_typed_at_once_gives_the_foods_in_it(q, names):
+    assert [r["name"] for r in meals.named([{**r, "id": n} for n, r in enumerate(ROWS)], q)] == names
+
+
+@needs_db
+async def test_the_food_search_says_when_it_split_a_meal(user):
+    u = await user()
+    for q, several, n in (("roti and dal", True, 2), ("roti", False, 1), ("zebra", False, 0), ("", False, 54)):
+        got = (await u.client.get(f"{N}/foods", params={"q": q}, headers=u.h)).json()
+        assert (got["several"], len(got["foods"])) == (several, n), q
+
+
 def test_search_needs_every_word_and_gives_all_without_a_query():
     assert [r["name"] for r in meals.search(ROWS, "")] == sorted(FOOD) and len(ROWS) == 54
     assert meals.search(ROWS, "paneer zebra") == [] == meals.search(ROWS, "123") == meals.search(ROWS, "\u092a\u0928\u0940\u0930")

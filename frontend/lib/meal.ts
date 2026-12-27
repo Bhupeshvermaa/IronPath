@@ -72,10 +72,12 @@ export const typedFood = (name: string): DraftItem => ({
   key: crypto.randomUUID(), food_id: null, name, sent_name: name, quantity: "", unit: "", assumed: false, portion: null, weight_is: null,
 });
 
+/** An amount being typed: a few digits with a point. Letters never get in; a comma does, and is asked about, because leaving it out would make 1,5 into 15. */
+export const isAmount = (text: string) => /^[\d.,]{0,7}$/.test(text);
 export const withQuantity = (i: DraftItem, quantity: string): DraftItem => ({ ...i, quantity, assumed: false });
 /** A table food's new unit brings the app's own amount again; a typed food keeps what was written. */
 export function withUnit(i: DraftItem, unit: string): DraftItem {
-  if (i.food_id === null) return { ...i, unit, assumed: false };
+  if (i.food_id === null) return { ...i, unit, quantity: unit ? i.quantity : "", assumed: false };
   return { ...i, unit, quantity: unit === "portion" ? "1" : String(i.portion?.grams ?? 100), assumed: true };
 }
 

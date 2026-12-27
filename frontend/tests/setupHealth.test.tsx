@@ -51,7 +51,7 @@ describe("the questions", () => {
     expect(screen.getByRole("heading", { name: "Step 5 of 5: Your health" })).toBeTruthy();
     expect(form()!.querySelectorAll("input:checked")).toHaveLength(0);
     expect(screen.queryByRole("button", { name: ADD })).toBeNull();
-    expect(text()).toContain("If you answer yes to any of the health questions, a doctor should check you before you get a training plan.");
+    expect(text()).toContain("If you answer yes to any of the health questions, please check with a doctor before you start training.");
     expect(text()).toContain("Chest pain or feeling faint right now? Don't fill this in: call 112.");
     const before = text();
     for (const k of KEYS) pick(QUESTIONS[k][0], "Yes");
