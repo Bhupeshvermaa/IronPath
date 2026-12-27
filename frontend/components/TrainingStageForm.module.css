@@ -1,0 +1,6 @@
+/* The choices of step 3: a level with its meaning on a line of its own, and seven small tiles for the days. */
+fieldset.wide > div { grid-template-columns: 1fr; }
+fieldset.wide label { padding: 10px 14px; }
+.wide strong { display: block; }
+.means { color: var(--muted); font-size: 0.9375rem; font-weight: 400; }
+fieldset.days > div { grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); }

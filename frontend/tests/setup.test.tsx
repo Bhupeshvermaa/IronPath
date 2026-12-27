@@ -259,7 +259,7 @@ describe("step 2, the body", () => {
     fill();
     type(/Waist/, " 78 ");
     press("Save");
-    await screen.findByText(/Your answers are saved. The next step isn't in the app yet/);
+    await screen.findByRole("heading", { name: "Step 3 of 5: Your training" });
     expect(sent()).toEqual([{ stage: "body", ...BODY }]);
     expect(spy.mock.calls[1][1]).toMatchObject({ headers: { Authorization: "Bearer tok-1" } });
     expect([...screen.getByRole("region", { name: "Your body" }).querySelectorAll("p")].map((p) => p.textContent))
@@ -328,7 +328,7 @@ describe("step 2, the body", () => {
       expect(await alert()).toMatch(/^Weight:/);
       type(/Weight in kg/, "61");
       press("Save");
-      await screen.findByText(/Your answers are saved/);
+      await screen.findByRole("heading", { name: "Step 3 of 5: Your training" });
       expect(sent()).toEqual([{ stage: "body", ...BODY, weight_kg: 61 }]);
       expect(text()).not.toMatch(/61/);
     });
@@ -384,7 +384,7 @@ describe("step 2, the body", () => {
     press("Save");
     expect(await alert()).toMatch(said);
     press("Save");
-    await screen.findByText(/Your answers are saved/);
+    await screen.findByRole("heading", { name: "Step 3 of 5: Your training" });
     expect(sent()[1]).toEqual(sent()[0]);
   });
   test("Keep it as it was sends nothing", async () => {

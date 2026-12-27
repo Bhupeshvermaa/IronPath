@@ -5,15 +5,16 @@ import { useRef, useState } from "react";
 import { BodyStageForm } from "../../components/BodyStageForm";
 import { GoalForm } from "../../components/GoalForm";
 import { Shell } from "../../components/Shell";
+import { TrainingStageForm } from "../../components/TrainingStageForm";
 import { UpdateNeeded } from "../../components/UpdateNeeded";
 import card from "../../components/card.module.css";
-import { ApiError, profile, saveBodyStage, saveGoal } from "../../lib/api";
+import { ApiError, profile, saveBodyStage, saveGoal, saveTraining } from "../../lib/api";
 import { readSession } from "../../lib/session";
-import { type Body, dateWords, type Goal, GOALS, isKnownBody, isKnownGoal, isWhole, type Profile, SEX, size, SUCCESS } from "../../lib/setup";
+import { type Body, dateWords, EXPERIENCE, type Goal, GOALS, isKnownBody, isKnownGoal, isKnownTraining, isTrainingDone, isWhole, kitName, PLACES, type Profile, readKit, SEX, size, SUCCESS, type TrainingAnswers } from "../../lib/setup";
 import { useServer } from "../../lib/useServer";
 import css from "./page.module.css";
 
-/** Setting up the plan, one step at a time (spec §3 Screen 1). The first two of the five are here so far. */
+/** Setting up the plan, one step at a time (spec §3 Screen 1). The first three of the five are here so far. */
 export default function SetupPage() {
   const page = useServer(profile, { once: true });
   const { data } = page;
@@ -38,10 +39,11 @@ function Steps({ first, ended, reload }: { first: Profile; ended: (e: unknown, t
   const [now, setNow] = useState(first); // what the server has
   const [goalOpen, setGoalOpen] = useState(!first.goal); // its form is shown, and step 2 waits behind it with what was typed
   const [bodyOpen, setBodyOpen] = useState(!isWhole(first.body));
+  const [trainingOpen, setTrainingOpen] = useState(false); // to change it: unanswered, it is always open
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sending = useRef(false);
-  const { goal, body, onboarding_stages: of } = now;
+  const { goal, body, training, onboarding_stages: of } = now;
 
   async function save(send: (token: string) => Promise<Profile>, close: (open: boolean) => void) {
     if (sending.current) return;
@@ -94,9 +96,25 @@ function Steps({ first, ended, reload }: { first: Profile; ended: (e: unknown, t
             </>
           ) : (
             <>
-              <SavedBody body={body} change={() => show(setBodyOpen, true)} />
-              <p role="status">Your answers are saved. The next step isn&apos;t in the app yet.</p>
+              <SavedBody body={body} busy={busy} change={() => show(setBodyOpen, true)} />
             </>
+          )}
+          {/* Hidden while an earlier step is changed, so what was typed here stays */}
+          {body && isKnownBody(body) && isWhole(body) && (
+            <div hidden={bodyOpen} className={bodyOpen ? undefined : css.step}>
+              {training && !isKnownTraining(training) ? <UpdateNeeded title="Your training" /> : trainingOpen || !isTrainingDone(now) ? (
+                <>
+                  <h2>Step 3 of {of}: Your training</h2>
+                  <TrainingStageForm training={training} done={isTrainingDone(now)} error={goalOpen || bodyOpen ? null : error} busy={busy}
+                    save={(answers) => void save((token) => saveTraining(token, answers), setTrainingOpen)} cancel={isTrainingDone(now) ? () => show(setTrainingOpen, false) : undefined} />
+                </>
+              ) : (
+                <>
+                  <SavedTraining training={now.training} change={() => show(setTrainingOpen, true)} />
+                  <p role="status">Your answers are saved. The next step isn&apos;t in the app yet.</p>
+                </>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -118,7 +136,7 @@ function SavedGoal({ goal, busy, change }: { goal: Goal; busy?: boolean; change?
   );
 }
 
-function SavedBody({ body, change }: { body: Body; change: () => void }) {
+function SavedBody({ body, busy, change }: { body: Body; busy: boolean; change: () => void }) {
   return (
     <section className={card.card} aria-label="Your body">
       <h2>Your body</h2>
@@ -126,7 +144,21 @@ function SavedBody({ body, change }: { body: Body; change: () => void }) {
       <p className={card.line}>Weight: {body.weight_kg === null ? "saved" : `${size(body.weight_kg, "kg")}${body.weighed === "morning_before_food" ? ", in the morning before food" : ""}`}</p>
       {body.waist_cm !== null && <p className={card.line}>Waist: {size(body.waist_cm, "cm")}</p>}
       <p className={card.line}>Formula for energy needs: {SEX[body.sex_for_energy!]}</p>
-      <div className={css.change}><button type="button" className="quiet" onClick={change}>Change your answers</button></div>
+      <div className={css.change}><button type="button" className="quiet" disabled={busy} onClick={change}>Change your answers</button></div>
+    </section>
+  );
+}
+
+function SavedTraining({ training: t, change }: { training: TrainingAnswers; change: () => void }) {
+  const kit = readKit(t.equipment).known.map((k) => kitName(k).toLowerCase());
+  return (
+    <section className={card.card} aria-label="Your training">
+      <h2>Your training</h2>
+      <p className={card.main}>{t.training_days} {t.training_days === 1 ? "day" : "days"} a week, {t.session_minutes} minutes each</p>
+      <p className={card.line}>Experience: {EXPERIENCE[t.experience][0]}</p>
+      <p className={card.line}>Where: {t.training_location === "both" ? "Gym and home" : PLACES[t.training_location]}</p>
+      {t.training_location !== "gym" && <p className={card.line}>At home: {kit.length ? kit.join(", ") : "no equipment"}</p>}
+      <div className={css.change}><button type="button" className="quiet" onClick={change}>Change your training</button></div>
     </section>
   );
 }

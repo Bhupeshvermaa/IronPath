@@ -1,7 +1,7 @@
 // The only file that talks to the API. The browser calls it directly, so health data never passes the Next.js server.
 import { heardOfPause } from "./copy";
 import type { Session } from "./session";
-import type { BodyAnswers, Goal, Profile } from "./setup";
+import type { BodyAnswers, Goal, Profile, TrainingAnswers } from "./setup";
 import type { Answers, BodyDay, BodyRequest, Card, CopiedMeal, CopyRequest, Dashboard, Day, Existing, Finished, FoodSearch, LoggedCardio, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest, SwapOption, Workout } from "./types";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "") + "/api/v1";
@@ -211,6 +211,8 @@ function readProfile(x: unknown): Profile {
   const b = got?.body;
   const maybe = (v: unknown, type: "number" | "string") => v === null || typeof v === type;
   if (b === undefined || (b !== null && !([b.height_cm, b.weight_kg, b.waist_cm].every((v) => maybe(v, "number")) && [b.weighed, b.sex_for_energy].every((v) => maybe(v, "string"))))) throw new UnreadableAnswer();
+  const t = got?.training;
+  if (t === undefined || (t !== null && !([t.training_days, t.session_minutes].every((v) => maybe(v, "number")) && [t.experience, t.training_location].every((v) => maybe(v, "string")) && words(t.equipment)))) throw new UnreadableAnswer();
   return got as Profile;
 }
 /** What onboarding has saved so far. */
@@ -220,6 +222,9 @@ export const saveGoal = async (token: string, goal: Goal) => readProfile(await c
 
 /** Saves stage 2 as a whole, in the same way. A changed weight replaces the sign-up weight only, never one logged later. */
 export const saveBodyStage = async (token: string, answers: BodyAnswers) => readProfile(await call("PATCH", "/profile", { token, body: { stage: "body", ...answers } }));
+
+/** Saves stage 3 as a whole, in the same way. For a gym the server takes the home equipment off the profile. */
+export const saveTraining = async (token: string, answers: TrainingAnswers) => readProfile(await call("PATCH", "/profile", { token, body: { stage: "training", ...answers } }));
 
 /** The profile's timezone: which day a meal belongs to is decided there. */
 export async function timezone(token: string): Promise<string> {
