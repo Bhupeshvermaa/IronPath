@@ -51,7 +51,7 @@ describe("a first visit", () => {
     await open(has(null));
     expect(screen.getByRole("heading", { name: "Step 4 of 5: Your food" })).toBeTruthy();
     expect([checked(), button("Keep it as it was"), screen.queryByRole("group", { name: DAYS }), screen.queryByRole("group", { name: WHICH })]).toEqual([[], null, null, null]);
-    expect(screen.getAllByRole("group").map((g) => g.querySelector("legend")!.textContent)).toEqual([DIET, ANY, "Who cooks most of your meals? (optional)", "How many meals a day? (optional)", "Food budget (optional)"]);
+    expect(screen.getAllByRole("group").map((g) => g.querySelector("legend")!.textContent)).toEqual([DIET, ANY, "Who cooks most of your meals? (optional)", "How many meals a day? (optional)", "Food budget (optional)", "Any supplements you take now? (optional)"]);
     expect(text()).not.toMatch(/from your chat|takes these|fast|calorie|kcal/i);
     for (const [k, name] of Object.entries(DIETS)) {
       pick(DIET, name);
@@ -102,7 +102,7 @@ describe("a first visit", () => {
     await saved();
     expect(sent()).toEqual([{ stage: "food", diet_pattern: "non_vegetarian", has_allergies: true, allergies: ["milk", "kiwi"], excluded_foods: ["brinjal"],
       weekday_rules: [{ pattern: "vegetarian", weekdays: [2, 4] }], who_cooks: "family_or_cook", meals_per_day: 3, food_budget: "low", supplements: [] }]);
-    expect(card()).toEqual(["Non-veg", "Vegetarian on Tue, Thu", "Allergies: kiwi, milk", "You don't eat: brinjal", "Who cooks: Family or cook", "Meals a day: 3", "Food budget: Low"]);
+    expect(card()).toEqual(["Non-veg", "Vegetarian on Tue, Thu", "Allergies: kiwi, milk", "You don't eat: brinjal", "Who cooks: Family or cook", "Meals a day: 3", "Food budget: Low", "You take: Whey (whey protein): 1 scoop, daily"]);
   });
   test("days picked for a diet that has no use for them are not sent, and all seven are a diet", async () => {
     const { sent } = await open(has(null), has(PLAIN));
@@ -179,7 +179,7 @@ describe("foods typed", () => {
 });
 
 describe("changing it", () => {
-  test("opens with what is saved, and supplements this page doesn't show are sent back", async () => {
+  test("opens with what is saved, and what is not touched is sent back, supplements too", async () => {
     const { sent } = await open(has(FOOD), has(FOOD));
     press("Change your food");
     expect(checked()).toEqual(["Non-veg", "Tuesday", "Thursday", "Yes", "Milk", "Family or cook", "3", "Low"]);

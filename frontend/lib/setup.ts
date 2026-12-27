@@ -185,17 +185,20 @@ export const MEALS = [1, 2, 3, 4, 5, 6, 7, 8];
 export const IN_CHAT = "Tell the coach about this in chat, so it can help properly. To save the rest here, take that word out first.";
 
 export type DayRule = { pattern: string; weekdays: number[] };
-/** What is saved. from_chat: what the coach was told, which this step can't take off. supplements: not shown yet, and sent back as they came. */
+/** dose_amount is for each time taken. product_name is the key: the server keeps one of each. */
+export type Supplement = { product_name: string; compound: string; dose_amount: number; dose_unit: string; how_often: string };
+/** What is saved. from_chat: what the coach was told, which this step can't take off. */
 export type Food = {
-  diet_pattern: string | null; allergies: string[]; excluded_foods: string[]; weekday_rules: DayRule[]; who_cooks: string | null; meals_per_day: number | null; food_budget: string | null; supplements: unknown[];
-  from_chat: { diet_patterns: string[]; weekday_rules: DayRule[]; allergies: string[]; excluded_foods: string[] };
+  diet_pattern: string | null; allergies: string[]; excluded_foods: string[]; weekday_rules: DayRule[]; who_cooks: string | null; meals_per_day: number | null; food_budget: string | null; supplements: Supplement[];
+  from_chat: { diet_patterns: string[]; weekday_rules: DayRule[]; allergies: string[]; excluded_foods: string[]; supplements: { product_name: string }[] };
 };
 export type FoodAnswers = {
-  diet_pattern: string; has_allergies: boolean; allergies: string[]; excluded_foods: string[]; weekday_rules: DayRule[]; who_cooks?: string; meals_per_day?: number; food_budget?: string; supplements: unknown[];
+  diet_pattern: string; has_allergies: boolean; allergies: string[]; excluded_foods: string[]; weekday_rules: DayRule[]; who_cooks?: string; meals_per_day?: number; food_budget?: string; supplements: Supplement[];
 };
-/** Saving the form would lose a day rule it has no words for, so then there is no form. */
+/** Saving the form would lose a day rule or a dose it has no words for, so then there is no form. */
 export const isKnownFood = (f: Food) => (f.diet_pattern === null || Object.hasOwn(DIETS, f.diet_pattern)) && (f.who_cooks === null || Object.hasOwn(COOKS, f.who_cooks))
   && (f.food_budget === null || Object.hasOwn(BUDGETS, f.food_budget)) && f.weekday_rules.every((r) => r.pattern === "vegetarian")
+  && f.supplements.every((s) => Object.hasOwn(UNITS, s.dose_unit) && Object.hasOwn(HOW_OFTEN, s.how_often))
   && [...f.from_chat.diet_patterns, ...f.from_chat.weekday_rules.map((r) => r.pattern)].every((p) => Object.hasOwn(DIETS, p));
 /** Answered in this step: the diet comes from here alone, what the coach was told is in from_chat. */
 export const isFoodDone = (p: Profile): p is Profile & { food: Food & { diet_pattern: string } } => p.food !== null && p.food.diet_pattern !== null;
@@ -218,10 +221,59 @@ export function addFood(foods: string[], typed: string): string[] | string {
   return foods.length >= MOST_FOODS ? `You can add up to ${MOST_FOODS}. Tell the coach about the others in chat.` : [...foods, food];
 }
 
+/** One and many of the units the server takes; tests/setupSupplements.test.tsx compares them and HOW_OFTEN with SupplementIn in routes.py. */
+export const UNITS: Record<string, [one: string, many: string]> = {
+  g: ["g", "g"], mg: ["mg", "mg"], mcg: ["mcg", "mcg"], IU: ["IU", "IU"], ml: ["ml", "ml"],
+  capsule: ["capsule", "capsules"], tablet: ["tablet", "tablets"], scoop: ["scoop", "scoops"], sachet: ["sachet", "sachets"], drop: ["drop", "drops"],
+};
+export const HOW_OFTEN: Record<string, string> = {
+  daily: "Daily", twice_daily: "Twice a day", alternate_days: "Every other day", weekly: "Weekly", fortnightly: "Every two weeks", monthly: "Monthly", as_needed: "When needed",
+};
+export const MOST_SUPPLEMENTS = 15;
+const MOST_DOSE = 100000;
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** The dose as it was typed, never rounded and never commented on. */
+export function supplementWords(s: Supplement): string {
+  const dose = s.dose_amount.toLocaleString("en-IN", { maximumFractionDigits: 6 }); // as many as can be typed
+  return `${s.product_name}${sameName(s.product_name, s.compound) ? "" : ` (${s.compound})`}: ${dose} ${UNITS[s.dose_unit][s.dose_amount <= 1 ? 0 : 1]}, ${HOW_OFTEN[s.how_often].toLowerCase()}`;
+}
+/** Names told in chat that have no line in the list. */
+export const toldSupplements = (f: Food, taken: Supplement[]) =>
+  [...new Set(f.from_chat.supplements.map((s) => s.product_name))].filter((name) => !taken.some((s) => sameName(s.product_name, name)));
+
+/** What is typed. was: the product being changed, null for a new one. */
+export type Draft = { was: string | null; what: string; name: string; dose: string; unit: string; often: string };
+export const EMPTY: Draft = { was: null, what: "", name: "", dose: "", unit: "", often: "" };
+/** The server keeps the kind in lower case, so one with no label name opens with its name as typed. */
+export function openDraft(s: Supplement): Draft {
+  const own = !sameName(s.product_name, s.compound);
+  return { was: s.product_name, what: own ? s.compound : s.product_name, name: own ? s.product_name : "", dose: String(s.dose_amount), unit: s.dose_unit, often: s.how_often };
+}
+
+const LABEL_NAME = /^[A-Za-z0-9][A-Za-z0-9 '&+.,()/-]{1,59}$/; // SupplementText in routes.py
+const oneSpace = (typed: string) => typed.trim().replace(/\s+/g, " ").replace(/\u2019/g, "'");
+/** The list with the supplement typed added or changed, or the first thing wrong with it. */
+export function addSupplement(taken: Supplement[], d: Draft): Supplement[] | string {
+  const [what, name, dose] = [oneSpace(d.what), oneSpace(d.name), d.dose.trim()];
+  if (!what) return "Say what it is, like whey protein.";
+  if (!LABEL_NAME.test(what)) return "What it is: use 2 to 60 English letters and numbers, like vitamin D3.";
+  if (name && !LABEL_NAME.test(name)) return "Name on the label: use 2 to 60 English letters and numbers, or leave it empty.";
+  // "60,000" and "1,00,000" are as printed on a label; "1,5" could be 1.5 or 15, so it is asked about.
+  if (!/^(\d+|\d{1,3}(,\d{2,3})*,\d{3})(\.\d{1,6})?$/.test(dose)) return "Dose: use a number, like 5, 2.5 or 60,000.";
+  const amount = Number(dose.replaceAll(",", ""));
+  if (amount <= 0 || amount > MOST_DOSE) return "Dose: use a number above 0, up to 1,00,000.";
+  if (!Object.hasOwn(UNITS, d.unit)) return "Choose the unit of the dose.";
+  if (!Object.hasOwn(HOW_OFTEN, d.often)) return "Choose how often you take it.";
+  const made = { product_name: name || what, compound: what.toLowerCase(), dose_amount: amount, dose_unit: d.unit, how_often: d.often };
+  if (taken.some((s) => s.product_name !== d.was && sameName(s.product_name, made.product_name))) return `${made.product_name} is in your list already. Change it there, or give this one its own label name.`;
+  return d.was === null ? [...taken, made] : taken.map((s) => (s.product_name === d.was ? made : s));
+}
+
 /** The answers, or the first thing wrong with them. A word typed but not added is asked about: it may be an allergy. */
 export function readFood(f: {
   diet: string; vegDays: number[]; has: boolean | null; allergies: string[]; allergy: string; excluded: string[]; other: string;
-  cooks: string | null; meals: number | null; budget: string | null; supplements: unknown[];
+  cooks: string | null; meals: number | null; budget: string | null; supplements: Supplement[]; draft: Draft | null;
 }): FoodAnswers | string {
   const vegDays = VEG_DAYS_FOR.includes(f.diet) ? [...f.vegDays].sort() : [];
   if (!Object.hasOwn(DIETS, f.diet)) return "Choose how you usually eat.";
@@ -229,6 +281,7 @@ export function readFood(f: {
   if (f.has === null) return "Answer whether you have any food allergies.";
   for (const typed of [f.has ? f.allergy : "", f.other]) if (typed.trim()) return `You typed "${typed.trim()}" but didn't add it. Add it, or clear the box.`;
   if (f.has && !f.allergies.length) return "Choose or add your allergies, or answer No.";
+  if (f.draft) return "You started a supplement but didn't finish it. Finish it, or tap Cancel under it.";
   return {
     diet_pattern: f.diet, has_allergies: f.has, allergies: f.has ? f.allergies : [], excluded_foods: f.excluded,
     weekday_rules: vegDays.length ? [{ pattern: "vegetarian", weekdays: vegDays }] : [],

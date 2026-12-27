@@ -11,7 +11,7 @@ import { UpdateNeeded } from "../../components/UpdateNeeded";
 import card from "../../components/card.module.css";
 import { ApiError, profile, saveBodyStage, saveFood, saveGoal, saveTraining } from "../../lib/api";
 import { readSession } from "../../lib/session";
-import { type Body, BUDGETS, COOKS, dateWords, dayWords, DIETS, EXPERIENCE, type Food, fromChat, type Goal, GOALS, heightWords, IN_CHAT, isFoodDone, isKnownBody, isKnownFood, isKnownGoal, isKnownTraining, isTrainingDone, isWhole, kitName, PLACES, type Profile, readKit, SEX, size, SUCCESS, type TrainingAnswers } from "../../lib/setup";
+import { type Body, BUDGETS, COOKS, dateWords, dayWords, DIETS, EXPERIENCE, type Food, fromChat, type Goal, GOALS, heightWords, IN_CHAT, isFoodDone, isKnownBody, isKnownFood, isKnownGoal, isKnownTraining, isTrainingDone, isWhole, kitName, PLACES, type Profile, readKit, SEX, size, SUCCESS, supplementWords, toldSupplements, type TrainingAnswers } from "../../lib/setup";
 import { useServer } from "../../lib/useServer";
 import css from "./page.module.css";
 
@@ -117,12 +117,12 @@ function Steps({ first, ended, reload }: { first: Profile; ended: (e: unknown, t
                   {food && !isKnownFood(food) ? <UpdateNeeded title="Your food" /> : foodOpen || !isFoodDone(now) ? (
                     <>
                       <h2>Step 4 of {of}: Your food</h2>
-                      <FoodStageForm food={food} done={isFoodDone(now)} error={goalOpen || bodyOpen || trainingOpen ? null : error} busy={busy}
+                      <FoodStageForm food={food} done={isFoodDone(now)} quiet={body.weight_hidden === true} error={goalOpen || bodyOpen || trainingOpen ? null : error} busy={busy}
                         save={(answers) => void save((token) => saveFood(token, answers), setFoodOpen)} cancel={isFoodDone(now) ? () => show(setFoodOpen, false) : undefined} />
                     </>
                   ) : (
                     <>
-                      <SavedFood food={now.food} change={() => show(setFoodOpen, true)} />
+                      <SavedFood food={now.food} quiet={body.weight_hidden === true} change={() => show(setFoodOpen, true)} />
                       <p role="status">Your answers are saved. The next step isn&apos;t in the app yet.</p>
                     </>
                   )}
@@ -177,8 +177,9 @@ function SavedTraining({ training: t, busy, change }: { training: TrainingAnswer
   );
 }
 
-function SavedFood({ food: f, change }: { food: Food & { diet_pattern: string }; change: () => void }) {
+function SavedFood({ food: f, quiet, change }: { food: Food & { diet_pattern: string }; quiet: boolean; change: () => void }) {
   const chat = fromChat(f);
+  const told = quiet ? [] : toldSupplements(f, f.supplements);
   return (
     <section className={card.card} aria-label="Your food">
       <h2>Your food</h2>
@@ -189,7 +190,9 @@ function SavedFood({ food: f, change }: { food: Food & { diet_pattern: string };
       {f.who_cooks && <p className={card.line}>Who cooks: {COOKS[f.who_cooks]}</p>}
       {f.meals_per_day && <p className={card.line}>Meals a day: {f.meals_per_day}</p>}
       {f.food_budget && <p className={card.line}>Food budget: {BUDGETS[f.food_budget]}</p>}
+      {f.supplements.map((s) => <p key={s.product_name} className={card.line}>You take: {supplementWords(s)}</p>)}
       {chat.length > 0 && <p className={card.line}>From your chat: {chat.join("; ")}</p>}
+      {told.length > 0 && <p className={card.line}>Supplements you told the coach: {told.join(", ")}</p>}
       <div className={css.change}><button type="button" className="quiet" onClick={change}>Change your food</button></div>
     </section>
   );

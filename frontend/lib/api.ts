@@ -217,7 +217,8 @@ function readProfile(x: unknown): Profile {
   const days = (x: unknown) => Array.isArray(x) && x.every((r) => typeof r?.pattern === "string" && Array.isArray(r.weekdays) && r.weekdays.every((d: unknown) => [1, 2, 3, 4, 5, 6, 7].includes(d as number)));
   // An allergy that can't be read must never look like none.
   if (f === undefined || (f !== null && !(maybe(f.meals_per_day, "number") && [f.diet_pattern, f.who_cooks, f.food_budget].every((v) => maybe(v, "string")) && [f.allergies, f.excluded_foods].every(words)
-    && days(f.weekday_rules) && Array.isArray(f.supplements) && [f.from_chat?.diet_patterns, f.from_chat?.allergies, f.from_chat?.excluded_foods].every(words) && days(f.from_chat.weekday_rules)))) throw new UnreadableAnswer();
+    && days(f.weekday_rules) && Array.isArray(f.supplements) && f.supplements.every((s) => typeof s?.dose_amount === "number" && [s.product_name, s.compound, s.dose_unit, s.how_often].every((v) => typeof v === "string")) && [f.from_chat?.diet_patterns, f.from_chat?.allergies, f.from_chat?.excluded_foods].every(words) && days(f.from_chat.weekday_rules)
+    && Array.isArray(f.from_chat.supplements) && f.from_chat.supplements.every((s) => typeof s?.product_name === "string")))) throw new UnreadableAnswer();
   return got as Profile;
 }
 /** What onboarding has saved so far. */

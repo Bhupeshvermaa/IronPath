@@ -2,14 +2,16 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { addFood, ALLERGENS, BUDGETS, COOKS, DIETS, type Food, type FoodAnswers, fromChat, IN_CHAT, MEALS, readFood, toggled, VEG_DAYS_FOR, WEEKDAYS } from "../lib/setup";
+import { addFood, ALLERGENS, BUDGETS, COOKS, DIETS, type Draft, type Food, type FoodAnswers, fromChat, IN_CHAT, MEALS, readFood, toggled, toldSupplements, VEG_DAYS_FOR, WEEKDAYS } from "../lib/setup";
 import css from "./FoodStageForm.module.css";
 import form from "./MealForm.module.css";
+import { SupplementFields } from "./SupplementFields";
 
 /** Stage 4. Nothing is preselected on a first visit. food: what is saved, which may only come from chat. done: this step was answered before,
- *  so no allergies means "No"; before that it only means nobody asked. */
-export function FoodStageForm({ food, done, error, busy, save, cancel }: {
-  food: Food | null; done: boolean; error: string | null; busy: boolean; save: (answers: FoodAnswers) => void; cancel?: () => void;
+ *  so no allergies means "No"; before that it only means nobody asked.
+ *  quiet: supportive mode, where supplements told in chat are not listed: one could be a diet pill. */
+export function FoodStageForm({ food, done, quiet, error, busy, save, cancel }: {
+  food: Food | null; done: boolean; quiet: boolean; error: string | null; busy: boolean; save: (answers: FoodAnswers) => void; cancel?: () => void;
 }) {
   const [diet, setDiet] = useState(food?.diet_pattern ?? "");
   const [vegDays, setVegDays] = useState(food?.weekday_rules[0]?.weekdays ?? []);
@@ -21,6 +23,8 @@ export function FoodStageForm({ food, done, error, busy, save, cancel }: {
   const [cooks, setCooks] = useState(food?.who_cooks ?? null);
   const [meals, setMeals] = useState(food?.meals_per_day ?? null);
   const [budget, setBudget] = useState(food?.food_budget ?? null);
+  const [supplements, setSupplements] = useState(food?.supplements ?? []);
+  const [draft, setDraft] = useState<Draft | null>(null); // a supplement being typed
   const [wrong, setWrong] = useState<string | null>(null);
   const said = wrong ?? error;
   const chat = food ? fromChat(food) : [];
@@ -28,7 +32,7 @@ export function FoodStageForm({ food, done, error, busy, save, cancel }: {
   return (
     <form className={form.form} aria-label="Your food" noValidate onSubmit={(e) => {
       e.preventDefault();
-      const answers = readFood({ diet, vegDays, has, allergies, allergy, excluded, other, cooks, meals, budget, supplements: food?.supplements ?? [] });
+      const answers = readFood({ diet, vegDays, has, allergies, allergy, excluded, other, cooks, meals, budget, supplements, draft });
       setWrong(typeof answers === "string" ? answers : null);
       if (typeof answers !== "string") save(answers);
     }}>
@@ -74,6 +78,7 @@ export function FoodStageForm({ food, done, error, busy, save, cancel }: {
         <div>{MEALS.map((n) => <label key={n}><input type="radio" name="meals" checked={meals === n} onChange={() => setMeals(n)} />{n}</label>)}</div>
       </fieldset>
       <Pick name="budget" asks="Food budget (optional)" choices={BUDGETS} now={budget ?? ""} set={setBudget} />
+      <SupplementFields taken={supplements} set={setSupplements} draft={draft} type={(d) => { setDraft(d); setWrong(null); }} told={food && !quiet ? toldSupplements(food, supplements) : []} />
       {said && <div className={form.error} role="alert">{said}{said === IN_CHAT && <> <Link href="/coach">Open the coach</Link></>}</div>}
       <div className={form.does}>
         <button type="submit" disabled={busy}>Save</button>

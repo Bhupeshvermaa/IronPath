@@ -9,3 +9,10 @@ fieldset.days > div { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr))
 .foods li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .foods span { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .group { display: grid; gap: 12px; }
+/* Supplements: a long line keeps its two buttons under it, and the unit sits beside the dose. */
+.taking { display: grid; gap: 12px; border: 0; min-width: 0; }
+.taking legend { margin-bottom: 8px; }
+.foods li.taken { display: grid; }
+.taken + .taken { margin-top: 8px; }
+.taken div { display: flex; gap: 8px; }
+.dose { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
