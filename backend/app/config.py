@@ -140,7 +140,8 @@ class Settings:
     # 1.56.0: a workout set edited with the same pain adds no second hold
     # 1.57.0: so does a cardio entry edited with the same pain
     # 1.58.0: the doctor step (CLEARANCE_PENDING) can be off in development: config.doctor_step()
-    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.58.0"))
+    # 1.59.0: old chat messages are checked again before they are read: domain/chat_history.py
+    rules_version: str = field(default_factory=lambda: os.environ.get("RULES_VERSION", "1.59.0"))
     # spec §1A latency budget
     s2_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S2_TIMEOUT_S", str(0.8 * 3))))
     s7_timeout_s: float = field(default_factory=lambda: float(os.environ.get("S7_TIMEOUT_S", "8.0")))

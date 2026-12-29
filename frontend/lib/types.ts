@@ -207,5 +207,8 @@ export type Card = { confirm_id: string; kind: string; summary: string | null };
 /** The coach's reply. degraded: the message couldn't be read, and nothing of it was saved. */
 export type Reply = {
   message_markdown: string; safety_level: string; receipts: { summary: string }[]; confirmations: Card[]; question?: string | null;
-  support?: { text: string } | null; relief?: { text: string } | null; degraded?: string;
+  support?: { text: string } | null; relief?: { text: string } | null; degraded?: string; event_id?: string;
 };
+/** A message from before, as the server lets it be read today. hidden: text is null then. key: the one the user's message was sent under. */
+export type OldMessage = { id: string; created_at: string; hidden: boolean; text: string | null } & ({ from: "user"; key: string | null }
+  | { from: "coach"; event_id: string | null; question: string | null; receipts: { summary: string }[]; support: { text: string } | null; relief: { text: string } | null });

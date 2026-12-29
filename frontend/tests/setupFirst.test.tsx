@@ -90,6 +90,7 @@ describe("Coach", () => {
         s.board = { ...s.board, cards: { ...s.board.cards, safety: null, today: today({ state: "not_started", planned: null }) } };
         return new Response("{}");
       }
+      if (path.startsWith("GET /coach/history")) return new Response(JSON.stringify({ timezone: "Asia/Kolkata", messages: [], next_before: null }));
       if (path === "GET /confirmations") return new Response(JSON.stringify({ confirmations: s.confirm }));
       if (path === "GET /dashboard") return new Response(JSON.stringify(s.board));
       throw new Error(`an unexpected request: ${path}`);
@@ -157,7 +158,7 @@ describe("Coach", () => {
     const s = { go: false };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (!s.go) throw new TypeError("Failed to fetch");
-      return new Response(JSON.stringify(url.endsWith("/dashboard") ? { ...board(), setup_done: false } : { confirmations: [] }));
+      return new Response(JSON.stringify(url.endsWith("/dashboard") ? { ...board(), setup_done: false } : { confirmations: [], ...{ timezone: "Asia/Kolkata", messages: [], next_before: null } }));
     }));
     render(<CoachPage />);
     await screen.findByRole("alert");
@@ -172,7 +173,7 @@ describe("Coach", () => {
     const wait = new Promise<void>((r) => { answer = r; });
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       await wait;
-      return new Response(JSON.stringify(url.endsWith("/dashboard") ? { ...board(), setup_done: false } : { confirmations: [] }));
+      return new Response(JSON.stringify(url.endsWith("/dashboard") ? { ...board(), setup_done: false } : { confirmations: [], ...{ timezone: "Asia/Kolkata", messages: [], next_before: null } }));
     }));
     render(<CoachPage />);
     act(() => box()!.focus());

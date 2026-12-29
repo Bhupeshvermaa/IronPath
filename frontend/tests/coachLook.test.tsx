@@ -40,6 +40,7 @@ function server(over: { answer?: Reply | "down" | "wait" | number; held?: boolea
       const blocked = s.held ? "on_hold" : (s.blocked ?? null);
       return json(board({ safety: s.held ? HOLD : null, today: blocked ? today({ state: blocked, blocked, planned: null }) : today() }));
     }
+    if (path.startsWith("/coach/history")) return json({ timezone: "Asia/Kolkata", messages: [], next_before: null });
     if (path === "/confirmations") return json({ confirmations: s.cards });
     if (path.startsWith("/confirmations/")) {
       if (s.confirm === 200) [s.cards, s.held] = [[], false];

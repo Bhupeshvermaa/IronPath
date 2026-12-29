@@ -5,6 +5,7 @@ import { type FormEvent, Suspense, useEffect, useRef, useState } from "react";
 import card from "../../components/card.module.css";
 import { ConfirmCard } from "../../components/ConfirmCard";
 import { DOCTOR_ENDS } from "../../components/DoctorLink";
+import { OlderMessages } from "../../components/OlderMessages";
 import { SafetyBanner } from "../../components/SafetyBanner";
 import { SetupFirst } from "../../components/SetupFirst";
 import { Shell } from "../../components/Shell";
@@ -50,6 +51,8 @@ function CoachPage() {
   const [said, setSaid] = useState<{ words: string; wrong: boolean } | null>(null);
   const [box, setBox] = useState(false); // the form works only once the device's own message is read
   const [open, setOpen] = useState(false); // the chat was needed once: it stays until the page is left
+  const [round, setRound] = useState(0); // a new one takes the older messages away at once
+  const now = useRef<HTMLDivElement>(null); // the present: what is above it was said before
   const turn = useRef<HTMLDivElement>(null); // the message without a reply
   const line = useRef<AbortController | null>(null);
   const confirming = useRef(false);
@@ -105,7 +108,9 @@ function CoachPage() {
       if (!here()) return; // the page was left: the message stays, and its reply can be asked for again
       dropMessage(m.key);
       setWaiting(null);
-      setLog((l) => [...l, { key: m.key, text: m.text, reply }]);
+      const said = { key: m.key, text: m.text, reply };
+      setLog((l) => (reply.support ? [said] : [...l, said])); // supportive mode has begun: earlier words may hold figures, so the server sends them again
+      if (reply.support) setRound((n) => n + 1);
       setOffered(reply.confirmations);
       if (reply.degraded) setDraft(m.text); // answered, but nothing was read: it needs a new key
       void load();
@@ -184,6 +189,12 @@ function CoachPage() {
     <Shell title="Coach" here="/coach" page={page}>
       <div className={css.all}>
         {!data && !page.problem && <p role="status">Loading…</p>}
+        {data && !page.problem && (
+          <OlderMessages key={round} asOf={data} now={now} busy={busy || log.length > 0} ended={ended}
+            shown={[...log.flatMap((t) => [t.key, t.reply.event_id ?? t.key]), ...(waiting ? [waiting.key] : [])]}
+            hidden={(ids) => setLog((l) => (l.some((t) => ids.includes(t.key) || ids.includes(t.reply.event_id ?? "")) ? l.filter((t) => !ids.includes(t.key) && !ids.includes(t.reply.event_id ?? "")) : l))} />
+        )}
+        <div ref={now} className={css.now} />
         {data?.safety && <SafetyBanner safety={data.safety} here />}
         {data && blocked !== null && !data.safety && <TodayCard today={{ state: blocked, blocked, planned: null, notes: data.today.notes }} here />}
         {blocked !== null && DOCTOR_ENDS.includes(blocked) && <p className={css.box}>If a doctor has checked you, tell the coach here. The coach can then offer a card to confirm.</p>}

@@ -6,10 +6,10 @@ Rules and commands: `CLAUDE.md`. Spec: `docs/spec-v1.1.md`.
 ## Resume here (updated 29 Dec 2026)
 **Paste this first next time:**
 
-> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for Coach slice 2 (older messages, the "Based on" drawer, and calorie figures hidden in supportive mode; the agreed order is under Next Up) and wait for my "Build it" before writing any code.
+> Resume Iron Path from the "Resume here" section of BUILD_STATE.md: check that Docker's `ironpath` containers and the dev server (`provider=dev`) are up and look at `git status`, then write the plan for Coach slice 2b (the "Based on" drawer; the agreed order is under Next Up) and wait for my "Build it" before writing any code.
 
-**Where we stopped.** All five onboarding steps are built in the frontend; the last is health, read back before it is sent, because it closes all five. After them the starting point shows the estimates, suggested targets and training week, lets the user set their own targets, and starts the plan. Food and Coach wait until all five steps are answered (29 Dec). 1319 frontend tests (29 Dec); types and build are clean. Backend, full run 29 Dec: 3432 tests.
-Dev database on migration 0031, prompt 1.26, rules 1.58.0. Next: Coach slice 2 (Next Up). Step 6b-2, the dumbbell and machine loaders, waits for Chiranjeet's sign-off, and so does the Proposed look. The personalized plan flow is parked under Later.
+**Where we stopped.** All five onboarding steps are built in the frontend; the last is health, read back before it is sent, because it closes all five. After them the starting point shows the estimates, suggested targets and training week, lets the user set their own targets, and starts the plan. Food and Coach wait until all five steps are answered (29 Dec). Coach shows older messages, with figures hidden when they may not be read (slice 2a, 29 Dec). 1339 frontend tests (29 Dec); types and build are clean. Backend, full run 29 Dec: 3487 tests.
+Dev database on migration 0031, prompt 1.26, rules 1.59.0. Next: Coach slice 2b (Next Up). Step 6b-2, the dumbbell and machine loaders, waits for Chiranjeet's sign-off, and so does the Proposed look. The personalized plan flow is parked under Later.
 S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens it. No more free-tier model benchmarking: core v0.9 work uses
 `IRONPATH_LLM=dev`, and the server runs on it.
 
@@ -17,11 +17,12 @@ S2/S8 chat polish is paused (Later): only a real data-loss or safety bug reopens
 on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still gives older frontend counts, so take `main`'s when it is merged.
 
 **Files of the last slices (28 and 29 Dec)**
+- Older messages: `/Users/bhupesh/Downloads/ironpath/backend/app/domain/chat_history.py` (what may be read), `/Users/bhupesh/Downloads/ironpath/backend/app/pipeline/chat_read.py` (today's facts), `history` in `/Users/bhupesh/Downloads/ironpath/backend/app/api/routes.py`, `_replay` in `/Users/bhupesh/Downloads/ironpath/backend/app/pipeline/orchestrator.py`; `/Users/bhupesh/Downloads/ironpath/frontend/components/OlderMessages.tsx`, `chatHistory` in `/Users/bhupesh/Downloads/ironpath/frontend/lib/api.ts`. Tests: `/Users/bhupesh/Downloads/ironpath/backend/tests/test_chat_history.py`, `/Users/bhupesh/Downloads/ironpath/frontend/tests/older.test.tsx`.
 - Food and Coach held back: `setup_done()` in `/Users/bhupesh/Downloads/ironpath/backend/app/api/routes.py`; `/Users/bhupesh/Downloads/ironpath/frontend/components/SetupFirst.tsx`; `needed` in `/Users/bhupesh/Downloads/ironpath/frontend/app/coach/page.tsx`; `foodUser` in `/Users/bhupesh/Downloads/ironpath/frontend/lib/api.ts`; `ASK_COACH` in `/Users/bhupesh/Downloads/ironpath/frontend/lib/setup.ts`. Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/setupFirst.test.tsx`, `test_setup_done_only_after_the_last_step` in `/Users/bhupesh/Downloads/ironpath/backend/tests/test_api.py`.
 - The doctor step switch: `doctor_step()` in `/Users/bhupesh/Downloads/ironpath/backend/app/config.py`, read in `/Users/bhupesh/Downloads/ironpath/backend/app/pipeline/plan_facts.py`, `retrieve.py`, `stages.py` and `/Users/bhupesh/Downloads/ironpath/backend/app/api/plan_routes.py`, `routes.py`. Its line in `/Users/bhupesh/Downloads/ironpath/.env.example`. Tests: `/Users/bhupesh/Downloads/ironpath/backend/tests/test_doctor_step.py`.
 - Finding foods: `named()` in `/Users/bhupesh/Downloads/ironpath/backend/app/domain/meals.py`, `find_foods` in `/Users/bhupesh/Downloads/ironpath/backend/app/api/nutrition_routes.py`; `/Users/bhupesh/Downloads/ironpath/frontend/components/FoodSearch.tsx`, `MealItems.tsx`. Tests: `/Users/bhupesh/Downloads/ironpath/backend/tests/test_meal_logger.py`, `/Users/bhupesh/Downloads/ironpath/frontend/tests/mealLook.test.tsx`.
 - Whose target it is: `_remaining` in `/Users/bhupesh/Downloads/ironpath/backend/app/api/nutrition_routes.py`; `targetWords()` in `/Users/bhupesh/Downloads/ironpath/frontend/lib/meal.ts`; `/Users/bhupesh/Downloads/ironpath/frontend/components/Eaten.tsx`, `FoodCard.tsx`.
-- For the next slice, start at: `/Users/bhupesh/Downloads/ironpath/frontend/app/coach/page.tsx`, `/Users/bhupesh/Downloads/ironpath/frontend/lib/chat.ts`, and `coach/history` and `memory/items` in `/Users/bhupesh/Downloads/ironpath/backend/app/api/routes.py`.
+- For the next slice, start at: `/Users/bhupesh/Downloads/ironpath/frontend/app/coach/page.tsx`, `/Users/bhupesh/Downloads/ironpath/frontend/lib/chat.ts`, and `memory/items` in `/Users/bhupesh/Downloads/ironpath/backend/app/api/routes.py`.
 
 **Files of the tab bar**
 - `/Users/bhupesh/Downloads/ironpath/frontend/components/TabBar.tsx` and `TabBar.module.css`: the bar. `/Users/bhupesh/Downloads/ironpath/frontend/components/Shell.tsx`: which pages have it (all without `back`). Tests: `/Users/bhupesh/Downloads/ironpath/frontend/tests/tabBar.test.tsx`.
@@ -82,10 +83,10 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
   Check it: `curl -s http://127.0.0.1:8000/api/v1/healthz` → `{"status":"ok"}`; API docs at http://127.0.0.1:8000/docs.
 - Frontend (running on port 3000 when we stopped, yours; stop it with Ctrl-C), in a second window: `cd /Users/bhupesh/Downloads/ironpath/frontend && npm run dev`, then http://localhost:3000 (not 127.0.0.1: another origin).
   First time or after pulling: `npm ci`. Sign-in codes are in the server log: `grep "DEV login code" backend/logs/server.log | tail -1`.
-- Frontend checks, from `frontend/`: `npm test` (expect 1319), `npm run typecheck`, `npm run build`.
+- Frontend checks, from `frontend/`: `npm test` (expect 1339), `npm run typecheck`, `npm run build`.
 - Migrate the dev database after pulling a new migration: `cd /Users/bhupesh/Downloads/ironpath/backend && DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath .venv/bin/python ../db/migrate.py`.
 - Tests and lint: `cd /Users/bhupesh/Downloads/ironpath/backend && TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/ironpath_test
-  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3432) and `.venv/bin/python -m pyflakes app tests`.
+  TEST_REDIS_URL=redis://localhost:6379/15 .venv/bin/pytest -q` (expect 3487) and `.venv/bin/python -m pyflakes app tests`.
 
 **Broken right now (edge cases)**
 - **The doctor step is off in development** (your decision, 28 Dec, "for now"): someone who answers yes to chest pain or a heart condition gets a plan at once. Before real people use the app, turn it on (`IRONPATH_DOCTOR_STEP=1`; production always has it) and give it a way out that doesn't depend on chat: the dev coach reads no messages, so its card can never come there. Step 5's sentence in `HealthStageForm.tsx` must then speak of waiting again.
@@ -97,7 +98,7 @@ on the branch `wip/groq-provider-chain-and-llm-texts`; its `CLAUDE.md` still giv
 - **Don't invite real people yet.** A new account can use the coach and log food before telling the app about allergies or answering the health questions: the next slice closes that. The consent wording is for testing only; a reviewed privacy notice (with sending chat text to an AI provider, and how to withdraw) and consent withdrawal are missing.
 - **The timezone chosen at sign-up can't be changed in the app.**
 - **Lifting a pause is not checked with a real model.** The `dev` provider never recognises a doctor's check, so on it no card comes. Before real testers: a paid model key and a live check of "my doctor checked me".
-- **A reload clears the conversation on the Coach page** (the server keeps it; open cards and an unanswered message come back). A question the coach asked is gone from the screen too. Older messages are Coach slice 2, with a rule for calorie figures in supportive mode.
+- **Old chat messages may be hidden too much, or miss a figure in words.** In supportive mode "I lost my 5 kg dumbbell" is hidden too, and "about two thousand calories" is not seen, because numbers in words are not read.
 - **Confirming a goal or equipment card doesn't change the plan** (nothing rebuilds it yet). The page says only "Saved."
 - **Without signal only Today, Workout, Cardio and Sign in open.** Food, Sleep and the rest give the browser's own error page; so does everything before the app was opened once with signal.
 - **With a weak signal that never answers, a reload shows the saved workout after about 7 seconds** (3 for the page, 4 for the data).
@@ -481,6 +482,9 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
   live at phone width with a made-up user: a swap, 9/10 pain with the signal cut, the stop message on both pages, the hold after reconnecting, and an edit with still one hold. No chat message. Not done live: a refused swap, and 4 to 8 pain on a set. Found on the way: the stop message was above the screen, so it now takes the focus.
 - The doctor step off for now, and finding foods (28 Dec; from your three screenshots). One switch, `config.doctor_step()`; no migration, prompt change or package. A whole meal typed at once ("2 roti boiled chicken and dal") gives each food to tap; "Show all foods" opens the list of 54; the meal's foods have a heading with their number; amounts take digits only, and a typed food has no dead buttons.
   18 new backend and 6 new frontend tests; 8 backend and 16 frontend breaks are all caught, after two test gaps were closed. Live in a throwaway Chrome as a made-up person who said yes to chest pain: no doctor message on Coach or Today, plan started, workout can be started, a breakfast of four foods logged and compared with the database. 320, 375 and 1280 px: nothing under 44 px, no sideways scrolling. Not checked: Safari, a real phone, a real model.
+- Coach slice 2a, older messages (29 Dec; you approved: the last 20 come by themselves, the user's own messages are hidden too, always the whole message). No migration, package, prompt change or model call; rules 1.59.0. `GET /coach/history` now sends only what the page shows.
+  55 new backend tests and 20 new frontend tests; 31 undo-checks, 28 caught at first, two tests added, one line is a second lock (the database already keeps other users out). A stricter test found a bug that is fixed: after a reload with an unanswered message the page stayed at the top of the old ones.
+  Seen live in the built app at 320, 375 and 1280 px with two made-up users: paging, a pause below the old messages, supportive mode on and off, and history failing. Not checked: Safari, a real phone, a real model.
 - Food and Coach wait until setup is done (29 Dec; you approved the plan, with the health button that keeps Coach reachable). `GET /me` and `GET /dashboard` send `setup_done`; no migration, model call or package.
   Food, the meal form and Saved meals show "Finish setting up first"; Today leaves the Food card out. Coach shows the same card with "Something wrong with your health? Tell the coach", which opens the chat.
   Coach opens by itself on any pause or hold, a card to confirm, a message without a reply, a link from setup, or no answer from the server. Checked: 32 new frontend tests, 20 deliberate breaks (two showed a needless line, removed, and a missing test, added), live in throwaway Chrome at 320, 375 and 1280 px
@@ -709,7 +713,7 @@ Covered by tests, not re-checked live: auth flow, safety holds, supportive nutri
 ## Next Up
 **Agreed order after the tab bar (27 Dec; follow it without planning it again, each slice on your go):**
 1. **Onboarding:** stage 3, height in feet and inches, stage 4 with supplements, stage 5 and stage 6 (starting point, Adjust and Start) are built (28 Dec). The Coach tag on own targets is right on Today and Food (28 Dec). Food and Coach are held back until all five steps are answered (29 Dec). Done.
-2. **Coach slice 2 (next):** older messages, the "Based on" drawer, and calorie figures hidden in supportive mode.
+2. **Coach slice 2:** 2a, older messages with figures hidden, is built (29 Dec). **2b (next):** the "Based on" drawer.
 
 **Onboarding stage 6: Assessment and plan generation** (spec §1B, §3 Screen 1), agreed 22 Dec in four slices, each on your go:
 1. **Energy and targets preview:** built 22 Dec (Built & Working). For the dietitian (†): maintenance in pregnancy, the 10% limit (also for a

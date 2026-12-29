@@ -4,6 +4,14 @@ main:has(.foot) { display: flex; flex-direction: column; min-height: 100dvh; pad
 /* What is brought into view stops above the box, also with five lines and a mistake in it. */
 .all > :not(.foot), .all > :not(.foot) * { scroll-margin-bottom: 220px; }
 .turn { display: grid; gap: 14px; }
+/* What was said before, by day. The page itself keeps the present in place while more comes in above it. */
+html:has(.foot) { overflow-anchor: none; }
+.older, .day { display: grid; gap: 14px; }
+.older:focus { outline: none; }
+.older > button { justify-self: start; }
+.day h2 { color: var(--muted); font-size: 0.9375rem; font-weight: 600; }
+.gone { justify-self: end; }
+.now { scroll-margin-top: 14px; margin-bottom: -20px; } /* empty: it takes no gap of its own */
 .you { justify-self: end; max-width: min(290px, 100%); padding: 12px 16px; border-radius: 16px 16px 4px 16px; background: var(--night); color: var(--surface); font-size: 1.0625rem; white-space: pre-line; overflow-wrap: anywhere; }
 .reply { display: grid; gap: 10px; font-size: 1.125rem; line-height: 1.45; }
 .reply p { white-space: pre-line; overflow-wrap: anywhere; }

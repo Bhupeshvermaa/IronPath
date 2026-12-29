@@ -3,7 +3,7 @@ import { heardOfPause } from "./copy";
 import type { Assessment, Chosen, PlanAnswers, Start, Training } from "./plan";
 import type { Session } from "./session";
 import type { BodyAnswers, FoodAnswers, HealthAnswers, Goal, Profile, TrainingAnswers } from "./setup";
-import type { Answers, BodyDay, BodyRequest, Card, CopiedMeal, CopyRequest, Dashboard, Day, Existing, Finished, FoodSearch, LoggedCardio, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest, SwapOption, Workout } from "./types";
+import type { Answers, BodyDay, BodyRequest, Card, CopiedMeal, CopyRequest, Dashboard, Day, Existing, Finished, FoodSearch, LoggedCardio, LogMeal, MealRequest, SavedAnswer, SavedMeal, SavedRequest, SwapOption, Workout, OldMessage } from "./types";
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "") + "/api/v1";
 const TIMEOUT_MS = 15_000;
@@ -157,6 +157,16 @@ export async function openReply(token: string, event: string, signal: AbortSigna
   const res = await fetch(`${BASE}/coach/stream/${event}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", credentials: "omit", signal });
   if (!res.ok || !res.body) throw new ApiError(res.status);
   return res.body;
+}
+const isOld = (m: Partial<OldMessage> | null): m is OldMessage => typeof m?.id === "string" && !Number.isNaN(Date.parse(String(m.created_at)))
+  && (m.hidden ? m.text === null : typeof m.text === "string")
+  && (m.from === "user" || (m.from === "coach" && Array.isArray(m.receipts) && m.receipts.every((r) => typeof r?.summary === "string")
+    && (m.question === null || typeof m.question === "string") && [m.support, m.relief].every((x) => x === null || typeof x?.text === "string")));
+/** What was said before, oldest first. next: pass it as before for the page before this one; null when there is none. */
+export async function chatHistory(token: string, limit: number, before?: string): Promise<{ timezone: string; messages: OldMessage[]; next: string | null }> {
+  const got = (await call("GET", `/coach/history?limit=${limit}${before ? `&before=${before}` : ""}`, { token })) as { timezone?: unknown; messages?: OldMessage[]; next_before?: unknown } | null;
+  if (!isZone(got?.timezone) || !Array.isArray(got.messages) || !got.messages.every(isOld) || (got.next_before !== null && typeof got.next_before !== "string")) throw new UnreadableAnswer();
+  return { timezone: got.timezone, messages: got.messages, next: got.next_before };
 }
 /** The changes the coach has offered that can still be confirmed. */
 export async function openCards(token: string): Promise<Card[]> {

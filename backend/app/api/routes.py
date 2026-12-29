@@ -21,6 +21,7 @@ from ..domain.types import Readiness
 from .auth_routes import NO_USER, bearer
 from ..lock import LockBusy
 from ..pipeline.orchestrator import Deps, RetryExtractionFailed, emit_error, error_status_emitted, run_chat_turn
+from ..pipeline.chat_read import readable
 from ..pipeline.plan_facts import ENERGY_ESTIMATES, Shown, profile_value_ok, started_target, without_macros
 from ..pipeline.retrieve import meal_foods, today_recovery, weight_points
 from ..pipeline.stages import active_pain, pain_referrals
@@ -77,9 +78,9 @@ async def me(user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> dic
 async def history(limit: int = Query(20, ge=1, le=50), before: UUID | None = None,
                   user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> dict[str, Any]:
     """The user's chat, one page at a time, oldest first within the page. Pass `before` = the page's
-    `next_before` to get the page before it; null means there is nothing older. A coach message carries
-    the payload the client got when it was sent (`reply`): card and recommendation states are as they
-    were then, not now."""
+    `next_before` to get the page before it; null means there is nothing older. Only what a reader is shown, as it may be
+    read today (domain/chat_history.py): `hidden` with no text when it may not. No card and no recommendation: what they
+    said then may no longer hold, and an open card is in GET /confirmations. key: the user message's own idempotency key."""
     async with user_tx(d.db.api, user) as conn:
         cursor = None
         if before is not None:
@@ -88,18 +89,27 @@ async def history(limit: int = Query(20, ge=1, le=50), before: UUID | None = Non
             if cursor is None:
                 raise HTTPException(404, "no such message")
         rows = await conn.fetch(
-            "SELECT id, role, content, structured, created_at FROM coaching_messages "
+            "SELECT id, role, content, structured, idempotency_key, created_at FROM coaching_messages "
             "WHERE user_id = $1 AND ($2::timestamptz IS NULL OR (created_at, id) < ($2, $3)) "
             "ORDER BY created_at DESC, id DESC LIMIT $4",
             user, cursor and cursor["created_at"], cursor and cursor["id"], limit + 1)
-    more = len(rows) > limit
-    page = list(reversed(rows[:limit]))
-    return {
-        "messages": [{"id": str(r["id"]), "role": r["role"], "text": r["content"],
-                      "created_at": r["created_at"].isoformat(),
-                      "reply": r["structured"] if r["role"] != "user" else None} for r in page],
-        "next_before": str(page[0]["id"]) if more else None,
-    }
+        page = list(reversed(rows[:limit]))
+        may = await readable(conn, user, [r["id"] for r in page if r["role"] == "user"],
+                             [r["structured"] or {} for r in page if r["role"] != "user"])
+        tz = await conn.fetchval("SELECT timezone FROM users WHERE id = $1", user)
+    out = []
+    for r in page:
+        m: dict[str, Any] = {"id": str(r["id"]), "from": "user" if r["role"] == "user" else "coach", "created_at": r["created_at"].isoformat()}
+        if r["role"] == "user":
+            text = may.message(r["id"], r["content"])
+            m |= {"key": r["idempotency_key"], "hidden": text is None, "text": text}
+        else:
+            reply = may.reply({**(r["structured"] or {}), "message_markdown": r["content"]})
+            m |= {"event_id": reply.get("event_id"), "hidden": reply["hidden"], "text": None if reply["hidden"] else reply["message_markdown"],
+                  "question": reply.get("question"), "receipts": [{"summary": x["summary"]} for x in reply["receipts"]],
+                  "support": reply.get("support"), "relief": reply.get("relief")}
+        out.append(m)
+    return {"timezone": tz, "messages": out, "next_before": str(page[0]["id"]) if len(rows) > limit else None}
 
 
 # ---------- Onboarding (spec §3 Screen 1): five stages, each saved on Next with PATCH /profile ----------

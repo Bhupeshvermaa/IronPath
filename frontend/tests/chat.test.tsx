@@ -48,6 +48,7 @@ function coach(over: { safety?: Safety | null; blocked?: string | null; cards?: 
       if (s.load === "odd") return json(200, { local_date: "2026-12-25", cards: {} });
       return json(200, board({ safety: s.safety, today: s.blocked ? today({ state: s.blocked, blocked: s.blocked, planned: null, notes: ["The server's reason."] }) : today() }));
     }
+    if (path.startsWith("GET /coach/history")) return json(200, { timezone: "Asia/Kolkata", messages: [], next_before: null });
     if (path === "POST /coach/chat") {
       if (s.post === "down") throw new TypeError("Failed to fetch");
       if (s.post !== 202) return json(s.post, { detail: "no" });

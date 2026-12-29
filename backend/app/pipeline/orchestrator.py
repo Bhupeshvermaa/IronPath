@@ -33,6 +33,7 @@ from ..lock import LockBusy, user_lock
 from ..llm.provider import LLMProvider, Tier, start_attempt_log
 from ..status import RESEND, StatusBus
 from . import stages
+from .chat_read import readable
 from .compose import (OWN_CARD_TEXT, SYSTEMIC_CODES, escalation_reply, extraction_unavailable_reply, fallback_reply, relief_card,
                       s7_compose)
 from .packet import Packet
@@ -119,11 +120,18 @@ async def emit_error(status: StatusBus, eid: str, exc: BaseException, saved: boo
 
 
 async def _replay(d: Deps, user_id: UUID, eid: str, answered: UUID) -> dict[str, Any]:
-    """Spec §1A S0: a duplicate key returns the stored result."""
+    """Spec §1A S0: a duplicate key returns the stored result, as far as it may still be read today."""
     async with user_tx(d.db.engine, user_id) as conn:
         stored = await conn.fetchval(
             "SELECT structured FROM coaching_messages WHERE user_id = $1 AND role IN ('assistant','template') "
             "AND structured->>'event_id' = $2", user_id, str(answered))
+        if stored:
+            may = await readable(conn, user_id, [], [stored])
+            got = may.reply(stored)
+            # its advice may hold the same figures; the cards stay, because each is checked again when confirmed
+            if got.pop("hidden") or may.supportive or may.part != "all":
+                got |= {"recommendations": [], "next_action": None}
+            stored = got
     await d.status.emit(eid, "done", stored or {})
     return stored or {}
 

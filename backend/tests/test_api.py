@@ -109,10 +109,11 @@ async def test_chat_history_pages_back_and_stays_private(db, redis, settings):
         assert r.status_code == 200
         body = r.json()
         msgs = body["messages"]
-        assert [m["role"] == "user" for m in msgs] == [True, False, True, False]   # oldest first
+        assert [m["from"] == "user" for m in msgs] == [True, False, True, False]   # oldest first
         assert [msgs[0]["text"], msgs[2]["text"]] == ["hi coach", "thanks coach"]
-        assert msgs[0]["reply"] is None
-        assert [msgs[1]["reply"]["event_id"], msgs[3]["reply"]["event_id"]] == [first["event_id"], second["event_id"]]
+        assert (msgs[0]["key"], msgs[0]["from"], msgs[1]["from"]) == ("hist-key-1", "user", "coach")
+        assert body["timezone"] == "Asia/Kolkata" and "recommendations" not in r.text and "confirmations" not in r.text
+        assert [msgs[1]["event_id"], msgs[3]["event_id"]] == [first["event_id"], second["event_id"]]
         assert msgs[3]["text"] == second["message_markdown"]
         assert body["next_before"] is None
 
@@ -125,7 +126,7 @@ async def test_chat_history_pages_back_and_stays_private(db, redis, settings):
         assert older["next_before"] is None
 
         other = {"X-User-Id": str(await make_user(db))}
-        assert (await client.get("/api/v1/coach/history", headers=other)).json() == {"messages": [], "next_before": None}
+        assert (await client.get("/api/v1/coach/history", headers=other)).json() == {"timezone": "Asia/Kolkata", "messages": [], "next_before": None}
         r = await client.get("/api/v1/coach/history", params={"before": msgs[1]["id"]}, headers=other)
         assert r.status_code == 404                      # someone else's message is not a cursor
         assert (await client.get("/api/v1/coach/history")).status_code == 401

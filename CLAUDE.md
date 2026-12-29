@@ -347,7 +347,12 @@ guarantees.
   The built-in browser blocks service workers: check them in Chrome. A row in `sw.test.ts` for every change.
 - **Chat in the browser lifts a pause, and nothing is recorded twice** (decided 25 Dec; `frontend/app/coach`, `lib/chat.ts`, `ConfirmCard`, Coach slice 1). Text and key stay on the device (`ironpath.chat`, this sign-in only) until the reply is read; "Send again" is always a tap and reuses the key. A `degraded` reply has answered its key: the words go back in the box and get a new one.
   The stream is opened again when cut or silent for 20 seconds (5 more times). Only the server ends a pause: no answer leaves it on screen, and a lost Confirm is never called saved. A red reply drops the saved workout before anything else is read. An unknown card kind can't be confirmed (`KINDS`: add a new one there). Replies are text, never HTML.
-  Once a lift is confirmed and no hold is left, an unread "paused" message of a note goes too. Older messages are not shown yet: old replies can hold figures that supportive mode hides. A row in `chat.test.tsx` for every change.
+  Once a lift is confirmed and no hold is left, an unread "paused" message of a note goes too. A row in `chat.test.tsx` for every change.
+- **An old chat message is checked again each time it is read** (decided 29 Dec; `domain/chat_history.py`, `pipeline/chat_read.py`, rules 1.59.0). `GET /coach/history` and a resent key (`_replay`) go through `readable()`: supportive mode hides messages with calories, macros, body weight or loss rates, the user's own too,
+  and coach replies with diet wording; paused targets hide coach replies with a calorie or macro figure, calories-only those with a macro. The whole message is hidden, never one sentence, and nothing stored changes, so it returns when the mode ends. Red replies, support and relief texts always stay. The history answer never carries cards or recommendations.
+  A body weight stored from a message hides it whatever its words. † Word lists: a row in `tests/test_chat_history.py` for every change.
+- **Older messages stand above the present and are words only** (decided 29 Dec; `OlderMessages`). The last 20 come by themselves, grouped by the profile's day; an old warning is no alert and an old card has no button. The page opens at the present, so a pause is in view, and stays in place while more comes in above it, unless something was sent already.
+  They are read again on every load of the page; when that fails none stays, because it can't be checked. A reply with `support` takes the earlier turns away at once. A turn is told apart by its key or `event_id`, never by its words. A row in `older.test.tsx` for every change.
 - **Sign-up in the browser goes on from the sign-in page** (decided 25 Dec; `app/signin/page.tsx`, `SignUpForm`, slice 1). The emailed code is reused; an unknown email is shown first, so a typing mistake never makes an account. The server decides on age, invite and code; the page reads its refusal texts (`whyNoAccount`: change both together). Nothing of the form is kept on the device.
   A lost answer is neither success nor failure: the way on is a new code and signing in, never the same request again. India time unless the user picks the device's. The consent wording is for testing with made-up people only: real testers need a reviewed privacy notice, and all onboarding stages. A row in `signup.test.tsx` for every change.
 - **Setting up the plan starts with the goal** (decided 27 Dec; `/setup`, `GoalForm`, `lib/setup.ts`, onboarding stage 1). Linked from Today's card while no plan is started. Nothing is preselected; a save sends the whole stage, so an answer left out is taken back. An answer this version has no words for shows "Update needed" and no form, or saving would replace it unseen.
@@ -427,7 +432,7 @@ guarantees.
 ## Commands (run from `backend/`)
 - Tests: `.venv/bin/pytest -q`. DB and pipeline tests are skipped unless
   `TEST_DATABASE_URL` (superuser; the DB is recreated) and `TEST_REDIS_URL` (db 15 is flushed) are set.
-  Expect 3432 passing when both are set. From midnight to about 1 am in India four workout tests fail (their session began yesterday): run them later.
+  Expect 3487 passing when both are set. From midnight to about 1 am in India four workout tests fail (their session began yesterday): run them later.
   Bump `PROMPT_VERSION` in `prompts.py` on any prompt edit, and `rules_version` in `config.py`
   on any rules, lexicon or validator change.
 - Foods, after migrating (as table owner; safe to repeat): `DATABASE_URL=<owner dsn> .venv/bin/python ../db/load_foods.py`.
@@ -450,7 +455,7 @@ guarantees.
 - Probe Gemini models: `.venv/bin/python scripts/probe_models.py`.
 
 ## Frontend (run from `frontend/`; Node 22.12 or newer)
-- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 1319), `npm run typecheck`, `npm run build`.
+- `npm ci`, `npm run dev` (http://localhost:3000, never 127.0.0.1), `npm test` (expect 1339), `npm run typecheck`, `npm run build`.
 - `NEXT_PUBLIC_API_URL` sets the API's address (default `http://127.0.0.1:8000`). Exact package versions; ask before adding one.
 
 ## Auth (pilot)
@@ -499,7 +504,7 @@ guarantees.
 - Live-test logs live in `backend/logs/` (git-ignored).
 
 ## Not built yet (v0.9 weeks 2–5)
-The rest of the client app (in chat: whose target it is, older messages, edit and undo of saved facts, answering recommendations, "based on"), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
+The rest of the client app (in chat: whose target it is, edit and undo of saved facts, answering recommendations, "based on"), re-extraction job for `s2_status='failed'` turns, changing a started plan or its targets,
 weekly review job, the dashboard's Week card, an email provider for login
 codes (any SMTP works; none chosen), consent withdrawal, privacy requests, export and the account-deletion job, deployment,
 backups and monitoring. Foods: USDA FoodData Central only; no IFCT 2017 rows until
