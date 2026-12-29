@@ -37,7 +37,7 @@ export default function TodayPage() {
           <ReadinessCard readiness={data.cards.readiness} />
           <TodayCard today={data.cards.today} href="/workout" raised />
           <CoachNoteCard coach={data.cards.coach_note} />
-          <FoodCard food={data.cards.food} href="/food" log={`/food/log?day=${data.local_date}`} />
+          {data.setup_done !== false && <FoodCard food={data.cards.food} href="/food" log={`/food/log?day=${data.local_date}`} />}
           <ProgressCard progress={data.cards.progress} today={data.local_date} />
           <Link className={css.log} href="/log">Log sleep, energy or weight</Link>
         </div>

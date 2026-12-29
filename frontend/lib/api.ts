@@ -281,11 +281,12 @@ export const adjustTargets = (token: string, targets_id: string, chosen: Chosen)
 /** Starts exactly the week and targets on screen, or nothing. The same call again starts nothing twice. */
 export const startPlan = (token: string, plan_id: string, targets_id: string | null) => call("POST", "/plan/start", { token, body: { plan_id, targets_id } });
 
-/** The profile's timezone: which day a meal belongs to is decided there. */
-export async function timezone(token: string): Promise<string> {
-  const got = (await call("GET", "/me", { token })) as { timezone?: unknown } | null;
+/** For the Food pages. tz: the profile's timezone, which decides the day a meal belongs to. held: setup isn't done, so Food waits;
+ *  only the server's plain no says so. */
+export async function foodUser(token: string): Promise<{ tz: string; held: boolean }> {
+  const got = (await call("GET", "/me", { token })) as { timezone?: unknown; setup_done?: unknown } | null;
   if (!isZone(got?.timezone)) throw new UnreadableAnswer();
-  return got.timezone;
+  return { tz: got.timezone, held: got.setup_done === false };
 }
 
 /** One day's meals and totals; without a date, today by the server's clock. In supportive mode every field for figures is absent; only some absent is not an answer. */

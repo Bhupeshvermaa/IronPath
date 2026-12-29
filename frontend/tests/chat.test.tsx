@@ -12,7 +12,7 @@ import { board, fresh, router, SESSION, today } from "./helpers";
 
 vi.mock("next/navigation", async () => {
   const { router } = await import("./helpers");
-  return { useRouter: () => router };
+  return { useRouter: () => router, useSearchParams: () => new URLSearchParams(window.location.search) };
 });
 fresh();
 const KEY = "ironpath.chat";

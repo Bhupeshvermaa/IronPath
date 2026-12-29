@@ -228,7 +228,7 @@ describe("injuries and pain", () => {
     for (const n of ["9", "10"]) {
       pick(/How bad/, n);
       expect(alerts()[0]).toContain(SEVERE);
-      expect(within(screen.getByRole("alert")).getByRole("link", { name: "Open the coach" }).getAttribute("href")).toBe("/coach");
+      expect(within(screen.getByRole("alert")).getByRole("link", { name: "Open the coach" }).getAttribute("href")).toBe("/coach?ask=1");
       expect([button("Add this"), screen.queryByRole("group", { name: MOVED })]).toEqual([null, null]);
     }
     press("Cancel");
@@ -255,7 +255,7 @@ describe("injuries and pain", () => {
     const hint = document.getElementById("injury-elsewhere")!;
     expect(hint.textContent).toContain("Somewhere else, like your chest, head or belly?");
     expect(hint.textContent).toContain("not kept when you leave the page");
-    expect(screen.getByRole("link", { name: "Open the coach" }).getAttribute("href")).toBe("/coach");
+    expect(screen.getByRole("link", { name: "Open the coach" }).getAttribute("href")).toBe("/coach?ask=1");
   });
   test("changed in its place, cancelled, removed; each once", async () => {
     await start();
@@ -328,7 +328,9 @@ describe("a save that fails", () => {
     "refused: %o", async (answer, says) => {
       await ready(answer);
       press("Finish");
-      expect((await screen.findByRole("alert")).textContent).toContain(says);
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain(says);
+      expect(within(alert).queryByRole("link")?.getAttribute("href") ?? null).toBe(says === SEVERE ? "/coach?ask=1" : null); // the chat itself: setup isn't done
       press("Change these answers");
       expect(form()).toBeTruthy();
     });

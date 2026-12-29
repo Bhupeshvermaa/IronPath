@@ -70,7 +70,7 @@ async def me(user: UUID = Depends(current_user), d: Deps = Depends(deps)) -> dic
     if u is None:
         raise HTTPException(404)
     return {"user_id": str(u["id"]), "email": u["email"], "timezone": u["timezone"],
-            "onboarding_stage": u["onboarding_stage"]}
+            "onboarding_stage": u["onboarding_stage"], "setup_done": setup_done(u["onboarding_stage"])}
 
 
 @router.get("/coach/history")
@@ -104,6 +104,14 @@ async def history(limit: int = Query(20, ge=1, le=50), before: UUID | None = Non
 
 # ---------- Onboarding (spec §3 Screen 1): five stages, each saved on Next with PATCH /profile ----------
 ONBOARDING_STAGES = 5
+
+
+def setup_done(stage: int) -> bool:
+    """Every step is answered (the plan may not be started yet). The app holds back Food and Coach until then; the API
+    does not, because this guides the user and protects nothing (decided 29 Dec 2026)."""
+    return stage >= ONBOARDING_STAGES
+
+
 GoalType = Literal["fat_loss", "recomposition", "muscle_gain", "strength", "endurance", "general_fitness"]
 SuccessChip = Literal["smaller_waist", "stronger", "more_energy", "better_fitness", "appearance"]
 
@@ -764,7 +772,7 @@ async def dashboard(user: UUID = Depends(current_user), d: Deps = Depends(deps))
     database clock so it agrees with the rows' own timestamps."""
     from . import nutrition_routes, workout_routes, workout_targets         # here: they import this module
     async with user_tx(d.db.api, user) as conn:
-        u = await conn.fetchrow("SELECT timezone, (now() AT TIME ZONE timezone)::date AS today, "
+        u = await conn.fetchrow("SELECT timezone, onboarding_stage, (now() AT TIME ZONE timezone)::date AS today, "
                                 "nutrition_mode = 'supportive' AS supportive FROM users WHERE id = $1", user)
         if u is None:
             raise HTTPException(404)
@@ -793,7 +801,7 @@ async def dashboard(user: UUID = Depends(current_user), d: Deps = Depends(deps))
         safety = {"holds": [_value({"pattern": h["pattern"], "reason_code": h["reason_code"]}, "REC", h["id"],
                                    h["occurred_at"]) for h in holds],
                   "emergency_number": d.emergency_number}
-    return {"local_date": u["today"].isoformat(),
+    return {"local_date": u["today"].isoformat(), "setup_done": setup_done(u["onboarding_stage"]),
             "cards": {"safety": safety, "readiness": readiness, "today": today, "coach_note": {"state": "ready" if note else "empty", "note": note}, "food": food,
                       "progress": _progress_card(series, latest, waist, u["today"], u["supportive"])}}
 

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { type HealthAnswers, IN_CHAT, type Injury, type InjuryDraft, injuryKey, injuryWords, dateWords, PREGNANT, QUESTIONS, readHealth, SEVERE, STRESS } from "../lib/setup";
+import { ASK_COACH, type HealthAnswers, IN_CHAT, type Injury, type InjuryDraft, injuryKey, injuryWords, dateWords, PREGNANT, QUESTIONS, readHealth, SEVERE, STRESS } from "../lib/setup";
 import card from "./card.module.css";
 import css from "./HealthStageForm.module.css";
 import { InjuryFields } from "./InjuryFields";
@@ -30,7 +30,7 @@ export function HealthStageForm({ asksPregnant, error, busy, save }: { asksPregn
         <h3 tabIndex={-1} ref={focus}>Check your answers</h3>
         <p>After you tap Finish, these five steps can&apos;t be changed here.</p>
         <Answers answers={answers} pregnant={asksPregnant ? pregnant : null} />
-        {error && <div className={form.error} role="alert">{error === IN_CHAT ? <><p>{SEVERE}</p><Link className={card.open} href="/coach">Open the coach</Link></> : error}</div>}
+        {error && <div className={form.error} role="alert">{error === IN_CHAT ? <><p>{SEVERE}</p><Link className={card.open} href={ASK_COACH}>Open the coach</Link></> : error}</div>}
         <div className={form.does}>
           <button type="button" disabled={busy} onClick={() => save(answers)}>Finish</button>
           <button type="button" className="quiet" disabled={busy} onClick={() => setChecking(false)}>Change these answers</button>

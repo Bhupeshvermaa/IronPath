@@ -249,6 +249,26 @@ async def test_memory_items_resolve_ids_and_hold_back_calories_in_supportive_mod
         assert (await client.get("/api/v1/memory/items", params={"ids": str(weight)})).status_code == 401
 
 
+async def test_setup_done_only_after_the_last_step(db, redis, settings):
+    """The app holds back Food and Coach on this answer alone; both places give the same one, also during a hold."""
+    app.state.deps = Deps(db=db, redis=redis, provider=dev_provider(), status=StatusBus(redis),
+                          settings=dataclasses.replace(settings, dev_auth=True))
+    uid = await make_user(db)
+    h = {"X-User-Id": str(uid)}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+        for stage in range(6):
+            async with user_tx(db.api, uid) as c:
+                await c.execute("UPDATE users SET onboarding_stage = $2 WHERE id = $1", uid, stage)
+            for path in ("me", "dashboard"):
+                assert (await client.get(f"/api/v1/{path}", headers=h)).json()["setup_done"] is (stage == 5), (stage, path)
+        r = await client.post("/api/v1/coach/chat", headers=h, json={"message": "hello", "idempotency_key": "setup-0001"})
+        assert r.status_code == 202
+        async with user_tx(db.api, uid) as c:
+            await c.execute("UPDATE users SET onboarding_stage = 2 WHERE id = $1", uid)
+        r = await client.post("/api/v1/coach/chat", headers=h, json={"message": "hello", "idempotency_key": "setup-0002"})
+        assert r.status_code == 202                                             # only the screens wait, never the API
+
+
 async def test_dashboard_safety_banner_and_readiness(db, redis, settings):
     app.state.deps = Deps(db=db, redis=redis, provider=dev_provider(), status=StatusBus(redis),
                           settings=dataclasses.replace(settings, dev_auth=True))
@@ -258,7 +278,7 @@ async def test_dashboard_safety_banner_and_readiness(db, redis, settings):
         body = (await client.get("/api/v1/dashboard", headers=h)).json()
         async with user_tx(db.api, uid) as c:
             today = await c.fetchval("SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date")
-        assert body == {"local_date": today.isoformat(), "cards": {
+        assert body == {"local_date": today.isoformat(), "setup_done": False, "cards": {
             "safety": None, "readiness": {"state": "check_in", "estimate": None, "lighter_session": False,
                                            "told": dict.fromkeys(("sleep_hours", "sleep_quality", "sleep_fragmented", "energy", "stress", "max_soreness"))},
             "today": {"state": "not_started", "blocked": None, "notes": ["Start your plan first."], "planned": None, "open_session": None},

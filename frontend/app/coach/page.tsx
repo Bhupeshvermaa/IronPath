@@ -1,10 +1,12 @@
 "use client";
 
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { type FormEvent, Suspense, useEffect, useRef, useState } from "react";
 import card from "../../components/card.module.css";
 import { ConfirmCard } from "../../components/ConfirmCard";
 import { DOCTOR_ENDS } from "../../components/DoctorLink";
 import { SafetyBanner } from "../../components/SafetyBanner";
+import { SetupFirst } from "../../components/SetupFirst";
 import { Shell } from "../../components/Shell";
 import { TodayCard } from "../../components/TodayCard";
 import { Wrong } from "../../components/Wrong";
@@ -27,12 +29,13 @@ const UNREADABLE = "The coach has answered, but this version of the app can't sh
 
 async function readCoach(token: string) {
   const [board, cards] = await Promise.all([dashboard(token), openCards(token)]);
-  return { safety: board.cards.safety, today: board.cards.today, cards };
+  return { safety: board.cards.safety, today: board.cards.today, cards, unready: board.setup_done === false };
 }
 const KEEP = { saved: () => null }; // no answer leaves a pause on screen: only the server can end it
 
 /** Chat with the coach, and the only place where a pause is lifted: by a card the user confirms. */
-export default function CoachPage() {
+function CoachPage() {
+  const sent = useSearchParams().has("ask"); // by a text in the app that says to tell the coach
   const page = useServer(readCoach, KEEP);
   const { data, ended, load } = page;
   useNews(page);
@@ -46,6 +49,7 @@ export default function CoachPage() {
   const [saving, setSaving] = useState(false);
   const [said, setSaid] = useState<{ words: string; wrong: boolean } | null>(null);
   const [box, setBox] = useState(false); // the form works only once the device's own message is read
+  const [open, setOpen] = useState(false); // the chat was needed once: it stays until the page is left
   const turn = useRef<HTMLDivElement>(null); // the message without a reply
   const line = useRef<AbortController | null>(null);
   const confirming = useRef(false);
@@ -64,6 +68,7 @@ export default function CoachPage() {
       setError(null);
       setDraft("");
       setSaid(null);
+      setOpen(false);
     });
     return () => {
       line.current?.abort();
@@ -163,6 +168,18 @@ export default function CoachPage() {
   const known = data?.cards ?? [];
   const cards = [...known, ...offered.filter((o) => !known.some((k) => k.confirm_id === o.confirm_id))].filter((c) => !later.includes(c.confirm_id));
   const blocked = data?.today.blocked ?? null;
+  // Before setup is done the chat waits behind a button, never for someone it is needed for: only here is a pause lifted.
+  const needed = sent || page.problem !== null || blocked !== null || Boolean(data?.safety) || cards.length > 0 || waiting !== null || log.length > 0;
+  useEffect(() => {
+    if (needed) setOpen(true);
+  }, [needed]);
+  if (data?.unready && !needed && !open) {
+    return (
+      <Shell title="Coach" here="/coach" page={page}>
+        <SetupFirst name="Coach"><button className="quiet" onClick={() => setOpen(true)}>Something wrong with your health? Tell the coach</button></SetupFirst>
+      </Shell>
+    );
+  }
   return (
     <Shell title="Coach" here="/coach" page={page}>
       <div className={css.all}>
@@ -197,13 +214,17 @@ export default function CoachPage() {
         <form className={css.foot} onSubmit={submit} noValidate aria-label="Message the coach">
           {!waiting && error && <Wrong alert>{error}</Wrong>}
           <div className={css.write}>
-            <textarea aria-label="Message the coach" placeholder="English or Hinglish" rows={3} maxLength={MESSAGE_MAX} value={draft} onChange={(e) => setDraft(e.target.value)} />
+            <textarea aria-label="Message the coach" autoFocus={open && !needed /* the button for it was tapped */} onFocus={() => setOpen(true)} placeholder="English or Hinglish" rows={3} maxLength={MESSAGE_MAX} value={draft} onChange={(e) => setDraft(e.target.value)} />
             <button type="submit" disabled={!box || waiting !== null || !draft.trim()}>Send</button>
           </div>
         </form>
       </div>
     </Shell>
   );
+}
+
+export default function Page() {
+  return <Suspense><CoachPage /></Suspense>;
 }
 
 /** What was sent and what came back. Text only: a reply can never run as code. */

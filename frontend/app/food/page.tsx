@@ -8,8 +8,9 @@ import { DayNav } from "../../components/DayNav";
 import { Eaten } from "../../components/Eaten";
 import { MealItemCard } from "../../components/MealList";
 import { NotCounted } from "../../components/NotCounted";
+import { SetupFirst } from "../../components/SetupFirst";
 import { Shell } from "../../components/Shell";
-import { ApiError, day, deleteMeal, foodLogs, timezone } from "../../lib/api";
+import { ApiError, day, deleteMeal, foodLogs, foodUser } from "../../lib/api";
 import { chosenDay } from "../../lib/day";
 import { isSupportive } from "../../lib/meal";
 import { readSession } from "../../lib/session";
@@ -20,10 +21,10 @@ import css from "./page.module.css";
 
 /** The server says which day is today; only then is it known whether the day asked for can be shown. */
 async function readFood(token: string, asked: string | null) {
-  const [now, tz] = await Promise.all([day(token), timezone(token)]);
+  const [now, { tz, held }] = await Promise.all([day(token), foodUser(token)]);
   const date = chosenDay(asked, now.date);
   const [shown, logs] = await Promise.all([date === now.date ? now : day(token, date), foodLogs(token, date)]);
-  return { today: now.date, tz, shown, logs };
+  return { today: now.date, tz, held, shown, logs };
 }
 
 function FoodPage() {
@@ -51,9 +52,9 @@ function FoodPage() {
   }
 
   return (
-    <Shell title="Food" here="/food" page={page} action={data && <Link className={css.add} href={`/food/log?day=${data.shown.date}`}>Log a meal</Link>}
+    <Shell title="Food" here="/food" page={page} action={data && !data.held && <Link className={css.add} href={`/food/log?day=${data.shown.date}`}>Log a meal</Link>}
       top={<CopyResult copy={copy} words={data !== null && !isSupportive(data.shown)} />}>
-      {data && (
+      {data && (data.held ? <SetupFirst name="Food" /> : (
         <div className={css.all}>
           <DayNav day={data.shown.date} today={data.today} />
           <Eaten day={data.shown} past={past} />
@@ -72,7 +73,7 @@ function FoodPage() {
               day={data.shown.date} tz={data.tz} uncounted={uncounted.map((u) => u.ref)} remove={remove} />
           ))}
         </div>
-      )}
+      ))}
     </Shell>
   );
 }

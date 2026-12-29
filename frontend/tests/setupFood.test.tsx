@@ -231,7 +231,7 @@ describe("told in chat", () => {
     press("Save");
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Tell the coach about this in chat, so it can help properly.");
-    expect(within(alert).getByRole("link", { name: "Open the coach" }).getAttribute("href")).toBe("/coach");
+    expect(within(alert).getByRole("link", { name: "Open the coach" }).getAttribute("href")).toBe("/coach?ask=1");
     expect([checked(), listed("Foods you don't eat")]).toEqual([["Vegan", "No"], ["chest pain"]]);
   });
 });

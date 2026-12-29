@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { addInjury, dateWords, EMPTY_INJURY, type Injury, injuryKey, type InjuryDraft, injuryWords, isSevere, MOST_INJURIES, MOVES, openInjury, PAIN_CHANGES_FROM, REGIONS, scoresOf, SEVERE, toggled } from "../lib/setup";
+import { addInjury, ASK_COACH, dateWords, EMPTY_INJURY, type Injury, injuryKey, type InjuryDraft, injuryWords, isSevere, MOST_INJURIES, MOVES, openInjury, PAIN_CHANGES_FROM, REGIONS, scoresOf, SEVERE, toggled } from "../lib/setup";
 import card from "./card.module.css";
 import food from "./FoodStageForm.module.css";
 import css from "./HealthStageForm.module.css";
@@ -49,7 +49,7 @@ export function InjuryFields({ list, set, draft, type }: { list: Injury[]; set: 
               {Object.entries(REGIONS).map(([k, name]) => <option key={k} value={k}>{name}</option>)}
             </select>
             <p id="injury-elsewhere" className={form.hint}>Somewhere else, like your chest, head or belly? Tell the coach instead. What you answered in this step is not kept when you leave the page.</p>
-            <div><Link className={card.open} href="/coach">Open the coach</Link></div>
+            <div><Link className={card.open} href={ASK_COACH}>Open the coach</Link></div>
           </div>
           <fieldset className={form.slots}>
             <legend>What is it?</legend>
@@ -66,7 +66,7 @@ export function InjuryFields({ list, set, draft, type }: { list: Injury[]; set: 
             </fieldset>
           )}
           {isSevere(draft.score) ? (
-            <div className={form.error} role="alert"><p>{SEVERE}</p><Link className={card.open} href="/coach">Open the coach</Link></div>
+            <div className={form.error} role="alert"><p>{SEVERE}</p><Link className={card.open} href={ASK_COACH}>Open the coach</Link></div>
           ) : (
             <>
               <fieldset className={form.slots} aria-describedby="injury-moves">

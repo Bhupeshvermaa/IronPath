@@ -60,6 +60,7 @@ export type Coach = { state: string; note: CoachNote | null };
 
 export type Dashboard = {
   local_date: string;
+  setup_done?: boolean; // only false holds anything back
   cards: { safety: Safety | null; readiness?: Readiness; today: Today; coach_note?: Coach; food: Food; progress?: Progress };
 };
 

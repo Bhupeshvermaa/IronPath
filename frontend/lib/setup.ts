@@ -182,6 +182,8 @@ export const ALLERGENS: Record<string, string> = {
 export const COOKS: Record<string, string> = { self: "I do", family_or_cook: "Family or cook", mess_or_tiffin: "Mess or tiffin", order_in: "Mostly order in" };
 export const BUDGETS: Record<string, string> = { low: "Low", medium: "Medium", high: "High" };
 export const MEALS = [1, 2, 3, 4, 5, 6, 7, 8];
+/** The chat itself, also before setup is done: for a link that sends the user there to tell something. */
+export const ASK_COACH = "/coach?ask=1";
 export const IN_CHAT = "Tell the coach about this in chat, so it can help properly. To save the rest here, take that word out first.";
 
 export type DayRule = { pattern: string; weekdays: number[] };
